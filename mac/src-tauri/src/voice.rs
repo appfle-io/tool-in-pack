@@ -1199,11 +1199,12 @@ const SHERPA_EMBED: (&str, u64, &str) = (
 
 async fn install_sherpa(app: &AppHandle) -> Result<(), String> {
     let dir = crate::video::binary_dir(app).ok_or_else(|| "앱 데이터 폴더를 찾지 못했습니다".to_string())?;
+    // 자리 — bin/sherpa/diarizer · bin/sherpa/lib/libonnxruntime.dylib · bin/sherpa/models/*.onnx
+    // (diarizer_paths 와 같아야 한다. 실행 파일은 @executable_path/lib 로 옆의 lib 을 본다.)
     let root = dir.join("sherpa");
-    let bin = root.join("bin");
     let lib = root.join("lib");
     let models = root.join("models");
-    for path in [&root, &bin, &lib, &models] {
+    for path in [&root, &lib, &models] {
         fs::create_dir_all(path).map_err(|error| format!("폴더를 만들지 못했습니다: {error}"))?;
     }
     let temp = dir.join("sherpa-dl");
@@ -1220,18 +1221,18 @@ async fn install_sherpa(app: &AppHandle) -> Result<(), String> {
         .ok_or_else(|| "압축 안에서 화자 분리 실행 파일을 찾지 못했습니다".to_string())?;
     let onnx = find_named(&unpack, "libonnxruntime.dylib")
         .ok_or_else(|| "압축 안에서 onnxruntime 라이브러리를 찾지 못했습니다".to_string())?;
-    copy_exec(&diarizer, &bin.join("diarizer"))?;
+    copy_exec(&diarizer, &root.join("diarizer"))?;
     fs::copy(&onnx, lib.join("libonnxruntime.dylib"))
         .map_err(|error| format!("라이브러리를 저장하지 못했습니다: {error}"))?;
     // 실행 파일은 @rpath/libonnxruntime.dylib 를 찾는다 — 옆의 lib 을 보게 rpath 를 넣고 다시 서명한다.
     let _ = Command::new("/usr/bin/install_name_tool")
         .args(["-add_rpath", "@executable_path/lib"])
-        .arg(bin.join("diarizer"))
+        .arg(root.join("diarizer"))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status();
-    sign(&bin.join("diarizer"));
+    sign(&root.join("diarizer"));
     let _ = fs::remove_dir_all(&unpack);
     let _ = fs::remove_file(&engine);
 
@@ -1808,11 +1809,11 @@ pub async fn voice_transcribe(app: AppHandle, name: String, speakers: Option<u32
     let handle = app.clone();
     let name_for_job = name.clone();
     let work = tauri::async_runtime::spawn_blocking(move || run_job(&handle, &name_for_job, mode, speakers));
-    let result = work
-        .await
-        .map_err(|error| format!("대화록을 마치지 못했습니다: {error}"))?;
+    let joined = work.await;
+    // 어떤 결과든 '작업 중' 표시는 반드시 내린다 — 다음 녹음의 대화록이 막히지 않게.
     VOICE_JOB.store(false, Ordering::SeqCst);
-    let transcript = result?;
+    let transcript = joined
+        .map_err(|error| format!("대화록을 마치지 못했습니다: {error}"))??;
     emit_transcript(&app, &name, mode, "done", 100.0, None, Some(&transcript));
     Ok(transcript)
 }

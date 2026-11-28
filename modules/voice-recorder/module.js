@@ -779,7 +779,15 @@ const module = {
         await navigator.clipboard.writeText(text);
         toast('대화록을 복사했습니다');
       } catch {
-        toast('복사하지 못했습니다');
+        // Mac 앱의 웹뷰는 클립보드 API 를 막는 경우가 있다 — Rust 로 한 번 더.
+        try {
+          const core = window.__TAURI__ && window.__TAURI__.core;
+          if (!core) throw new Error('no tauri');
+          await core.invoke('copy_text', { text });
+          toast('대화록을 복사했습니다');
+        } catch {
+          toast('복사하지 못했습니다');
+        }
       }
     }, { signal });
     root.querySelector('#vr-transcript-save').addEventListener('click', () => {
