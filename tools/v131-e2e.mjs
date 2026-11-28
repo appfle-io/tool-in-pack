@@ -625,6 +625,34 @@ if (want(4)) {
   const scanBytes = scanPath && existsSync(scanPath) ? readFileSync(scanPath) : null;
   check('v1.31.0 — 스캔 PDF 저장', !!scanBytes && scanBytes.slice(0, 5).toString('ascii') === '%PDF-', scanBytes ? `${scanBytes.length} bytes` : 'no file');
   check('v1.31.0 — 페이지 목록에 1장', (await page.locator('.ds-page').count()) === 1);
+
+  // 꼭짓점 자동 — 종이가 아닌 사진이라도 오류 없이 손잡이를 다시 잡는다
+  await page.click('#ds-auto');
+  await page.waitForTimeout(1200);
+  const auto = await page.evaluate(() => ({
+    status: document.getElementById('ds-status').textContent,
+    canvas: [document.getElementById('ds-canvas').width, document.getElementById('ds-canvas').height],
+  }));
+  check('v1.31.0 — 꼭짓점 자동이 안내를 남김', /찾았|찾지 못했습니다/.test(auto.status) && auto.canvas[0] > 100, JSON.stringify(auto));
+
+  // 페이지 더하기 — 두 장을 한 PDF 로
+  const pageChooser = page.waitForEvent('filechooser');
+  await page.click('#ds-add-page');
+  const secondPick = await pageChooser;
+  await secondPick.setFiles([join(ROOT, 'samples/sample.png')]);
+  await page.waitForTimeout(1500);
+  const pdf2Promise = page.waitForEvent('download', { timeout: 20000 }).catch(() => null);
+  await page.click('#ds-save-pdf');
+  const pdf2 = await pdf2Promise;
+  const pdf2Path = pdf2 ? join(ROOT, 'browser', 'v131-scan2.pdf') : null;
+  if (pdf2) await pdf2.saveAs(pdf2Path);
+  await page.waitForTimeout(500);
+  const pdf2Info = pdf2Path && existsSync(pdf2Path) ? await page.evaluate(async (bytes) => {
+    const doc = await window.PDFLib.PDFDocument.load(new Uint8Array(bytes));
+    return { pages: doc.getPageCount() };
+  }, Array.from(readFileSync(pdf2Path))).catch(() => null) : null;
+  check('v1.31.0 — 페이지 더하기로 2장 PDF', !!pdf2Info && pdf2Info.pages === 2, JSON.stringify(pdf2Info));
+  check('v1.31.0 — 페이지 목록에 2장', (await page.locator('.ds-page').count()) === 2);
   check('v1.31.0 — 서류 스캔 가로 넘침 없음', (await overflow(page)) <= 0, String(await overflow(page)));
   await context.close();
 }

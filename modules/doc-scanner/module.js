@@ -396,8 +396,9 @@ const module = {
 
     /* ------------------------------- loading ------------------------------- */
 
-    $('#ds-pick').addEventListener('click', () => { input.multiple = false; input.click(); }, { signal });
-    $('#ds-add-page').addEventListener('click', () => { input.multiple = true; input.click(); }, { signal });
+    let appendNext = false;
+    $('#ds-pick').addEventListener('click', () => { appendNext = false; input.multiple = false; input.click(); }, { signal });
+    $('#ds-add-page').addEventListener('click', () => { appendNext = true; input.multiple = true; input.click(); }, { signal });
     $('#ds-camera').addEventListener('click', () => capture.click(), { signal });
     capture.addEventListener('change', () => {
       const file = capture.files && capture.files[0];
@@ -408,7 +409,9 @@ const module = {
       const files = Array.from(input.files || []);
       input.value = '';
       if (!files.length) return;
-      files.forEach((file, index) => openFile(file, index > 0));
+      const append = appendNext;
+      appendNext = false;
+      files.forEach((file, index) => openFile(file, append || index > 0));
     }, { signal });
     $('#ds-reset').addEventListener('click', () => {
       source = null;
@@ -424,7 +427,8 @@ const module = {
       try {
         const bitmap = await decodeFile(file);
         if (append && pages.length) {
-          // 이미 저장한 페이지는 그대로 두고 새 사진을 연다.
+          // 이미 저장한 페이지는 그대로 두고 새 사진을 연다 — 저장하면 다음 칸에 쌓인다.
+          pageIndex = pages.length;
           source = { image: bitmap, width: bitmap.width || bitmap.naturalWidth, height: bitmap.height || bitmap.naturalHeight, name: file.name || 'scan' };
           quad = [[0.06, 0.06], [0.94, 0.06], [0.94, 0.94], [0.06, 0.94]];
         } else {
@@ -643,7 +647,8 @@ const module = {
         const page = buildPage();
         const blob = await new Promise((resolve) => page.toBlob(resolve, 'image/jpeg', 0.92));
         if (!blob) throw new Error('JPG를 만들지 못했습니다');
-        pages[pageIndex] = { canvas: page, name: `${baseName(source.name)}_${pages.length + 1}` };
+        if (pageIndex >= pages.length) pages.push({ canvas: page, name: `${baseName(source.name)}_${pages.length + 1}` });
+        else pages[pageIndex] = { canvas: page, name: `${baseName(source.name)}_${pages.length + 1}` };
         download(blob, `${baseName(source.name)}_scan.jpg`);
         say(`JPG 저장 완료 · ${page.width}×${page.height} · ${formatBytes(blob.size)}`);
         renderPages();
@@ -663,8 +668,8 @@ const module = {
       say('PDF로 만드는 중…');
       try {
         const current = buildPage();
-        if (!pages.length) pages.push({ canvas: current, name: baseName(source.name) });
-        else pages[Math.min(pageIndex, pages.length - 1)] = { canvas: current, name: baseName(source.name) };
+        if (pageIndex >= pages.length) pages.push({ canvas: current, name: baseName(source.name) });
+        else pages[pageIndex] = { canvas: current, name: baseName(source.name) };
         const { PDFDocument } = window.PDFLib || {};
         if (!PDFDocument) throw new Error('PDF 엔진(pdf-lib)을 불러오지 못했습니다.');
         const doc = await PDFDocument.create();
