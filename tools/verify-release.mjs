@@ -2569,6 +2569,7 @@ check('v1.30.0 — 텍스트·펜·형광펜·도형', /글자 넣기/.test(v130
   && /id: 'arrow'/.test(v130Editor) && /id: 'bubble'/.test(v130Editor) && /drawBubble/.test(v130Editor));
 check('v1.30.0 — ⌘Z·⌘⇧Z·비교', /event\.key\.toLowerCase\(\) === 'z'/.test(v130Editor) && /redo\(\)/.test(v130Editor)
   && /ie-compare/.test(v130Editor) && /compareBadge/.test(v130Editor));
+check('v1.30.0 — 선명도는 언샤프 마스크', /function applySharpen/.test(v130Editor) && /applySharpen\(context, outW, outH, state\.color\.sharpen\)/.test(v130Editor));
 check('v1.30.0 — JPEG·PNG·WebP 내보내기', /id: 'jpeg'/.test(v130Editor) && /id: 'webp'/.test(v130Editor)
   && /image\/jpeg/.test(v130Editor) && /quality \/ 100/.test(v130Editor) && /EXPORT_MAX/.test(v130Editor));
 check('v1.30.0 — #/photo-privacy 는 가리기 탭으로', /raw === 'photo-privacy' \? 'image-editor'/.test(v130App)

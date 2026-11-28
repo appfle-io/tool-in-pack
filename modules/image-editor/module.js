@@ -168,21 +168,6 @@ const module = {
     let textDrag = null;
     let compare = false;
     let rafPending = 0;
-    let supportsSharpen = false;
-
-    // 선명도 필터 — Canvas 2D filter 에서 url(#ie-sharpen) 로 쓴다.
-    const sharpenSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    sharpenSvg.setAttribute('width', '0');
-    sharpenSvg.setAttribute('height', '0');
-    sharpenSvg.setAttribute('aria-hidden', 'true');
-    sharpenSvg.style.position = 'absolute';
-    sharpenSvg.innerHTML = '<filter id="ie-sharpen"><feConvolveMatrix order="3" preserveAlpha="true" kernelMatrix="0 -0.3 0 -0.3 2.2 -0.3 0 -0.3 0"/></filter>';
-    document.body.append(sharpenSvg);
-    try {
-      const probe = document.createElement('canvas').getContext('2d');
-      probe.filter = 'url(#ie-sharpen)';
-      supportsSharpen = probe.filter.includes('ie-sharpen');
-    } catch { supportsSharpen = false; }
 
     root.innerHTML = `
       <div class="ie">
@@ -562,8 +547,29 @@ const module = {
         `contrast(${(Number(c.contrast) || 100) / 100})`,
         `saturate(${(Number(c.saturation) || 100) / 100})`,
       ];
-      if (supportsSharpen && Number(c.sharpen) > 0) parts.push('url(#ie-sharpen)');
       return parts.join(' ');
+    }
+
+    /** 선명도 — 언샤프 마스크(주변 4점 평균과의 차이를 더한다). 브라우저 필터에 기대지 않아 어디서나 같다. */
+    function applySharpen(context, width, height, amount) {
+      const strength = Math.max(0, Math.min(100, Number(amount) || 0)) / 100;
+      if (strength <= 0.01 || width < 3 || height < 3) return;
+      const image = context.getImageData(0, 0, width, height);
+      const src = new Uint8ClampedArray(image.data);
+      const data = image.data;
+      const gain = strength * 0.9;
+      for (let y = 1; y < height - 1; y += 1) {
+        const row = y * width;
+        for (let x = 1; x < width - 1; x += 1) {
+          const index = (row + x) * 4;
+          for (let channel = 0; channel < 3; channel += 1) {
+            const i = index + channel;
+            const blur = (src[i - 4] + src[i + 4] + src[i - width * 4] + src[i + width * 4]) * 0.25;
+            data[i] = src[i] + (src[i] - blur) * gain;
+          }
+        }
+      }
+      context.putImageData(image, 0, 0);
     }
 
     function drawScene(context, g, scale, outW, outH, original = false) {
@@ -603,6 +609,9 @@ const module = {
         context.fillRect(0, 0, outW, outH);
         context.restore();
       }
+
+      // 선명도 — 사진에만 적용(모자이크·글자 위에는 걸지 않는다).
+      applySharpen(context, outW, outH, state.color.sharpen);
 
       // 모자이크·블러
       for (const mask of state.masks) drawMask(context, mask, g, scale);
@@ -1611,7 +1620,6 @@ const module = {
 
     return () => {
       controller.abort();
-      sharpenSvg.remove();
       sources.forEach((src) => { if (typeof src.image?.close === 'function') src.image.close(); });
     };
   },

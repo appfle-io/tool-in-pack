@@ -343,6 +343,15 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     return { min: range.min, max: range.max, value: range.value };
   });
   check('v1.30.0 — 색감 슬라이더', colorState.min === '50' && Number(colorState.value) > 100, JSON.stringify(colorState));
+  const beforeSharpen = await page.evaluate(() => document.querySelector('#ie-canvas').toDataURL().slice(-3000));
+  await page.evaluate(() => {
+    const range = [...document.querySelectorAll('.ie-range')].find((node) => node.getAttribute('aria-label') === '선명도');
+    range.value = '100';
+    range.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await page.waitForTimeout(500);
+  const afterSharpen = await page.evaluate(() => document.querySelector('#ie-canvas').toDataURL().slice(-3000));
+  check('v1.30.0 — 선명도 슬라이더가 화면에 반영', beforeSharpen !== afterSharpen);
 
   // 가리기 — 붓으로 그리고 되돌리기 활성화
   await page.click('.ie-tab[data-tab="mask"]');

@@ -2294,6 +2294,7 @@ async function runUpdate(info) {
 
 function closeSheet() {
   if (!sheet) return;
+  sheetQuery = '';
   const { backdrop, panel } = sheet;
   sheet = null;
   backdrop.classList.remove('show');
@@ -3741,7 +3742,10 @@ if (TAURI && window.__TAURI__.event) {
       .catch((error) => console.warn('[TIP] search shortcut:', error));
     // v1.30.0 — 원형 퀵 런처 단축키도 저장값으로 등록한다(기본 ⌃⇧Space).
     window.__TAURI__.core.invoke('set_radial_shortcut', { accelerator: getRadialShortcut() })
-      .catch((error) => console.warn('[TIP] radial shortcut:', error));
+      .catch((error) => {
+        console.warn('[TIP] radial shortcut:', error);
+        toast('원형 퀵 런처 단축키를 등록하지 못했습니다. 설정 → 메뉴·노치에서 다른 조합으로 바꿔 주세요', 4200);
+      });
 
     // v1.14.0 — 기능별 전역 단축키도 저장값 그대로 등록한다. 실패한 조합은 조용히 알린다.
     syncShortcuts().then((failures) => {
