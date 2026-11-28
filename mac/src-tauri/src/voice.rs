@@ -641,13 +641,18 @@ pub fn voice_started(app: AppHandle, mime: String, file_name: String) -> Result<
     }
     emit_state(&app);
     // 화상 회의 — 마이크가 열린 뒤에 시스템 오디오(상대방) 담기를 시작한다.
+    // 화면 기록 권한을 묻는 동안 녹음 창이 멈추지 않게 따로 돌린다(권한 팝업은 처음 한 번이다).
     if online {
-        if let Err(error) = start_system(&app) {
-            let mut voice = lock();
-            voice.notice = Some(error.clone());
-            drop(voice);
-            emit_state(&app);
-        }
+        let handle = app.clone();
+        std::thread::spawn(move || {
+            if let Err(error) = start_system(&handle) {
+                {
+                    let mut voice = lock();
+                    voice.notice = Some(error);
+                }
+                emit_state(&handle);
+            }
+        });
     }
     Ok(())
 }
