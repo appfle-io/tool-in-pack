@@ -17,7 +17,7 @@ import {
   voiceList, voiceUrl, revokeVoiceUrl, voiceDownload, voiceDelete, voiceReveal,
   voiceMicStatus, voiceMicRequest, subscribeVoice, subscribeVoiceLevel,
   voiceEngineStatus, voiceEngineDownload, voiceTranscript, voiceTranscribe,
-  subscribeVoiceTranscript, subscribeVoiceEngineProgress,
+  subscribeVoiceTranscript, subscribeVoiceEngineProgress, subscribeVoiceWhisperProgress,
   formatVoiceClock, formatVoiceSize, voiceIsMac, VOICE_STATUS,
 } from '../../js/voice.js';
 import { getShortcut, getFeatureValue } from '../../js/feature-settings.js';
@@ -868,6 +868,18 @@ const module = {
       paintTranscript();
     });
 
+    // 음성 인식(whisper)은 영상 편집과 같은 엔진이라 그 진행률이 따로 온다 — 같은 막대에 50%까지.
+    const stopWhisperProgress = subscribeVoiceWhisperProgress((payload) => {
+      if (!engineBusy) return;
+      const received = Number(payload?.received) || 0;
+      const total = Number(payload?.total) || 0;
+      if (!received || !total) return;
+      engineProgress.hidden = false;
+      const percent = Math.max(2, Math.min(50, Math.round((received / total) * 50)));
+      engineFill.style.width = `${percent}%`;
+      engineStatusEl.textContent = `음성 인식 엔진 ${Math.round(received / 1048576)}MB / ${Math.round(total / 1048576)}MB`;
+    });
+
     const stopEngineProgress = subscribeVoiceEngineProgress((payload) => {
       if (!engineBusy) return;
       engineProgress.hidden = false;
@@ -904,6 +916,7 @@ const module = {
       stopLevel();
       stopTranscript();
       stopEngineProgress();
+      stopWhisperProgress();
       stopPlayback();
     };
   },

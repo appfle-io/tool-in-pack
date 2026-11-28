@@ -631,3 +631,22 @@ export function subscribeVoiceEngineProgress(callback) {
     try { if (typeof stop === 'function') stop(); } catch { /* 이미 놓아 준 리스너 */ }
   };
 }
+
+/** 회의록 엔진의 음성 인식 부분은 영상 편집과 같은 whisper 엔진이라 그 진행률을 그대로 듣는다. */
+export function subscribeVoiceWhisperProgress(callback) {
+  if (typeof callback !== 'function' || !TAURI) return () => {};
+  let stop = null;
+  try {
+    const pending = listen('tip://video-whisper-progress', (event) => {
+      callback((event && event.payload) || {});
+    });
+    if (pending && typeof pending.then === 'function') {
+      pending.then((unlisten) => { if (typeof unlisten === 'function') stop = unlisten; }).catch(() => {});
+    }
+  } catch (error) {
+    console.warn('[TIP voice] 음성 인식 진행률을 듣지 못했습니다', error);
+  }
+  return () => {
+    try { if (typeof stop === 'function') stop(); } catch { /* 이미 놓아 준 리스너 */ }
+  };
+}
