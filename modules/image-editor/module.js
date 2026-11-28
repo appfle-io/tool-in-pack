@@ -226,6 +226,12 @@ const module = {
               <div class="ie-body" id="ie-body"></div>
             </aside>
             <div class="ie-main">
+              <div class="ie-topbar">
+                <button class="ie-btn ie-history" type="button" id="ie-undo" aria-label="실행 취소" title="실행 취소 (⌘Z)" disabled><span aria-hidden="true">↶</span> 되돌리기</button>
+                <button class="ie-btn ie-history" type="button" id="ie-redo" aria-label="다시 실행" title="다시 실행 (⌘⇧Z)" disabled><span aria-hidden="true">↷</span> 다시실행</button>
+                <button class="ie-btn" type="button" id="ie-compare">비교</button>
+                <span class="ie-size" id="ie-size"></span>
+              </div>
               <div class="ie-stage">
                 <div class="ie-canvas-wrap" id="ie-wrap">
                   <canvas id="ie-canvas" aria-label="편집할 사진"></canvas>
@@ -240,12 +246,8 @@ const module = {
                 <div class="ie-compare-badge" id="ie-compare-badge" hidden>원본</div>
               </div>
               <div class="ie-bar">
-                <button class="ie-btn ie-history" type="button" id="ie-undo" aria-label="실행 취소" title="실행 취소 (⌘Z)" disabled><span aria-hidden="true">↶</span> 되돌리기</button>
-                <button class="ie-btn ie-history" type="button" id="ie-redo" aria-label="다시 실행" title="다시 실행 (⌘⇧Z)" disabled><span aria-hidden="true">↷</span> 다시실행</button>
-                <button class="ie-btn" type="button" id="ie-compare">비교</button>
                 <button class="ie-btn" type="button" id="ie-add">＋ 사진 추가</button>
                 <button class="ie-btn ie-danger" type="button" id="ie-remove">사진 삭제</button>
-                <span class="ie-size" id="ie-size"></span>
                 <button class="ie-btn" type="button" id="ie-change">다른 사진</button>
                 <button class="ie-btn ie-save" type="button" id="ie-save">저장</button>
               </div>
