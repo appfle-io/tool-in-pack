@@ -13,6 +13,13 @@
 const TTL = 5 * 60 * 1000;
 let pending = null;
 
+/* v1.31.0 — 합쳐진 모듈의 예전 id 로 넘어온 결과도 새 모듈이 받는다. */
+const ID_ALIASES = {
+  'text-tools': ['text-diff', 'text-counter'],
+  'video-editor': ['video-gif', 'video-mosaic'],
+  'image-editor': ['photo-privacy'],
+};
+
 export function setContinue(moduleId, payload) {
   const id = String(moduleId || '').trim();
   if (!id || !payload) return false;
@@ -21,8 +28,10 @@ export function setContinue(moduleId, payload) {
 }
 
 export function peekContinue(moduleId) {
-  if (!pending || pending.moduleId !== moduleId || Date.now() - pending.created > TTL) return null;
-  return pending;
+  if (!pending || Date.now() - pending.created > TTL) return null;
+  if (pending.moduleId === moduleId) return pending;
+  const alias = ID_ALIASES[moduleId] || [];
+  return alias.includes(pending.moduleId) ? pending : null;
 }
 
 /** 한 번 꺼내면 지운다 — 같은 결과가 두 번 적용되지 않게. */

@@ -20,6 +20,7 @@
  */
 
 import { el, icons, formatBytes } from '../../js/ui.js';
+import { GIFEncoder, quantize, applyPalette } from '../../vendor/gifenc/gifenc.esm.js';
 import {
   ASPECTS, RESOLUTIONS, FPS_OPTIONS, TRANSITIONS, FILTER_PRESETS, FONTS,
   SUBTITLE_PRESETS, SUBTITLE_ANIMATIONS, MOTIONS,
@@ -79,10 +80,11 @@ const module = {
   name: '영상 편집',
   kind: 'tool',
   category: 'media',
-  version: '1.0.0',
+  version: '1.31.0',
+  width: 'studio',
   accepts: ['video/*', 'image/*'],
-  subtitle: '자르고 이어 붙이고 자막까지',
-  description: '여러 영상을 이어 붙이고 자르고, 전환과 자막, 배경 음악을 넣어 HD부터 4K까지 MP4로 저장합니다. Mac 앱은 편집 엔진(ffmpeg)을 한 번 내려받아 씁니다.',
+  subtitle: '자르고 붙이고 자막과 GIF까지',
+  description: '여러 영상을 이어 붙이고 자르고, 전환과 자막, 모자이크와 블러, 배경 음악을 넣어 MP4나 GIF로 저장합니다. 예전 [동영상 자르기와 GIF] 및 [영상 모자이크] 기능을 이 한 곳에 모았습니다. Mac 앱은 편집 엔진(ffmpeg)을 한 번 내려받아 씁니다.',
   icon: ICON,
   defaultEnabled: true,
   defaultPinned: false,
@@ -595,6 +597,23 @@ const module = {
       sharpenReady = probe.filter.includes('ve-sharpen');
     } catch { sharpenReady = false; }
     const stage = el('div', { class: 've-stage' }, [canvas]);
+    // v1.31.0 — 아직 아무것도 없을 때의 점선 드롭존. 영상·이미지를 끌어다 놓거나 눌러 고른다.
+    const emptyPick = el('button', { class: 'primary-btn', type: 'button', html: `${icons.upload} 영상·이미지 고르기` });
+    const emptyStage = el('div', { class: 'dz ve-empty-dz' }, [
+      el('div', { class: 'dz-icon', html: ICON }),
+      el('p', { class: 'dz-title', text: '파일을 끌어다 놓거나 눌러서 고르세요' }),
+      emptyPick,
+      el('p', { class: 'dz-hint', text: 'MP4·MOV·WebM 영상이나 JPG·PNG 사진을 넣어 이어 붙이고 자를 수 있습니다' }),
+    ]);
+    emptyPick.addEventListener('click', async () => {
+      const added = await pickMedia('video');
+      if (added.length) {
+        commit();
+        added.forEach((item) => pushClip(item));
+        say(`${added.length}개를 타임라인에 넣었습니다`);
+      }
+    });
+    stage.append(emptyStage);
     // v1.30.0 — 미리보기를 누르면 재생/일시정지. 가운데에 잠깐 ▶/⏸ 를 보여 준다.
     const tapIcon = el('div', { class: 've-tap-icon', hidden: true, 'aria-hidden': 'true', html: ICON_PLAY });
     stage.append(tapIcon);
@@ -2443,6 +2462,16 @@ const module = {
       addRow.append(addButton);
       wrap.append(addRow, el('p', { class: 've-hint', text: IS_MAC ? '영상·이미지는 Mac 파일 선택 창에서 고릅니다. 끌어다 놓아도 됩니다.' : '영상과 이미지를 골라 타임라인에 이어 붙입니다.' }));
 
+      // v1.31.0 — 예전 [동영상 자르기·GIF] 의 GIF 저장을 여기서 바로 연다(모바일에서 짧은 길).
+      const gifRow = el('div', { class: 've-btn-row' });
+      const gifButton = el('button', { class: 've-btn', type: 'button', text: 'GIF로 저장' });
+      gifButton.addEventListener('click', () => {
+        if (state.exporting) { say('내보내는 중입니다'); return; }
+        exportDialog('gif');
+      });
+      gifRow.append(gifButton);
+      wrap.append(gifRow);
+
       const list = el('div', { class: 've-media-list' });
       const items = mediaListItems('video');
       if (!items.length) {
@@ -3632,8 +3661,7 @@ const module = {
         if (!project.clips.length) {
           track.append(el('p', { class: 've-track-empty', text: '영상·이미지를 넣으면 여기에 쌓입니다' }));
         }
-        project.clips.forEach((clip, index) => {
-          const item = items[index];
+        project.clips.forEach((clip, index) => {          const item = items[index];
           const on = state.selected && state.selected.kind === 'clip' && state.selected.id === clip.id;
           const block = el('div', {
             class: `ve-clip${on ? ' is-on' : ''}${clip.kind === 'image' ? ' is-image' : ''}`,
@@ -3668,6 +3696,27 @@ const module = {
           if (clip.kind !== 'image' && clip.hasAudio === false) block.classList.add('is-silent');
           track.append(block);
         });
+
+        // v1.31.0 — 영상 트랙 끝의 [+ 추가] — 타임라인에서 바로 영상·이미지를 더한다.
+        const last = items[items.length - 1];
+        const endX = last ? (last.start + last.duration) * state.zoom : 0;
+        const addButton = el('button', {
+          class: 've-track-add',
+          type: 'button',
+          'aria-label': '영상 추가',
+          title: '영상·이미지 추가',
+          html: `${icons.plus}<span>추가</span>`,
+        });
+        addButton.style.left = `${endX + (project.clips.length ? 8 : 4)}px`;
+        addButton.addEventListener('click', async (event) => {
+          event.stopPropagation();
+          const added = await pickMedia('video');
+          if (!added.length) return;
+          commit();
+          added.forEach((item) => pushClip(item));
+          say(`${added.length}개를 타임라인에 더했습니다`);
+        });
+        track.append(addButton);
       }
 
       if (kind === 'subtitle') {
@@ -3799,6 +3848,7 @@ const module = {
         trackArea.append(track);
       });
       timelineInner.style.width = `${width}px`;
+      emptyStage.hidden = project.clips.length > 0;
       updatePlayhead();
     }
 
@@ -4380,13 +4430,53 @@ const module = {
       return { ranges: all, byClip };
     }
 
-    function exportDialog() {
+    function exportDialog(initialFormat = 'video') {
       const overlay = el('div', { class: 've-modal-overlay' });
       const dialog = el('div', { class: 've-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': '영상 내보내기' });
+      let format = initialFormat === 'gif' ? 'gif' : 'video';
       const close = () => { overlay.remove(); document.removeEventListener('keydown', onKey, true); };
       const onKey = (event) => {
         if (event.key === 'Escape' && !state.exporting) { event.preventDefault(); close(); }
       };
+
+      // v1.31.0 — 한 곳에서 MP4 와 GIF 를 고른다(예전 [동영상 자르기·GIF] 를 합쳤다).
+      const formatRow = el('div', { class: 've-btn-row ve-format-row' });
+      [
+        { id: 'video', label: '동영상 (MP4)' },
+        { id: 'gif', label: 'GIF (움짤)' },
+      ].forEach((item) => {
+        const button = el('button', {
+          class: `ve-btn${format === item.id ? ' is-on ve-btn-primary' : ''}`,
+          type: 'button',
+          text: item.label,
+          'data-format': item.id,
+        });
+        button.addEventListener('click', () => {
+          if (state.exporting) return;
+          format = item.id;
+          formatRow.querySelectorAll('[data-format]').forEach((node) => {
+            const on = node.dataset.format === format;
+            node.classList.toggle('is-on', on);
+            node.classList.toggle('ve-btn-primary', on);
+          });
+          syncRows();
+        });
+        formatRow.append(button);
+      });
+
+      const gifWidth = el('select', { class: 've-select', 'aria-label': 'GIF 가로 폭' });
+      [320, 480, 640].forEach((value) => {
+        const option = el('option', { value: String(value), text: `${value}px` });
+        if (value === 480) option.selected = true;
+        gifWidth.append(option);
+      });
+      const gifFps = el('select', { class: 've-select', 'aria-label': 'GIF 프레임' });
+      [5, 8, 10, 12, 15].forEach((value) => {
+        const option = el('option', { value: String(value), text: `${value}fps` });
+        if (value === 10) option.selected = true;
+        gifFps.append(option);
+      });
+      const gifNote = el('p', { class: 've-hint', text: 'GIF는 최대 300칸(약 30초, 10fps)까지 만듭니다. 긴 영상은 구간을 나누어 MP4로 저장하세요. 소리는 들어가지 않습니다.' });
 
       const resolution = el('select', { class: 've-select', 'aria-label': '해상도' });
       RESOLUTIONS.forEach((item) => {
@@ -4416,6 +4506,14 @@ const module = {
 
       const summary = el('p', { class: 've-hint' });
       const updateSummary = () => {
+        if (format === 'gif') {
+          const width = Number(gifWidth.value) || 480;
+          const gifRate = Number(gifFps.value) || 10;
+          const total = totalDuration(project.clips);
+          const count = Math.min(300, Math.max(1, Math.round(total * gifRate)));
+          summary.textContent = `GIF · ${width}px · ${gifRate}fps · ${count}칸 · ${friendlyDuration(total)}`;
+          return;
+        }
         const res = RESOLUTIONS.find((item) => item.id === resolution.value) || RESOLUTIONS[1];
         const size = outputSize(aspect.value, res.height);
         summary.textContent = `${size.width}×${size.height} · ${fps.value}fps · ${friendlyDuration(totalDuration(project.clips))} · 자막 ${project.subtitles.length}개`;
@@ -4423,18 +4521,53 @@ const module = {
       resolution.addEventListener('change', updateSummary);
       fps.addEventListener('change', updateSummary);
       aspect.addEventListener('change', updateSummary);
+      gifWidth.addEventListener('change', updateSummary);
+      gifFps.addEventListener('change', updateSummary);
       updateSummary();
+
+      // 형식에 따라 필요한 줄만 보여 준다(모바일에서 스크롤이 짧아진다).
+      const resolutionField = field('해상도', resolution);
+      const aspectField = field('비율', aspect);
+      const fpsField = field('프레임', fps);
+      let start = null;
+      const gifWidthField = field('GIF 가로 폭', gifWidth);
+      const gifFpsField = field('GIF 프레임', gifFps);
+      function syncRows() {
+        const gif = format === 'gif';
+        resolutionField.hidden = gif;
+        aspectField.hidden = gif;
+        fpsField.hidden = gif;
+        gifWidthField.hidden = !gif;
+        gifFpsField.hidden = !gif;
+        gifNote.hidden = !gif;
+        if (start) start.textContent = gif ? 'GIF 만들기' : '내보내기';
+        updateSummary();
+      }
 
       const progressBar = el('div', { class: 've-progress' }, [el('span', { style: 'width:0%' })]);
       const progressText = el('p', { class: 've-hint', text: '' });
       const actions = el('div', { class: 've-modal-actions' });
       const cancel = el('button', { class: 've-btn', type: 'button', text: '취소' });
       cancel.addEventListener('click', () => { if (!state.exporting) close(); });
-      const start = el('button', { class: 've-btn ve-btn-primary', type: 'button', text: '내보내기' });
+      start = el('button', { class: 've-btn ve-btn-primary', type: 'button', text: '내보내기' });
       actions.append(cancel, start);
 
       const runExport = async () => {
         if (!project.clips.length) { say('타임라인이 비어 있습니다'); return; }
+        if (format === 'gif') {
+          // GIF는 웹·Mac 모두 캔버스에서 만든다(편집 엔진이 필요 없다).
+          state.exporting = true;
+          start.disabled = true;
+          cancel.textContent = '중단';
+          try {
+            await exportGif({ width: Number(gifWidth.value) || 480, fps: Number(gifFps.value) || 10 }, progressBar, progressText);
+          } finally {
+            state.exporting = false;
+            start.disabled = false;
+            cancel.textContent = '취소';
+          }
+          return;
+        }
         if (!IS_MAC) {
           // 웹 — 최대 FHD
           const res = RESOLUTIONS.find((item) => item.id === resolution.value) || RESOLUTIONS[1];
@@ -4638,15 +4771,20 @@ const module = {
           })(),
         ]),
         el('div', { class: 've-modal-body' }, [
-          field('해상도', resolution),
-          field('프레임', fps),
-          field('비율', aspect),
+          field('형식', formatRow),
+          resolutionField,
+          aspectField,
+          gifWidthField,
+          gifFpsField,
+          fpsField,
           summary,
+          gifNote,
           progressBar,
           progressText,
         ]),
         actions,
       );
+      syncRows();
       overlay.append(dialog);
       document.body.append(overlay);
       document.addEventListener('keydown', onKey, true);
@@ -4831,6 +4969,109 @@ const module = {
       }
     }
 
+    /* ------------------------------ GIF 내보내기 (v1.31.0) ------------------------------ */
+
+    /** 재생 위치를 옮기고, 영상 요소가 그 자리로 실제 이동할 때까지 기다린다(최대 400ms). */
+    function seekAll(time) {
+      state.playhead = Math.max(0, Math.min(time, totalDuration(project.clips)));
+      const items = layout(project.clips);
+      const frame = frameAt(project.clips, state.playhead);
+      const active = new Set();
+      if (frame && frame.kind === 'single') active.add(frame.index);
+      if (frame && frame.kind === 'transition') { active.add(frame.from.index); active.add(frame.to.index); }
+      const waits = [];
+      project.clips.forEach((clip, index) => {
+        const item = mediaOf(clip.mediaId);
+        if (!item || item.kind !== 'video') return;
+        const entry = elementFor(item);
+        const node = entry && entry.node;
+        if (!node) return;
+        if (!active.has(index)) { if (!node.paused) node.pause(); return; }
+        if (!node.paused) node.pause();
+        const local = Math.max(0, localTimeOf(clip, items[index].start, state.playhead));
+        if (Math.abs(node.currentTime - local) < 0.02) return;
+        waits.push(new Promise((resolve) => {
+          let done = false;
+          const finish = () => {
+            if (done) return;
+            done = true;
+            node.removeEventListener('seeked', finish);
+            resolve();
+          };
+          node.addEventListener('seeked', finish);
+          setTimeout(finish, 400);
+          try { node.currentTime = local; } catch { finish(); }
+        }));
+      });
+      project.audios.forEach((audio) => {
+        const entry = elements.get(audio.mediaId);
+        if (entry && entry.node && entry.node.pause) entry.node.pause();
+      });
+      return Promise.all(waits);
+    }
+
+    /** 타임라인을 한 칸씩 그려 GIF 로 저장한다 — 소리 없음, 최대 300칸. */
+    async function exportGif({ width, fps }, bar, text) {
+      const total = totalDuration(project.clips);
+      if (!total) { say('타임라인이 비어 있습니다'); return; }
+      if (state.playing) pause();
+      const ratioValue = aspectValue();
+      const outWidth = Math.max(64, Math.min(800, Math.round(width)));
+      const outHeight = Math.max(2, Math.round(outWidth / Math.max(0.1, ratioValue) / 2) * 2);
+      const frameCanvas = document.createElement('canvas');
+      frameCanvas.width = outWidth;
+      frameCanvas.height = outHeight;
+      const frameCtx = frameCanvas.getContext('2d', { willReadFrequently: true });
+      const frameRate = Math.max(4, Math.min(20, Math.round(fps)));
+      const frames = Math.min(300, Math.max(1, Math.round(total * frameRate)));
+
+      text.textContent = 'GIF 준비 중…';
+      const gif = GIFEncoder();
+      try {
+        for (let index = 0; index < frames; index += 1) {
+          const time = Math.min(total - 0.001, index / frameRate);
+          await seekAll(time);
+          frameCtx.setTransform(1, 0, 0, 1, 0, 0);
+          frameCtx.fillStyle = '#000000';
+          frameCtx.fillRect(0, 0, outWidth, outHeight);
+          drawScene(frameCtx, outWidth, outHeight, time);
+          const pixels = frameCtx.getImageData(0, 0, outWidth, outHeight);
+          const data = new Uint8Array(pixels.data.buffer, pixels.data.byteOffset, pixels.data.length);
+          const palette = quantize(data, 256, { format: 'rgb565' });
+          const indexed = applyPalette(data, palette, 'rgb565');
+          gif.writeFrame(indexed, outWidth, outHeight, {
+            palette,
+            delay: Math.round(1000 / frameRate),
+            repeat: index === 0 ? 0 : -1,
+            dispose: 1,
+          });
+          bar.firstChild.style.width = `${Math.round(((index + 1) / frames) * 100)}%`;
+          text.textContent = `GIF ${index + 1}/${frames}칸 만드는 중…`;
+          // 화면이 멈춘 것처럼 보이지 않게 한 프레임씩 양보한다.
+          if (index % 2 === 1) await new Promise((resolve) => setTimeout(resolve, 0));
+        }
+        gif.finish();
+        const bytes = gif.bytes();
+        const blob = new Blob([bytes], { type: 'image/gif' });
+        const stamp = new Date();
+        const name = `TIP-편집-${stamp.getFullYear()}${String(stamp.getMonth() + 1).padStart(2, '0')}${String(stamp.getDate()).padStart(2, '0')}-${String(stamp.getHours()).padStart(2, '0')}${String(stamp.getMinutes()).padStart(2, '0')}.gif`;
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = name;
+        document.body.append(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 20000);
+        text.textContent = `GIF를 저장했습니다 · ${outWidth}×${outHeight} · ${frames}칸 · ${formatBytes(blob.size)}`;
+        bar.firstChild.style.width = '100%';
+        say('GIF를 저장했습니다');
+      } catch (error) {
+        console.error('[TIP video] GIF 내보내기', error);
+        text.textContent = 'GIF를 만들지 못했습니다';
+      }
+    }
+
     /* ------------------------------ 웹 내보내기 ------------------------------ */
 
     async function exportWeb({ height, aspect, fps }, bar, text) {
@@ -4973,20 +5214,26 @@ const module = {
       tapTimer = setTimeout(() => { tapIcon.hidden = true; }, 620);
     }, { signal: controller.signal });
 
-    // 모바일 하단 1줄 툴바 — 분할·자막·필터·모자이크·오디오·내보내기.
+    // 모바일 하단 1줄 툴바 — 분할·추가·자막·필터·모자이크·오디오·GIF·내보내기.
     const MOBILE_TOOLS = [
+      { id: 'media', label: '+ 추가' },
       { id: 'split', label: '분할' },
       { id: 'subtitle', label: '자막' },
       { id: 'filter', label: '필터' },
       { id: 'mask', label: '모자이크' },
+      { id: 'gif', label: 'GIF' },
       { id: 'audio', label: '오디오' },
-      { id: 'media', label: '미디어' },
       { id: 'export', label: '내보내기' },
     ];
     MOBILE_TOOLS.forEach(({ id, label }) => {
       const button = el('button', { class: 've-mobile-btn', type: 'button', text: label, 'data-mobile-tool': id });
       button.addEventListener('click', () => {
         if (id === 'split') { splitAtPlayhead(); return; }
+        if (id === 'gif') {
+          if (state.exporting) { say('내보내는 중입니다'); return; }
+          exportDialog('gif');
+          return;
+        }
         if (id === 'export') {
           if (state.exporting) { say('내보내는 중입니다'); return; }
           exportDialog();
@@ -4994,7 +5241,7 @@ const module = {
         }
         state.tab = id;
         renderLeft();
-        openSheet(label);
+        openSheet(id === 'media' ? '추가' : label);
       });
       mobileTools.append(button);
     });
@@ -5595,6 +5842,57 @@ const module = {
     window.addEventListener('resize', onResize, { signal });
 
     /* ------------------------------ 시작 ------------------------------ */
+
+    // v1.31.0 — 통합 포워딩(#/video-gif → 미디어, #/video-mosaic → 모자이크)과
+    //            끌어다 놓은 파일. 홈에서 파일로 시작할 때도 이 길로 들어온다.
+    const intent = ctx?.intent || null;
+    if (intent && ['media', 'mask', 'subtitle', 'filter', 'audio', 'shape'].includes(intent.tab)) {
+      state.tab = intent.tab;
+      renderLeft();
+      if (intent.tab === 'media' || intent.tab === 'mask') {
+        openSheet(intent.tab === 'media' ? '추가' : '모자이크');
+      }
+    }
+
+    function mediaFilesOf(list) {
+      return Array.from(list || []).filter((file) => /^(video|image|audio)\//.test(file.type)
+        || /\.(mp4|mov|m4v|webm|mkv|avi|jpe?g|png|webp|heic|gif|mp3|m4a|aac|wav)$/i.test(file.name || ''));
+    }
+
+    async function addDroppedFiles(list) {
+      const files = mediaFilesOf(list);
+      if (!files.length) { say('영상·이미지·소리 파일을 넣어 주세요'); return; }
+      const added = files.map(addMediaFromFile);
+      // 길이를 읽을 때까지 짧게 기다린다(0초 클립이 생기지 않게).
+      const started = Date.now();
+      while (Date.now() - started < 1500 && added.some((item) => !(Number(item.duration) > 0))) {
+        await new Promise((resolve) => setTimeout(resolve, 80));
+      }
+      commit();
+      added.filter((item) => item.kind !== 'audio').forEach((item) => pushClip(item));
+      added.filter((item) => item.kind === 'audio').forEach((item) => addAudioItem(item));
+      say(`${added.length}개를 넣었습니다`);
+      closeSheet();
+      refreshAll();
+    }
+
+    ['dragenter', 'dragover'].forEach((type) => root.addEventListener(type, (event) => {
+      if (!event.dataTransfer || !Array.from(event.dataTransfer.types || []).includes('Files')) return;
+      event.preventDefault();
+      root.classList.add('dr-over');
+    }, { signal }));
+    ['dragleave', 'drop'].forEach((type) => root.addEventListener(type, (event) => {
+      event.preventDefault();
+      root.classList.remove('dr-over');
+    }, { signal }));
+    root.addEventListener('drop', (event) => {
+      const files = Array.from(event.dataTransfer?.files || []);
+      if (files.length) addDroppedFiles(files);
+    }, { signal });
+
+    const continued = ctx?.takeContinue ? ctx.takeContinue() : null;
+    const continuedFiles = continued && Array.isArray(continued.files) ? continued.files : [];
+    if (continuedFiles.length) addDroppedFiles(continuedFiles);
 
     renderToolbar();
     renderAspects();

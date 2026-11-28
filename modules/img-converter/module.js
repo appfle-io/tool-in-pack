@@ -196,10 +196,11 @@ const module = {
 
     root.innerHTML = `
       <div class="ic">
-        <div class="dr-empty" id="ic-empty">
+        <div class="dz dr-empty" id="ic-empty">
           <div class="dz-icon">${module.icon}</div>
-          <button class="primary-btn" type="button" id="ic-browse">${icons.upload} 이미지 선택</button>
-          <p>JPG·PNG·WebP·GIF·BMP·SVG·AVIF·ICO·HEIC 이미지를 여러 장 고르거나 여기로 끌어다 놓으세요.${TAURI ? ' HEIC 는 macOS 기본 변환기로 바꿉니다.' : ' HEIC 변환은 Mac 앱에서 더 확실합니다.'}</p>
+          <p class="dz-title">파일을 끌어다 놓거나 눌러서 고르세요</p>
+          <div class="dz-actions"><button class="primary-btn" type="button" id="ic-browse">${icons.upload} 이미지 선택</button></div>
+          <p class="dz-hint">JPG·PNG·WebP·GIF·BMP·SVG·AVIF·ICO·HEIC · 여러 장을 한 번에 바꿀 수 있습니다${TAURI ? ' HEIC 는 macOS 기본 변환기로 바꿉니다.' : ' HEIC 변환은 Mac 앱에서 더 확실합니다.'}</p>
         </div>
         <input type="file" id="ic-input" class="sr-only" accept="${ACCEPT}" multiple>
         <div id="ic-main" hidden>

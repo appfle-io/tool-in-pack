@@ -1504,7 +1504,7 @@ const CONVERTERS = [
   { id: 'file-compress', label: '압축', test: (file) => /^image\//.test(file.type) || /\.(jpe?g|png|webp|gif|bmp|avif)$/i.test(file.name) },
   { id: 'image-editor', label: '이미지 편집', test: (file) => /^image\//.test(file.type) },
   { id: 'pdf-tools', label: 'PDF', test: (file) => /pdf$/i.test(file.type) || /\.pdf$/i.test(file.name) },
-  { id: 'video-gif', label: 'GIF', test: (file) => /^video\//.test(file.type) },
+  { id: 'video-editor', label: '영상 편집', test: (file) => /^video\//.test(file.type) },
 ];
 
 function renderShelf() {

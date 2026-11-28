@@ -47,12 +47,28 @@ function write() {
 
 export function moduleState(module) {
   // v1.30.0 — 사진 모자이크가 이미지 편집으로 합쳐졌다. 예전에 끄거나 고정해 둔 값은 새 모듈이 이어받는다.
+  // v1.31.0 — 영상 2종(GIF·모자이크)은 영상 편집으로, 텍스트 2종은 텍스트 도구로 합쳐졌다.
   const settings = read().modules;
-  const saved = settings[module.id] || (module.id === 'image-editor' && settings['photo-privacy']) || {};
+  const legacy = LEGACY_MODULE_IDS[module.id];
+  const saved = settings[module.id] || (legacy ? firstSaved(settings, legacy) : null) || {};
   return {
     enabled: typeof saved.enabled === 'boolean' ? saved.enabled : module.defaultEnabled !== false,
     pinned: typeof saved.pinned === 'boolean' ? saved.pinned : module.defaultPinned === true,
   };
+}
+
+/** 통합된 모듈의 예전 id → 새 id (여러 개면 앞의 것을 먼저 본다). */
+const LEGACY_MODULE_IDS = {
+  'image-editor': ['photo-privacy'],
+  'video-editor': ['video-gif', 'video-mosaic'],
+  'text-tools': ['text-counter', 'text-diff'],
+};
+
+function firstSaved(settings, ids) {
+  for (const id of ids) {
+    if (settings[id]) return settings[id];
+  }
+  return null;
 }
 
 export function setModuleState(id, patch) {
@@ -143,6 +159,14 @@ function readOrder() {
       if (!next[target] || next[target].includes(id)) return;
       next[target].push(id);
     });
+  });
+  // v1.31.0 — 통합된 모듈의 예전 id 는 새 id 자리로 옮긴다(순서·고정이 그대로 이어진다).
+  const MERGED_ORDER = { 'video-gif': 'video-editor', 'video-mosaic': 'video-editor', 'text-counter': 'text-tools', 'text-diff': 'text-tools', 'photo-privacy': 'image-editor' };
+  ORDER_SECTIONS.forEach((section) => {
+    const seen = new Set();
+    next[section] = next[section]
+      .map((id) => MERGED_ORDER[id] || id)
+      .filter((id) => (seen.has(id) ? false : (seen.add(id), true)));
   });
   orderCache = next;
   return orderCache;

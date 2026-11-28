@@ -5,7 +5,7 @@
   "lang": "ko",
   "dir": "ltr",
   "id": "/tool-in-pack/",
-  "version": "1.30.0",
+  "version": "1.31.0",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

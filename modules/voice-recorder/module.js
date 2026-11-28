@@ -22,6 +22,10 @@ import {
 } from '../../js/voice.js';
 import { getShortcut, getFeatureValue } from '../../js/feature-settings.js';
 
+// v1.31.0 — 웹(PWA)에서는 'Mac' 이 아니라 '기기'라고 말한다(아이폰에서도 같은 화면이다).
+const IS_MAC = !!(window.__TAURI__ && window.__TAURI__.core);
+const WHERE = IS_MAC ? '이 Mac' : '이 기기';
+
 const ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21M9 21h6"/></svg>`;
 
 const MODES = [
@@ -101,7 +105,7 @@ const module = {
   category: 'media',
   version: '1.29.0',
   subtitle: '한 번에 켜고, 회의는 대화록까지',
-  description: '일반 녹음과 대면 회의, 화상 회의 세 모드로 담습니다. 회의 모드는 멈추면 이 Mac 안에서 화자 분리와 받아 적기를 해 화자별 대화록을 만들고, 화상 회의는 내 마이크(나)와 시스템 오디오(상대방)를 나누어 받아 적습니다.',
+  description: '일반 녹음과 대면 회의, 화상 회의 세 모드로 담습니다. 회의 모드는 멈추면 기기 안에서 화자 분리와 받아 적기를 해 화자별 대화록을 만들고, 화상 회의는 내 마이크(나)와 시스템 오디오(상대방)를 나누어 받아 적습니다.',
   icon: ICON,
   defaultEnabled: true,
   defaultPinned: true,
@@ -147,7 +151,7 @@ const module = {
           <div class="vr-meter" role="img" aria-label="녹음 음량">
             <i class="vr-meter-fill" id="vr-fill"></i>
           </div>
-          <p class="vr-state" id="vr-state">녹음을 시작하면 이 Mac 안에만 저장합니다</p>
+          <p class="vr-state" id="vr-state">녹음을 시작하면 ${WHERE} 안에만 저장합니다</p>
           <div class="vr-actions">
             <button class="v16-btn primary vr-main" type="button" id="vr-main">녹음 시작</button>
             <button class="v16-btn" type="button" id="vr-pause" disabled>일시정지</button>
@@ -331,7 +335,7 @@ const module = {
             : paused ? '일시정지했습니다. 이어서 눌러 계속 녹음하세요'
               : active ? (state.mode === 'normal' ? '녹음 중입니다. 창을 닫아도 이어집니다' : '녹음 중입니다. 멈추면 대화록을 만듭니다')
                 : starting ? '마이크를 여는 중입니다'
-                  : '녹음을 시작하면 이 Mac 안에만 저장합니다';
+                  : `녹음을 시작하면 ${WHERE} 안에만 저장합니다`;
 
       const current = MODES.find((item) => item.id === mode) || MODES[0];
       mainBtn.textContent = running ? '중지하고 저장' : `${current.label} 시작`;
@@ -386,7 +390,7 @@ const module = {
       engineStateEl.textContent = engine.ready ? '준비됨' : '아직 없음';
       const sizeMb = Math.round((engine.downloadSize || 0) / 1048576);
       engineNoteEl.textContent = engine.ready
-        ? '이 Mac 안에서 화자 분리와 받아 적기를 합니다. 인터넷 없이도 됩니다.'
+        ? `${WHERE} 안에서 화자 분리와 받아 적기를 합니다. 인터넷 없이도 됩니다.`
         : `처음 한 번 회의록 엔진(약 ${sizeMb}MB)을 내려받습니다. 그 뒤에는 인터넷 없이 돕니다.`;
 
       // 화상 회의는 시스템 오디오 담기에 화면 기록 권한이 필요하다.

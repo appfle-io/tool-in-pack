@@ -178,6 +178,42 @@ function ensureImageEditorLetter() {
   } catch { /* 다음 실행에 다시 시도한다 */ }
 }
 
+/* v1.31.0 — 영상 2종(GIF·모자이크)은 영상 편집으로, 텍스트 2종(글자 수·비교)은 텍스트 도구로 합쳤다.
+ * 예전 단축키 글자·직접 조합을 새 모듈로 옮기고 예전 키는 지운다. */
+const MERGED_MIGRATION_KEY = 'tip.shortcutMigration.v1310';
+const MERGED_IDS = {
+  'video-editor': ['video-gif', 'video-mosaic'],
+  'text-tools': ['text-counter', 'text-diff'],
+};
+
+function ensureMergedLetters() {
+  try {
+    if (localStorage.getItem(MERGED_MIGRATION_KEY) === '1') return;
+  } catch {
+    return;
+  }
+  const letters = readJson(LETTERS_KEY, {});
+  const extras = readJson(EXTRA_KEY, {});
+  Object.entries(MERGED_IDS).forEach(([target, oldIds]) => {
+    oldIds.forEach((oldId) => {
+      if (letters[oldId] && !letters[target]) {
+        const owner = shortcutOwner(acceleratorForLetter(letters[oldId]), target);
+        if (!owner) letters[target] = letters[oldId];
+      }
+      if (extras[oldId] && !extras[target] && !Object.values(letters).includes(extras[oldId])) {
+        extras[target] = extras[oldId];
+      }
+      delete letters[oldId];
+      delete extras[oldId];
+    });
+  });
+  writeJson(LETTERS_KEY, letters);
+  writeJson(EXTRA_KEY, extras);
+  try {
+    localStorage.setItem(MERGED_MIGRATION_KEY, '1');
+  } catch { /* 다음 실행에 다시 시도한다 */ }
+}
+
 function ensureVoiceLetter() {
   try {
     if (localStorage.getItem(VOICE_MIGRATION_KEY) === '1') return;
@@ -370,6 +406,8 @@ ensureVoiceLetter();
 ensureVoiceModeLetters();
 // v1.30.0 — 사진 모자이크 단축키를 이미지 편집으로 옮긴다.
 ensureImageEditorLetter();
+// v1.31.0 — 영상 2종·텍스트 2종 단축키를 합쳐진 모듈로 옮긴다.
+ensureMergedLetters();
 
 /** 지금 실제로 등록할 단축키 — 글자(공통 조합과 합침) + 그대로 쓴 조합. */
 export function shortcutEntries() {

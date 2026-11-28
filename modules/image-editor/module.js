@@ -16,6 +16,7 @@
 import { el, icons, toast, formatBytes } from '../../js/ui.js';
 import { parseMetadata, describeMetadata } from '../photo-privacy/exif.js';
 import { pixelate, clampRect } from '../../js/mosaic.js';
+import { applyColor, blurRegion, num } from './pixels.js';
 
 const ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.6"/><path d="M21 15.5l-4.5-4.5L7 20.5"/></svg>';
 
@@ -56,6 +57,35 @@ const TEMPLATES = [
   { id: '6', label: '6분할', count: 6, cells: [0, 1, 2].flatMap((col) => [0, 1].map((row) => ({ x: col / 3, y: row / 2, w: 1 / 3, h: 0.5 }))) },
   { id: '9', label: '9분할', count: 9, cells: [0, 1, 2].flatMap((col) => [0, 1, 2].map((row) => ({ x: col / 3, y: row / 3, w: 1 / 3, h: 1 / 3 }))) },
 ];
+
+/* ------------------------------ 두 손가락 ------------------------------ */
+
+/** 누르고 있는 손가락을 id 로 기억해 두 손가락 거리(핀치)를 잰다. */
+function trackPointers(target, ids) {
+  const onDown = (event) => { ids.set(event.pointerId, { x: event.clientX, y: event.clientY }); };
+  const onMove = (event) => { if (ids.has(event.pointerId)) ids.set(event.pointerId, { x: event.clientX, y: event.clientY }); };
+  const onUp = (event) => { ids.delete(event.pointerId); };
+  target.addEventListener('pointerdown', onDown);
+  target.addEventListener('pointermove', onMove);
+  target.addEventListener('pointerup', onUp);
+  target.addEventListener('pointercancel', onUp);
+  return () => {
+    target.removeEventListener('pointerdown', onDown);
+    target.removeEventListener('pointermove', onMove);
+    target.removeEventListener('pointerup', onUp);
+    target.removeEventListener('pointercancel', onUp);
+  };
+}
+
+/** 두 점의 거리와 가운데 점 — 핀치 확대·이동의 기준. */
+function pinchOf(points) {
+  const [a, b] = points;
+  return {
+    distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
+    x: (a.x + b.x) / 2,
+    y: (a.y + b.y) / 2,
+  };
+}
 
 /* ------------------------------- decoding ------------------------------ */
 
@@ -111,9 +141,10 @@ const module = {
   shortName: '이미지 편집',
   kind: 'tool',
   category: 'media',
-  version: '1.30.0',
+  version: '1.31.0',
+  width: 'studio',
   subtitle: '자르기, 색감, 모자이크, 콜라주, 글자',
-  description: '사진을 자르고 색을 다듬고, 콜라주로 붙이고, 가릴 곳을 모자이크한 뒤 촬영 정보까지 지워 저장합니다. 전부 기기 안에서 처리합니다.',
+  description: '사진을 자르고 색을 다듬고, 콜라주로 붙이고, 가릴 곳을 모자이크한 뒤 촬영 정보까지 지워 저장합니다. 사진을 더하거나 빼고, 두 손가락으로 확대해 살피며 편집합니다. 전부 기기 안에서 처리합니다.',
   icon: ICON,
   defaultEnabled: true,
   defaultPinned: false,
@@ -171,11 +202,14 @@ const module = {
 
     root.innerHTML = `
       <div class="ie">
-        <div class="dr-empty" id="ie-empty">
+        <div class="dz dr-empty" id="ie-empty">
           <div class="dz-icon">${ICON}</div>
-          <button class="primary-btn" type="button" id="ie-browse">${icons.upload} 사진 선택</button>
-          <button class="primary-btn ghost" type="button" id="ie-browse-multi">콜라주로 시작 (2~9장)</button>
-          <p>JPG·PNG·WebP·HEIC 사진을 고르거나 여기로 끌어다 놓으세요. 사진은 기기 밖으로 나가지 않습니다.</p>
+          <p class="dz-title">파일을 끌어다 놓거나 눌러서 고르세요</p>
+          <div class="dz-actions">
+            <button class="primary-btn" type="button" id="ie-browse">${icons.upload} 사진 선택</button>
+            <button class="primary-btn ghost" type="button" id="ie-browse-multi">콜라주로 시작 (2~9장)</button>
+          </div>
+          <p class="dz-hint">JPG·PNG·WebP·HEIC · 사진은 기기 밖으로 나가지 않습니다</p>
         </div>
         <input type="file" id="ie-input" class="sr-only" accept="${ACCEPT}">
         <div id="ie-main" hidden>
@@ -193,17 +227,24 @@ const module = {
             </aside>
             <div class="ie-main">
               <div class="ie-stage">
-                <div class="ie-canvas-wrap">
+                <div class="ie-canvas-wrap" id="ie-wrap">
                   <canvas id="ie-canvas" aria-label="편집할 사진"></canvas>
                   <canvas id="ie-overlay" class="ie-overlay" hidden></canvas>
+                </div>
+                <div class="ie-zoom" id="ie-zoom" hidden>
+                  <button class="ie-zoom-btn" type="button" id="ie-zoom-out" aria-label="미리보기 축소">−</button>
+                  <button class="ie-zoom-value" type="button" id="ie-zoom-reset" aria-label="미리보기 100%로" title="두 손가락으로 확대·이동, 눌러서 100%">100%</button>
+                  <button class="ie-zoom-btn" type="button" id="ie-zoom-in" aria-label="미리보기 확대">+</button>
                 </div>
                 <div class="ie-stage-hint" id="ie-hint"></div>
                 <div class="ie-compare-badge" id="ie-compare-badge" hidden>원본</div>
               </div>
               <div class="ie-bar">
-                <button class="ie-icon" type="button" id="ie-undo" aria-label="실행 취소" title="실행 취소 (⌘Z)">↶</button>
-                <button class="ie-icon" type="button" id="ie-redo" aria-label="다시 실행" title="다시 실행 (⌘⇧Z)">↷</button>
+                <button class="ie-btn ie-history" type="button" id="ie-undo" aria-label="실행 취소" title="실행 취소 (⌘Z)" disabled><span aria-hidden="true">↶</span> 되돌리기</button>
+                <button class="ie-btn ie-history" type="button" id="ie-redo" aria-label="다시 실행" title="다시 실행 (⌘⇧Z)" disabled><span aria-hidden="true">↷</span> 다시실행</button>
                 <button class="ie-btn" type="button" id="ie-compare">비교</button>
+                <button class="ie-btn" type="button" id="ie-add">＋ 사진 추가</button>
+                <button class="ie-btn ie-danger" type="button" id="ie-remove">사진 삭제</button>
                 <span class="ie-size" id="ie-size"></span>
                 <button class="ie-btn" type="button" id="ie-change">다른 사진</button>
                 <button class="ie-btn ie-save" type="button" id="ie-save">저장</button>
@@ -228,6 +269,57 @@ const module = {
     const msgEl = $('#ie-msg');
     const undoBtn = $('#ie-undo');
     const redoBtn = $('#ie-redo');
+    const wrapEl = $('#ie-wrap');
+    const zoomBox = $('#ie-zoom');
+    const zoomValue = $('#ie-zoom-reset');
+
+    /* v1.31.0 — 미리보기 확대·이동(보기만 바뀐다. 사진·저장 결과는 그대로). */
+    const view = { scale: 1, x: 0, y: 0 };
+    const pointers = new Map();
+    let pinchStart = null;
+    let panStart = null;
+
+    function applyView() {
+      view.scale = Math.max(1, Math.min(6, view.scale));
+      if (view.scale <= 1.001) { view.x = 0; view.y = 0; }
+      wrapEl.style.transform = view.scale === 1 && !view.x && !view.y
+        ? ''
+        : `translate(${view.x}px, ${view.y}px) scale(${view.scale})`;
+      wrapEl.classList.toggle('is-zoomed', view.scale > 1.001);
+      zoomBox.hidden = !sources.length;
+      zoomValue.textContent = `${Math.round(view.scale * 100)}%`;
+    }
+
+    function clampView() {
+      // 사진 밖으로 너무 멀리 밀리지 않게 — 확대한 만큼만 움직인다.
+      const rect = canvas.getBoundingClientRect();
+      const limitX = (rect.width * (view.scale - 1)) / 2 / view.scale + 80;
+      const limitY = (rect.height * (view.scale - 1)) / 2 / view.scale + 80;
+      view.x = Math.max(-limitX, Math.min(limitX, view.x));
+      view.y = Math.max(-limitY, Math.min(limitY, view.y));
+    }
+
+    function zoomBy(factor, origin) {
+      const next = Math.max(1, Math.min(6, view.scale * factor));
+      if (Math.abs(next - view.scale) < 0.001) return;
+      // 가운데(또는 손가락 사이 점)를 기준으로 확대한다.
+      const rect = wrapEl.getBoundingClientRect();
+      const cx = origin ? origin.x - (rect.left + rect.width / 2) : 0;
+      const cy = origin ? origin.y - (rect.top + rect.height / 2) : 0;
+      const ratio = next / view.scale;
+      view.x = cx - (cx - view.x) * ratio;
+      view.y = cy - (cy - view.y) * ratio;
+      view.scale = next;
+      clampView();
+      applyView();
+    }
+
+    function resetView() {
+      view.scale = 1;
+      view.x = 0;
+      view.y = 0;
+      applyView();
+    }
 
     function note(title, text, kind = '') {
       const box = el('div', { class: `notice${kind ? ` ${kind}` : ''}` });
@@ -267,6 +359,7 @@ const module = {
       renderBody();
       paintSoon();
       syncHistoryButtons();
+      say('되돌렸습니다');
     }
 
     function redo() {
@@ -276,25 +369,83 @@ const module = {
       renderBody();
       paintSoon();
       syncHistoryButtons();
+      say('다시 실행했습니다');
     }
 
     /* ------------------------------- loading ------------------------------ */
 
-    $('#ie-browse').addEventListener('click', () => { input.multiple = false; input.click(); }, { signal });
-    $('#ie-browse-multi').addEventListener('click', () => { input.multiple = true; input.click(); }, { signal });
-    $('#ie-change').addEventListener('click', () => { input.multiple = sources.length > 1; input.click(); }, { signal });
+    /** 'replace' — 고른 사진으로 새로 시작, 'append' — 지금 사진에 더한다(없으면 첫 사진). */
+    let inputMode = 'replace';
+
+    $('#ie-browse').addEventListener('click', () => { inputMode = 'replace'; input.multiple = false; input.click(); }, { signal });
+    $('#ie-browse-multi').addEventListener('click', () => { inputMode = 'append'; input.multiple = true; input.click(); }, { signal });
+    $('#ie-change').addEventListener('click', () => { inputMode = 'replace'; input.multiple = false; input.click(); }, { signal });
+    $('#ie-add').addEventListener('click', () => { inputMode = 'append'; input.multiple = true; input.click(); }, { signal });
+    $('#ie-remove').addEventListener('click', removeCurrentPhoto, { signal });
 
     input.addEventListener('change', () => {
       const picked = Array.from(input.files || []);
-      const single = !input.multiple;
+      const mode = inputMode;
       input.value = '';
-      if (single) {
+      if (mode === 'replace') {
+        sources.forEach((src) => { if (typeof src.image?.close === 'function') src.image.close(); });
         sources.length = 0;
         primaryMeta = null;
         baseKey = '';
+        state.collage.zoom = {};
+        state.collage.offset = {};
+        state.selectedCell = 0;
+        resetView();
       }
-      picked.forEach((file, index) => addSource(file, !single && (index > 0 || sources.length > 0)));
+      picked.forEach((file, index) => addSource(file, mode === 'append' && (index > 0 || sources.length > 0)));
     }, { signal });
+
+    /** 지금 고른 사진(똑은 콜라주 칸)을 하나 지운다. 마지막 한 장이면 빈 화면으로 돌아간다. */
+    function removeCurrentPhoto() {
+      if (!sources.length) return;
+      if (sources.length === 1) {
+        sources.forEach((src) => { if (typeof src.image?.close === 'function') src.image.close(); });
+        sources.length = 0;
+        primaryMeta = null;
+        baseKey = '';
+        history.length = 0;
+        historyIndex = -1;
+        Object.assign(state, defaultState());
+        msgEl.innerHTML = '';
+        empty.hidden = false;
+        main.hidden = true;
+        resetView();
+        renderBody();
+        say('사진을 비웠습니다. 새 사진을 고르세요.');
+        return;
+      }
+      const index = Math.max(0, Math.min(sources.length - 1, Number(state.selectedCell) || 0));
+      const [removed] = sources.splice(index, 1);
+      if (removed && typeof removed.image?.close === 'function') removed.image.close();
+
+      // 콜라주 칸별 확대·위치값을 한 칸씩 앞으로 당긴다(지운 칸의 상태가 다른 칸에 붙지 않게).
+      const zoom = {};
+      const offset = {};
+      sources.forEach((_, next) => {
+        const from = next < index ? next : next + 1;
+        if (state.collage.zoom[from] !== undefined) zoom[next] = state.collage.zoom[from];
+        if (state.collage.offset[from] !== undefined) offset[next] = state.collage.offset[from];
+      });
+      state.collage.zoom = zoom;
+      state.collage.offset = offset;
+      state.selectedCell = Math.min(index, sources.length - 1);
+      if (sources.length === 1) {
+        state.collage.template = templateForCount(1);
+        state.tab = 'crop';
+      } else if (sources.length > templateOf(state.collage.template).count || templateOf(state.collage.template).count > sources.length) {
+        state.collage.template = templateForCount(sources.length);
+      }
+      baseKey = '';
+      commit();
+      renderBody();
+      paintSoon(true);
+      say(`${index + 1}번 사진을 지웠습니다 (${sources.length}장 남음)`);
+    }
 
     async function addSource(file, keep) {
       try {
@@ -538,21 +689,13 @@ const module = {
       const fullW = Math.round(g.cropW);
       const fullH = Math.round(g.cropH);
       sizeEl.textContent = `${fullW}×${fullH}`;
-    }
-
-    function colorFilter() {
-      const c = state.color;
-      const parts = [
-        `brightness(${(Number(c.brightness) || 100) / 100})`,
-        `contrast(${(Number(c.contrast) || 100) / 100})`,
-        `saturate(${(Number(c.saturation) || 100) / 100})`,
-      ];
-      return parts.join(' ');
+      zoomBox.hidden = !sources.length;
+      zoomValue.textContent = `${Math.round(view.scale * 100)}%`;
     }
 
     /** 선명도 — 언샤프 마스크(주변 4점 평균과의 차이를 더한다). 브라우저 필터에 기대지 않아 어디서나 같다. */
     function applySharpen(context, width, height, amount) {
-      const strength = Math.max(0, Math.min(100, Number(amount) || 0)) / 100;
+      const strength = Math.max(0, Math.min(100, num(amount, 0))) / 100;
       if (strength <= 0.01 || width < 3 || height < 3) return;
       const image = context.getImageData(0, 0, width, height);
       const src = new Uint8ClampedArray(image.data);
@@ -592,27 +735,19 @@ const module = {
       }
       if (state.transform.flipH) { context.translate(bw, 0); context.scale(-1, 1); }
       if (state.transform.flipV) { context.translate(0, bh); context.scale(1, -1); }
-      if (!original) context.filter = colorFilter();
       context.drawImage(g.base, 0, 0);
-      context.filter = 'none';
       context.restore();
       context.restore();
 
       if (original) return;
 
-      // 색온도 — 따뜻하면 주황, 차가우면 파랑을 살짝 덮는다.
-      const temp = Math.max(-40, Math.min(40, Number(state.color.temperature) || 0));
-      if (temp !== 0) {
-        context.save();
-        context.globalCompositeOperation = 'soft-light';
-        context.fillStyle = temp > 0 ? `rgba(255, 150, 60, ${Math.min(0.45, temp / 90)})` : `rgba(70, 140, 255, ${Math.min(0.45, -temp / 90)})`;
-        context.fillRect(0, 0, outW, outH);
-        context.restore();
-      }
+      // v1.31.0 — 색감(밝기·대비·채도·색온도)은 캔버스 픽셀을 직접 계산한다.
+      //  iOS 사파리의 ctx.filter 미지원·차이 문제를 없애고, 프리셋 5종이 어느 기기에서나 같게 보인다.
+      //  채도 0(흑백)은 R=G=B 로 맞춰진다.
+      applyColor(context, outW, outH, state.color);
 
       // 선명도 — 사진에만 적용(모자이크·글자 위에는 걸지 않는다).
       applySharpen(context, outW, outH, state.color.sharpen);
-
       // 모자이크·블러
       for (const mask of state.masks) drawMask(context, mask, g, scale);
 
@@ -626,7 +761,7 @@ const module = {
       for (const text of state.texts) drawText(context, text, g, scale);
 
       // 비네트
-      const vignette = Math.max(0, Math.min(100, Number(state.color.vignette) || 0));
+      const vignette = Math.max(0, Math.min(100, num(state.color.vignette, 0)));
       if (vignette > 0) {
         const gradient = context.createRadialGradient(outW / 2, outH / 2, Math.min(outW, outH) * 0.25, outW / 2, outH / 2, Math.max(outW, outH) * 0.72);
         gradient.addColorStop(0, 'rgba(0,0,0,0)');
@@ -637,21 +772,15 @@ const module = {
     }
 
     function drawMask(context, mask, g, scale) {
-      const strength = Math.max(1, Number(mask.strength) || 6);
+      const strength = Math.max(1, num(mask.strength, 6));
       const apply = (rect) => {
         const area = clampRect(rect.x, rect.y, rect.w, rect.h, context.canvas.width, context.canvas.height);
         if (area.w < 2 || area.h < 2) return;
         if (mask.kind === 'mosaic') {
           pixelate(context, scratch, context.canvas, area, strength);
         } else {
-          context.save();
-          context.beginPath();
-          context.rect(area.x, area.y, area.w, area.h);
-          context.clip();
-          context.filter = `blur(${Math.max(1, strength)}px)`;
-          context.drawImage(context.canvas, area.x, area.y, area.w, area.h, area.x, area.y, area.w, area.h);
-          context.filter = 'none';
-          context.restore();
+          // iOS 사파리는 ctx.filter 블러를 지원하지 않는다 — 픽셀 상자 블러로 같은 효과를 낸다.
+          blurRegion(context, area, Math.max(1, strength));
         }
       };
       if (mask.shape === 'rect' && mask.rect) {
@@ -660,7 +789,7 @@ const module = {
         apply({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) });
         return;
       }
-      const brush = Math.max(4, (Number(mask.size) || 34) * scale);
+      const brush = Math.max(4, num(mask.size, 34) * scale);
       for (const point of mask.points || []) {
         const p = mapPoint(point.x, point.y, g, scale);
         apply({ x: p.x - brush / 2, y: p.y - brush / 2, w: brush, h: brush });
@@ -674,7 +803,7 @@ const module = {
       context.lineJoin = 'round';
       context.strokeStyle = stroke.color;
       context.globalAlpha = stroke.mode === 'marker' ? 0.38 : 1;
-      context.lineWidth = Math.max(1, (Number(stroke.width) || 6) * scale);
+      context.lineWidth = Math.max(1, num(stroke.width, 6) * scale);
       context.beginPath();
       stroke.points.forEach((point, index) => {
         const p = mapPoint(point.x, point.y, g, scale);
@@ -688,7 +817,7 @@ const module = {
     function drawShape(context, shape, g, scale) {
       const a = mapPoint(shape.x1, shape.y1, g, scale);
       const b = mapPoint(shape.x2, shape.y2, g, scale);
-      const width = Math.max(1, (Number(shape.width) || 6) * scale);
+      const width = Math.max(1, num(shape.width, 6) * scale);
       context.save();
       context.strokeStyle = shape.color;
       context.fillStyle = shape.color;
@@ -744,7 +873,7 @@ const module = {
     function drawText(context, text, g, scale) {
       const p = mapPoint(text.x, text.y, g, scale);
       const font = FONTS.find((item) => item.id === text.font) || FONTS[0];
-      const size = Math.max(8, (Number(text.size) || 40) * scale);
+      const size = Math.max(8, num(text.size, 40) * scale);
       context.save();
       context.font = `700 ${size}px ${font.css}`;
       context.textAlign = text.align || 'center';
@@ -844,7 +973,7 @@ const module = {
     }
 
     overlay.addEventListener('pointerdown', (event) => {
-      if (event.button > 0) return;
+      if (event.button > 0 || pointers.size > 1) return;
       const g = viewGeometry();
       if (!g) return;
       event.preventDefault();
@@ -868,7 +997,7 @@ const module = {
     }, { signal });
 
     overlay.addEventListener('pointermove', (event) => {
-      if (!cropDrag) return;
+      if (!cropDrag || pointers.size > 1) return;
       event.preventDefault();
       const g = viewGeometry();
       if (!g) return;
@@ -914,6 +1043,7 @@ const module = {
 
     function endCrop() {
       if (!cropDrag) return;
+      if (pointers.size > 1) { cropDrag = null; return; }
       cropDrag = null;
       commit();
       paintSoon();
@@ -937,7 +1067,6 @@ const module = {
       const scale = canvas.width / g.cropW;
       return unmapPoint(point.x / scale, point.y / scale, g);
     }
-
     function hitText(point) {
       const g = viewGeometry();
       if (!g) return null;
@@ -953,7 +1082,7 @@ const module = {
     }
 
     canvas.addEventListener('pointerdown', (event) => {
-      if (event.button > 0 || !sources.length) return;
+      if (event.button > 0 || !sources.length || pointers.size > 1) return;
       const point = canvasPoint(event);
       if (state.tab === 'draw') {
         event.preventDefault();
@@ -1006,6 +1135,7 @@ const module = {
     }, { signal });
 
     canvas.addEventListener('pointermove', (event) => {
+      if (pointers.size > 1) return;
       if (drawing) {
         event.preventDefault();
         const point = canvasPoint(event);
@@ -1059,6 +1189,7 @@ const module = {
     }, { signal });
 
     function endCanvasDrag() {
+      if (pointers.size > 1) { drawing = null; collageDrag = null; textDrag = null; return; }
       if (!drawing && !collageDrag && !textDrag) return;
       if (drawing && drawing.kind === 'stroke') {
         if (drawing.entry.points.length < 2) state.strokes.pop();
@@ -1085,6 +1216,132 @@ const module = {
     canvas.addEventListener('pointerup', endCanvasDrag, { signal });
     canvas.addEventListener('pointercancel', endCanvasDrag, { signal });
     canvas.addEventListener('lostpointercapture', () => { if (drawing) endCanvasDrag(); }, { signal });
+
+    /* --------------------------- 두 손가락 핀치·이동 --------------------------- */
+
+    function startPinch() {
+      const p = pinchOf([...pointers.values()]);
+      pinchStart = { distance: p.distance, x: p.x, y: p.y, scale: view.scale, vx: view.x, vy: view.y, cell: null };
+      // 두 번째 손가락이 닿으면 그리던 획·자르기·콜라주 이동은 취소한다(그림이 찢어지지 않게).
+      cropDrag = null;
+      if (drawing) {
+        if (drawing.kind === 'stroke') state.strokes.pop();
+        else if (drawing.kind === 'shape') state.shapes.pop();
+        else if (drawing.kind === 'mask') state.masks.pop();
+        drawing = null;
+      }
+      collageDrag = null;
+      textDrag = null;
+      // 콜라주 탭 — 두 손가락이 닿은 칸의 사진을 확대·이동한다(칸 자체의 그림이 바뀐다).
+      if (state.tab === 'collage' && usingCollage()) {
+        const index = cellAtInView(p);
+        if (index != null) {
+          pinchStart.cell = {
+            index,
+            zoom: Math.max(1, num(state.collage.zoom[index], 1)),
+            offset: { ...(state.collage.offset[index] || { x: 0, y: 0 }) },
+          };
+          state.selectedCell = index;
+        }
+      }
+      wrapEl.classList.add('is-pinching');
+    }
+
+    function movePinch() {
+      if (!pinchStart) return;
+      const p = pinchOf([...pointers.values()]);
+      const ratio = p.distance / Math.max(1, pinchStart.distance);
+      if (pinchStart.cell) {
+        const cell = pinchStart.cell;
+        state.collage.zoom[cell.index] = Math.max(1, Math.min(6, cell.zoom * ratio));
+        state.collage.offset[cell.index] = {
+          x: Math.max(-0.5, Math.min(0.5, cell.offset.x + (p.x - pinchStart.x) / Math.max(1, canvas.clientWidth || 1))),
+          y: Math.max(-0.5, Math.min(0.5, cell.offset.y + (p.y - pinchStart.y) / Math.max(1, canvas.clientHeight || 1))),
+        };
+        paintSoon();
+        return;
+      }
+      const scale = Math.max(1, Math.min(6, pinchStart.scale * ratio));
+      const rect = wrapEl.getBoundingClientRect();
+      const scaleRatio = scale / Math.max(0.001, pinchStart.scale);
+      const cx = pinchStart.x - (rect.left + rect.width / 2);
+      const cy = pinchStart.y - (rect.top + rect.height / 2);
+      view.scale = scale;
+      view.x = cx - (cx - pinchStart.vx) * scaleRatio + (p.x - pinchStart.x);
+      view.y = cy - (cy - pinchStart.vy) * scaleRatio + (p.y - pinchStart.y);
+      clampView();
+      applyView();
+      paintSoon();
+    }
+
+    /** 화면 좌표(클라이언트)가 놓인 콜라주 칸 — 핀치가 어느 칸을 확대할지 정한다. */
+    function cellAtInView(p) {
+      const rect = canvas.getBoundingClientRect();
+      if (p.x < rect.left || p.x > rect.right || p.y < rect.top || p.y > rect.bottom) return null;
+      const sx = canvas.width / Math.max(1, rect.width);
+      const sy = canvas.height / Math.max(1, rect.height);
+      return cellAt({ x: (p.x - rect.left) * sx, y: (p.y - rect.top) * sy });
+    }
+
+    wrapEl.addEventListener('pointerdown', (event) => {
+      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (pointers.size === 2 && sources.length) startPinch();
+    }, { signal });
+
+    wrapEl.addEventListener('pointermove', (event) => {
+      if (!pointers.has(event.pointerId)) return;
+      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (pointers.size >= 2) {
+        if (!pinchStart) startPinch();
+        event.preventDefault();
+        movePinch();
+      }
+    }, { signal, passive: false });
+
+    function endPointer(event) {
+      pointers.delete(event.pointerId);
+      if (pointers.size < 2) {
+        if (pinchStart && pinchStart.cell) {
+          commit();
+          renderBody();   // 칸별 확대 슬라이더 값도 따라오게
+        }
+        pinchStart = null;
+        wrapEl.classList.remove('is-pinching');
+      }
+      if (panStart) {
+        panStart = null;
+        wrapEl.classList.remove('is-panning');
+      }
+    }
+    wrapEl.addEventListener('pointerup', endPointer, { signal });
+    wrapEl.addEventListener('pointercancel', endPointer, { signal });
+
+    // 한 손가락 이동 — 도구가 없는 탭(색감·저장)에서 미리보기를 밀어 본다.
+    wrapEl.addEventListener('pointerdown', (event) => {
+      if (pointers.size > 1 || !sources.length) return;
+      if (!['color', 'save'].includes(state.tab)) return;
+      panStart = { x: event.clientX, y: event.clientY, vx: view.x, vy: view.y };
+      wrapEl.classList.add('is-panning');
+    }, { signal });
+    wrapEl.addEventListener('pointermove', (event) => {
+      if (!panStart || pointers.size > 1) return;
+      event.preventDefault();
+      view.x = panStart.vx + (event.clientX - panStart.x);
+      view.y = panStart.vy + (event.clientY - panStart.y);
+      clampView();
+      applyView();
+    }, { signal, passive: false });
+
+    zoomBox.querySelector('#ie-zoom-in').addEventListener('click', () => zoomBy(1.4), { signal });
+    zoomBox.querySelector('#ie-zoom-out').addEventListener('click', () => zoomBy(1 / 1.4), { signal });
+    zoomValue.addEventListener('click', resetView, { signal });
+
+    // 마우스 휠·트랙패드 — ⌘(Ctrl)을 누른 채 굴리면 미리보기만 확대한다.
+    wrapEl.addEventListener('wheel', (event) => {
+      if (!(event.ctrlKey || event.metaKey)) return;
+      event.preventDefault();
+      zoomBy(event.deltaY < 0 ? 1.08 : 1 / 1.08, { x: event.clientX, y: event.clientY });
+    }, { signal, passive: false });
 
     function cellAt(point) {
       const g = viewGeometry();
@@ -1292,14 +1549,14 @@ const module = {
 
     function collageTab() {
       const box = el('div', { class: 'ie-stack' });
-      box.append(el('p', { class: 'ie-note', text: sources.length < 2 ? '사진을 2장 이상 열면 콜라주를 만들 수 있습니다. 아래 [사진 더하기]로 넣으세요.' : '칸을 누른 채 끌면 사진 위치가 움직입니다. 휠·슬라이더로 확대합니다.' }));
+      box.append(el('p', { class: 'ie-note', text: sources.length < 2 ? '사진을 2장 이상 열면 콜라주를 만들 수 있습니다. 위 [＋ 사진 추가]로 넣으세요.' : '칸을 누르면 고르고, 한 손가락으로 끌면 사진이 움직입니다. 두 손가락으로 벌리면 그 칸만 확대됩니다.' }));
       box.append(segRow('배치', TEMPLATES.map(({ id, label }) => ({ id, label })), state.collage.template, (id) => {
         state.collage.template = id;
         commit();
         paintSoon();
         renderBody();
       }));
-      const add = el('button', { class: 'ie-btn', type: 'button', text: '사진 더하기', onclick: () => { input.multiple = true; input.click(); } });
+      const add = el('button', { class: 'ie-btn', type: 'button', text: '＋ 사진 추가', onclick: () => { inputMode = 'append'; input.multiple = true; input.click(); } });
       box.append(add);
       const thumbs = el('div', { class: 'ie-cell-list' });
       const template = templateOf(state.collage.template);

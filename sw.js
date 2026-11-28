@@ -1,6 +1,6 @@
 /* TIP app shell — precache the app shell and bump CACHE_VERSION on each deploy. */
 
-const CACHE_VERSION = 'tip-v1.30.0';
+const CACHE_VERSION = 'tip-v1.31.0';
 const APP_SHELL = [
   './',
   './index.html',
@@ -75,20 +75,24 @@ const APP_SHELL = [
   './modules/img-converter/module.js',
   './modules/img-converter/encoders.js',
   './modules/pdf-tools/module.js',
+  // v1.31.0 — 서류 스캔 · 문서 펴기
+  './modules/doc-scanner/module.js',
   './modules/photo-privacy/module.js',
   './modules/photo-privacy/exif.js',
   './modules/qr-gen/module.js',
-  './modules/video-gif/module.js',
   './modules/dev-tools/module.js',
-  './modules/text-diff/module.js',
+  // v1.31.0 — 글자 수 세기 + 비교·줄 정리 통합
+  './modules/text-tools/module.js',
   './modules/regex-tester/module.js',
   './modules/color-tools/module.js',
   './modules/icon-gen/module.js',
   './modules/ocr-reader/module.js',
   './modules/file-compress/module.js',
-  './modules/video-mosaic/module.js',
   './modules/video-editor/module.js',
   './modules/video-editor/model.js',
+  './modules/image-editor/module.js',
+  // v1.31.0 — 이미지 편집 색감·블러 픽셀 보정(iOS 사파리 포함)
+  './modules/image-editor/pixels.js',
   './modules/md-editor/module.js',
   './modules/unit-converter/module.js',
   './modules/currency-calc/module.js',
@@ -99,7 +103,6 @@ const APP_SHELL = [
   './modules/bulk-rename/module.js',
   './modules/snippets/module.js',
   './modules/timer/module.js',
-  './modules/text-counter/module.js',
   './modules/date-calc/module.js',
   './modules/typing-converter/module.js',
   './modules/screenshot-annotate/module.js',

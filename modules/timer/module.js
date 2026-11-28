@@ -14,6 +14,9 @@ import {
 
 const ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 10v3.8l2.4 1.6"/><path d="M9.5 3h5M12 3v2.5"/><path d="M19.5 7.5 21 9"/></svg>`;
 
+// v1.31.0 — 웹(PWA)에서는 노치·⌥Space 안내를 감춘다(맥 앱에만 있는 기능이다).
+const IS_MAC = !!(window.__TAURI__ && window.__TAURI__.core);
+
 const module = {
   id: 'timer',
   name: '타이머',
@@ -22,7 +25,7 @@ const module = {
   category: 'calc',
   version: '1.15.0',
   subtitle: '분과 초를 정해 세는 타이머',
-  description: '원하는 시간을 직접 넣거나 프리셋으로 시작합니다. 노치 알약과 메인 창이 같은 타이머를 보여 주고, 끝나면 알림과 소리로 알립니다.',
+  description: '원하는 시간을 직접 넣거나 프리셋으로 시작합니다. 맥 앱에서는 노치 알약과 메인 창이 같은 타이머를 보여 주고, 어디서든 끝나면 알림과 소리로 알립니다.',
   icon: ICON,
   defaultEnabled: true,
   defaultPinned: false,
@@ -64,13 +67,15 @@ const module = {
             </label>
             <button class="v16-btn primary" type="button" id="tm-custom">이 시간으로 시작</button>
           </div>
-          <p class="v16-note">분은 0~1440, 초는 0~59. 노치와 메인 창, 전역 검색이 같은 타이머를 씁니다.</p>
+          <p class="v16-note">분은 0~1440, 초는 0~59.${IS_MAC ? ' 노치와 메인 창, 전역 검색이 같은 타이머를 씁니다.' : ''}</p>
         </div>
 
-        <div class="tm-hint">
+        ${IS_MAC ? `<div class="tm-hint">
           <b>어디서든</b>: 전역 검색(⌥Space)에서 <code>타이머 7분</code>, <code>타이머 1분 30초</code>,
           <code>timer 90s</code> 처럼 치면 바로 시작됩니다. 노치 알약에도 남은 시간이 보입니다.
-        </div>
+        </div>` : `<div class="tm-hint">
+          <b>끝나면</b>: 알림과 소리로 알려 줍니다. 탭을 닫아도 시간은 계속 흐릅니다.
+        </div>`}
       </div>`;
 
     const clockEl = root.querySelector('#tm-clock');

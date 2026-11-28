@@ -132,12 +132,18 @@ function renderHomeSections() {
       empty: `‘${query}’에 맞는 모듈이 없습니다`,
       emptyAction: clearHomeQuery,
     }));
+  } else if (homeFilter === 'pinned') {
+    // 고정해 둔 모듈만 — 탭 숫자와 아래 카드 수가 같아진다.
+    if (pinned.length) nodes.push(homeSection('pinned', '고정됨', pinned, { sortable: true }));
   } else if (homeFilter !== 'all') {
-    // 분류를 하나 골랐을 때 — 그 분류만 펼친 채로 보여 준다(고정해 둔 모듈도 이 분류 것이면 함께).
+    // 분류를 하나 골랐을 때 — 그 분류만 펼친 채로 보여 준다.
+    // v1.31.0 — 고정된 모듈은 '고정됨' 섹션에 있으므로 여기서는 빼, 탭 숫자와 카드 수를 맞춘다.
     const category = categories.find(({ id }) => id === homeFilter);
     if (category) {
-      const entries = ordered(enabled.filter(({ mod }) => categoryOf(mod) === category.id), category.id);
-      nodes.push(homeSection(category.id, category.label, entries));
+      const entries = ordered(enabled.filter(({ mod, state }) => categoryOf(mod) === category.id && !state.pinned), category.id);
+      nodes.push(homeSection(category.id, category.label, entries, {
+        empty: pinned.length ? '이 분류의 모듈은 모두 고정되어 위 고정됨에 있습니다' : '',
+      }));
     }
   } else {
     // 고정된 모듈이 있을 때만 맨 위에 '고정됨' 섹션을 만든다.
@@ -242,16 +248,18 @@ function homeFilterBar() {
   const shownCategories = new Set(visibleCategories().map(({ id }) => id));
   const enabled = listModules()
     .filter((mod) => moduleState(mod).enabled && shownCategories.has(categoryOf(mod)));
-  const counts = new Map();
-  enabled.forEach((mod) => {
-    const id = categoryOf(mod);
-    counts.set(id, (counts.get(id) || 0) + 1);
-  });
 
   // 모듈이 다 꺼진 분류는 탭에서 뺀다(눌러도 빈 화면이라).
-  const tabs = [{ id: 'all', label: '전체', count: enabled.length }]
-    .concat(orderedCategories().map(({ id, label }) => ({ id, label, count: counts.get(id) || 0 })))
-    .filter((tab) => tab.id === 'all' || tab.count > 0);
+  // v1.31.0 — 숫자 기준을 하나로: 탭 숫자 = 그 탭을 눌렀을 때 보이는 카드 수.
+  //   고정된 모듈은 '고정됨' 섹션(과 탭)에 따로 세므로 분류 탭에서는 뺀다.
+  const pinned = enabled.filter((mod) => moduleState(mod).pinned);
+  const pinnedIds = new Set(pinned.map((mod) => mod.id));
+  const tabs = [{ id: 'all', label: '전체', count: enabled.length }];
+  if (pinned.length) tabs.push({ id: 'pinned', label: '고정됨', count: pinned.length });
+  orderedCategories().forEach(({ id, label }) => {
+    const count = enabled.filter((mod) => categoryOf(mod) === id && !pinnedIds.has(mod.id)).length;
+    if (count > 0) tabs.push({ id, label, count });
+  });
 
   // 저장된 필터가 이 환경에 없으면(분류가 비거나 웹에서 Mac 분류) '전체'로 되돌린다.
   if (!tabs.some((tab) => tab.id === homeFilter)) {
@@ -300,8 +308,8 @@ function centerActiveFilter(bar) {
 
 /** 파일 종류별로 먼저 보여 줄 모듈 차례 — 레지스트리 순서와 별개로 추천 순서를 정한다. */
 const DROP_PRIORITY = [
-  'pdf-tools', 'doc-reader', 'img-converter', 'image-editor', 'ocr-reader', 'icon-gen',
-  'video-gif', 'video-mosaic', 'text-diff', 'md-editor', 'text-counter', 'typing-converter',
+  'pdf-tools', 'doc-reader', 'img-converter', 'image-editor', 'doc-scanner', 'ocr-reader', 'icon-gen',
+  'video-editor', 'text-tools', 'md-editor', 'typing-converter',
   'bulk-rename', 'file-compress', 'color-tools', 'screenshot-annotate',
 ];
 
@@ -1142,7 +1150,7 @@ function renderModule(mod, intent = null) {
     bar.append(gear);
   }
 
-  const root = el('section', { class: 'module-screen', 'aria-label': mod.name });
+  const root = el('section', { class: `module-screen is-${mod.width === 'form' ? 'form' : (mod.width === 'studio' ? 'studio' : 'work')}`, 'aria-label': mod.name });
   view.append(bar, root);
   view.focus({ preventScroll: false });
   window.scrollTo(0, 0);
@@ -1226,9 +1234,23 @@ function route() {
   homeEditing = false;
   // v1.16.0 — 예전 드래그 OCR 주소는 통합 OCR 의 '화면에서'로 보낸다(단축키·북마크 호환).
   // v1.30.0 — 예전 '#/photo-privacy' 는 이미지 편집의 '가리기' 탭으로 보낸다(북마크·단축키 호환).
-  const hash = raw === 'drag-ocr' ? 'ocr-reader' : (raw === 'photo-privacy' ? 'image-editor' : raw);
-  const intent = raw === 'drag-ocr' ? { mode: 'screen' } : (raw === 'photo-privacy' ? { tab: 'mask' } : null);
+  // v1.31.0 — 영상 2종과 텍스트 2종도 통합 모듈의 해당 탭으로 보낸다.
+  const REDIRECTS = {
+    'drag-ocr': { id: 'ocr-reader', intent: { mode: 'screen' } },
+    'photo-privacy': { id: 'image-editor', intent: { tab: 'mask' } },
+    'video-gif': { id: 'video-editor', intent: { tab: 'media', gif: true } },
+    'video-mosaic': { id: 'video-editor', intent: { tab: 'mask' } },
+    'text-counter': { id: 'text-tools', intent: { tab: 'count' } },
+    'text-diff': { id: 'text-tools', intent: { tab: 'diff' } },
+  };
+  const redirect = REDIRECTS[raw] || null;
+  const hash = redirect ? redirect.id : raw;
+  const intent = redirect ? redirect.intent : null;
   const mod = getModule(hash);
+  if (redirect) {
+    // 주소도 새 모듈로 바꿔 둔다 — 새로고침·공유·뒤로가기가 같은 화면을 가리키게.
+    try { history.replaceState(null, '', `#/${redirect.id}`); } catch { /* 해시만 못 바꿔도 화면은 뜬다 */ }
+  }
   if (mod && moduleState(mod).enabled) {
     renderModule(mod, intent);
   } else {
@@ -1491,7 +1513,7 @@ function startQuickbarDrag(event, row, handle, save) {
 /* --------------------------- 앱 업데이트 (v1.10.0) --------------------------- */
 
 /** 현재 버전 — sw.js 의 CACHE_VERSION·mac/Cargo.toml 과 함께 올린다. */
-const APP_VERSION = '1.30.0';
+const APP_VERSION = '1.31.0';
 
 let updateBusy = false;
 

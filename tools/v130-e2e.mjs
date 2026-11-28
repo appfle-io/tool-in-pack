@@ -140,7 +140,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
 
   check('v1.30.0 — 상단 글자 TOOL-IN-PACK', (await page.locator('.brand-text').textContent()).trim() === 'TOOL-IN-PACK',
     await page.locator('.brand-text').textContent());
-  check('v1.30.0 — 모듈 36개', (await page.locator('.module-card').count()) === 36, String(await page.locator('.module-card').count()));
+  check('v1.30.0 — 모듈 카드(36 → v1.31.0 통합 뒤 34)', (await page.locator('.module-card').count()) === 34, String(await page.locator('.module-card').count()));
   check('v1.30.0 — 이미지 편집 카드(모자이크 카드 없음)', await page.locator('.module-card[data-module-id="image-editor"]').count() === 1
     && await page.locator('.module-card[data-module-id="photo-privacy"]').count() === 0);
 
@@ -368,9 +368,11 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
   await page.waitForTimeout(200);
 
   // 콜라주 — 사진 2장 + 9분할
-  await page.evaluate(() => { document.querySelector('#ie-input').multiple = true; });
-  await page.setInputFiles('#ie-input', [join(ROOT, 'samples/sample.jpg'), join(ROOT, 'samples/sample.png')]);
-  await page.waitForTimeout(900);
+  const collageChooser = page.waitForEvent('filechooser');
+  await page.click('#ie-add');
+  const collageFiles = await collageChooser;
+  await collageFiles.setFiles([join(ROOT, 'samples/sample.jpg'), join(ROOT, 'samples/sample.png')]);
+  await page.waitForTimeout(1400);
   check('v1.30.0 — 콜라주 탭으로', await page.locator('.ie-tab.is-on[data-tab="collage"]').count() === 1);
   await page.click('.ie-seg-btn:has-text("9분할")');
   await page.waitForTimeout(400);
@@ -488,7 +490,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
   await page.goto(`${BASE}/index.html#/video-editor`, { waitUntil: 'networkidle' });
   await page.waitForTimeout(400);
 
-  check('v1.30.0 — 모바일 하단 1줄 툴바', await page.locator('.ve-mobile-btn').count() === 7, String(await page.locator('.ve-mobile-btn').count()));
+  check('v1.30.0 — 모바일 하단 1줄 툴바', await page.locator('.ve-mobile-btn').count() === 8, String(await page.locator('.ve-mobile-btn').count()));
   const toolbar = await page.evaluate(() => {
     const bar = document.querySelector('.ve-mobile-tools');
     const style = getComputedStyle(bar);
@@ -496,7 +498,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
   });
   check('v1.30.0 — 툴바는 줄바꿈 없는 가로 스크롤', toolbar.nowrap === 'nowrap' && toolbar.scroll, JSON.stringify(toolbar));
 
-  await page.locator('.ve-mobile-btn', { hasText: '미디어' }).click();
+  await page.locator('.ve-mobile-btn', { hasText: '+ 추가' }).click();
   await page.waitForTimeout(300);
   await page.locator('.ve-btn-primary', { hasText: '영상·이미지 추가' }).click();
   await page.waitForTimeout(200);

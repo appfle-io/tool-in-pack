@@ -195,8 +195,8 @@ check('옛 utility·online 순서를 새 분류로 옮긴다', /LEGACY_ORDER_TAR
 check('categoryOf 옛 이름 호환', /CATEGORY_ALIASES = \{[\s\S]{0,160}document: 'docs'/.test(registry));
 
 const EXPECTED = {
-  docs: ['doc-reader', 'pdf-tools', 'md-editor', 'text-diff', 'ocr-reader', 'text-counter', 'typing-converter'],
-  media: ['img-converter', 'image-editor', 'video-gif', 'video-mosaic', 'video-editor', 'icon-gen', 'qr-gen', 'voice-recorder'],
+  docs: ['doc-reader', 'pdf-tools', 'doc-scanner', 'md-editor', 'text-tools', 'ocr-reader', 'typing-converter'],
+  media: ['img-converter', 'image-editor', 'video-editor', 'icon-gen', 'qr-gen', 'voice-recorder'],
   file: ['file-compress', 'bulk-rename'],
   calc: ['unit-converter', 'currency-calc', 'address-search', 'parcel-tracker', 'timer', 'date-calc'],
   dev: ['dev-tools', 'regex-tester', 'color-tools', 'snippets'],
@@ -207,8 +207,9 @@ const EXPECTED = {
 // registry 목록에 적힌 모듈만 센다(파일 시스템 탐색에 기대지 않는다).
 const listed = [...registry.matchAll(/^import\s+(\w+)\s+from\s+'\.\/([^/]+)\/module\.js';/gm)].map((m) => m[2]);
 const total = Object.values(EXPECTED).flat();
-check('registry 모듈 36개', listed.length === 36 && total.length === 36, `${listed.length}/${total.length}`);
-check('registry 가 36개 모듈을 모두 담음', total.every((id) => listed.includes(id)));
+check('registry 모듈 34개', listed.length === 34 && total.length === 34, `${listed.length}/${total.length}`);
+check('registry 가 34개 모듈을 모두 담음', total.every((id) => listed.includes(id)));
+check('v1.31.0 통합 — 옛 모듈 폴더가 없다', ['video-gif', 'video-mosaic', 'text-counter', 'text-diff'].every((id) => !exists(`modules/${id}/module.js`)));
 check('모든 모듈이 정확히 한 분류', new Set(total).size === total.length && listed.every((id) => total.filter((entry) => entry === id).length === 1));
 check('registry 에 drag-ocr 없음(OCR 하나로 합침)', !listed.includes('drag-ocr') && !exists('modules/drag-ocr/module.js'));
 
@@ -227,7 +228,7 @@ Object.entries(EXPECTED).forEach(([category, ids]) => {
 const ocrSrc = read('modules/ocr-reader/module.js');
 check('OCR 이 화면·이미지 두 방식', ocrSrc.includes("label: '화면에서'") && ocrSrc.includes("label: '이미지에서'"));
 check('OCR 모드 저장·안내', ocrSrc.includes('id="ocr-modes"') && /captureFromScreen/.test(ocrSrc));
-check('예전 #/drag-ocr 주소가 통합 OCR 로', /raw === 'drag-ocr' \? 'ocr-reader'/.test(read('js/app.js')));
+check('예전 #/drag-ocr 주소가 통합 OCR 로', /'drag-ocr': \{ id: 'ocr-reader'/.test(read('js/app.js')));
 check('예전 드래그 OCR 단축키 키를 그대로', /actions: \[\{ key: 'drag-ocr', label: '화면에서 글자 읽기'/.test(read('js/feature-settings.js')));
 check('OCR 언어·자동 복사 설정이 ocr-reader 로', /'ocr-reader': \{[\s\S]{0,400}ocr\.lang/.test(read('js/feature-settings.js')));
 check('Rust 단축키가 통합 OCR 창을 연다', /"drag-ocr" => match capture::capture_for_shortcut\(app\)[\s\S]{0,200}open_tool\(app\.clone\(\), "ocr-reader"/.test(lib));
@@ -949,7 +950,7 @@ const dashedUi = uiFiles.filter((path) => {
   return `${path}: ${line.trim().slice(0, 40)}`;
 });
 check('화면 문구에 줄표(—) 없음', dashedUi.length === 0, dashedUi.slice(0, 3).join(' | '));
-['img-converter', 'photo-privacy', 'video-gif', 'video-mosaic', 'icon-gen', 'ocr-reader', 'file-compress'].forEach((id) => {
+['img-converter', 'photo-privacy', 'video-editor', 'doc-scanner', 'icon-gen', 'ocr-reader', 'file-compress'].forEach((id) => {
   check(`${id} 파일 고르기 안내가 문장`, /고르(거나|세요)/.test(read(`modules/${id}/module.js`)));
 });
 check('빈 값은 줄표 대신 없음', read('modules/address-search/module.js').includes("'없음'")
@@ -965,9 +966,10 @@ const featureSrc = read('js/feature-settings.js');
 check('설정도 같은 이름', /label: '화면에서 글자 읽기'/.test(featureSrc));
 check('README 에 글자 추출 안내', read('README.md').includes('글자 추출'));
 
-/* ---------- 16.4 GIF나 ---------- */
-check('GIF나 띄어쓰기', read('modules/video-gif/module.js').includes("subtitle: 'GIF나 짧은 클립으로 자르기'")
-  && !read('modules/video-gif/module.js').includes('GIF 나'));
+/* ---------- 16.4 GIF (v1.31.0 — 영상 편집 안으로 통합) ---------- */
+check('GIF 내보내기가 영상 편집에', /function exportGif\(/.test(read('modules/video-editor/module.js'))
+  && /GIFEncoder/.test(read('modules/video-editor/module.js')));
+check('예전 GIF 모듈 폴더 없음', !exists('modules/video-gif/module.js'));
 check('README 도 GIF나', !read('README.md').includes('GIF 나'));
 
 /* ---------- 16.5 편집 모드 핀 — 채움/선 ---------- */
@@ -1088,7 +1090,7 @@ check('설정에서 켜고 끄기·기록 지우기', /setRecentEnabled\(next\)/
 /* ---------- 17.5 파일 끌어다 놓기 추천 ---------- */
 const acceptsCount = total.filter((id) => /^  accepts: \[/m.test(read(`modules/${id}/module.js`))).length;
 check('accepts 를 선언한 모듈 15개 이상', acceptsCount >= 15, String(acceptsCount));
-[['pdf-tools', 'application/pdf'], ['img-converter', 'image/*'], ['video-gif', 'video/*'], ['file-compress', '*/*']]
+[['pdf-tools', 'application/pdf'], ['img-converter', 'image/*'], ['video-editor', 'video/*'], ['doc-scanner', 'image/*'], ['file-compress', '*/*']]
   .forEach(([id, pattern]) => check(`${id} accepts ${pattern}`, read(`modules/${id}/module.js`).includes(`accepts: ['${pattern}'`)));
 check('여러 파일만 받는 도구 표시', /acceptsMultiOnly: true/.test(read('modules/bulk-rename/module.js')));
 check('파일 종류별 추천 차례', /const DROP_PRIORITY = \[/.test(appJs) && /'pdf-tools', 'doc-reader'/.test(appJs));
@@ -1104,16 +1106,16 @@ check('스크린 리더 안내', /id=\"drop-live\"/.test(indexHtml) && /aria-liv
 const continueJs = read('js/continue.js');
 check('저장소에 남기지 않음', !/localStorage/.test(continueJs) && /let pending = null;/.test(continueJs));
 check('한 번 꺼내면 지운다', /export function takeContinue\(moduleId\)[\s\S]{0,160}pending = null;/.test(continueJs));
-check('OCR 결과 → 텍스트 비교·마크다운', /id: 'text-diff', label: '텍스트 비교'/.test(read('modules/ocr-reader/module.js'))
+check('OCR 결과 → 텍스트 도구·마크다운', /id: 'text-tools', label: '텍스트 도구'/.test(read('modules/ocr-reader/module.js'))
   && /id: 'md-editor', label: '마크다운으로 쓰기'/.test(read('modules/ocr-reader/module.js')));
 check('이미지 컨버터 → 압축·이미지 편집', /id: 'file-compress', label: '용량 줄이기'/.test(read('modules/img-converter/module.js'))
   && /id: 'image-editor', label: '이미지 편집'/.test(read('modules/img-converter/module.js')));
 check('PDF 결과 → 파일 압축', /id: 'file-compress', label: '파일 압축으로'/.test(read('modules/pdf-tools/module.js')));
-['text-diff', 'md-editor', 'file-compress', 'image-editor']
+['text-tools', 'md-editor', 'file-compress', 'image-editor']
   .forEach((id) => check(`${id} 가 넘어온 값 적용`, /takeContinue\(\)/.test(read(`modules/${id}/module.js`))));
 
 /* ---------- 17.7 새 도구 — 글자 수 세기 ---------- */
-const counterSrc = read('modules/text-counter/module.js');
+const counterSrc = read('modules/text-tools/module.js');
 check('글자 수 — 공백 포함·제외', /withSpace/.test(counterSrc) && /withoutSpace/.test(counterSrc));
 check('글자 수 — 단어·줄', /words: words\(text\)/.test(counterSrc) && /lines: lines\(text\)/.test(counterSrc));
 check('글자 수 — UTF-8·EUC-KR', /new TextEncoder\(\)/.test(counterSrc) && /eucKrBytes/.test(counterSrc));
@@ -1163,7 +1165,7 @@ check('색상 — 사진 대표색 5~8', /function dominantColors\(imageData, ma
   && /picked\.slice\(0, Math\.max\(5, Math\.min\(max, picked\.length\)\)\)/.test(colorSrc));
 check('색상 — 누르면 대비 검사로', /state\.fg = \{ r: color\.r/.test(colorSrc) && /state\.bg = \{ r: color\.r/.test(colorSrc));
 const pdfSrc = read('modules/pdf-tools/module.js');
-check('PDF — 이미지를 PDF로', /data-mode=\"image\"/.test(pdfSrc) && /label: '이미지를 PDF로'|이미지를 PDF로/.test(pdfSrc));
+check('PDF — 사진→PDF', /data-mode=\"image\"/.test(pdfSrc) && /사진→PDF/.test(pdfSrc));
 check('PDF — 순서 바꾸기', /function moveImage\(id, delta\)/.test(pdfSrc));
 check('PDF — A4 맞춤·원본 크기', /imageFit === 'a4'/.test(pdfSrc) && /data-fit=\"original\"/.test(pdfSrc));
 
@@ -1171,7 +1173,7 @@ check('PDF — A4 맞춤·원본 크기', /imageFit === 'a4'/.test(pdfSrc) && /d
 check('버전 1.16.0 이상', (([major, minor]) => major > 1 || (major === 1 && minor >= 16))(VERSION.split('.').map(Number)), VERSION);
 ['js/backup.js', 'js/recent.js', 'js/continue.js', 'js/typing.js', 'js/mosaic.js']
   .forEach((file) => check(`sw.js 프리캐시 ${file}`, read('sw.js').includes(`'./${file}'`)));
-['text-counter', 'date-calc', 'typing-converter', 'screenshot-annotate']
+['text-tools', 'date-calc', 'typing-converter', 'screenshot-annotate']
   .forEach((id) => check(`sw.js 프리캐시 ${id}`, read('sw.js').includes(`'./modules/${id}/module.js'`)));
 check('README v1.16.0', read('README.md').includes('| v1.16.0 |'));
 check('README 새 도구 안내', read('README.md').includes('### 28) 글자 수 세기')
@@ -2296,13 +2298,14 @@ check('v1.28.0 — 접힌 분류 안의 모듈도 검색 결과에', /검색 중
 check('v1.28.0 — 검색 결과 없음 안내와 지우기', /home-empty-text/.test(appJs) && /검색어 지우기/.test(appJs));
 
 // 분류 필터
-check('v1.28.0 — 필터 바(전체 + 보이는 분류 + 개수)', /class: 'home-filters', role: 'group'/.test(appJs)
+check('v1.28.0 — 필터 바(전체 + 고정됨 + 보이는 분류 + 개수)', /class: 'home-filters', role: 'group'/.test(appJs)
   && /\{ id: 'all', label: '전체', count: enabled\.length \}/.test(appJs)
-  && /orderedCategories\(\)\.map\(\(\{ id, label \}\) => \(\{ id, label, count: counts\.get\(id\) \|\| 0 \}\)\)/.test(appJs));
+  && /\{ id: 'pinned', label: '고정됨', count: pinned\.length \}/.test(appJs)
+  && /orderedCategories\(\)\.forEach\(\(\{ id, label \}\) => \{/.test(appJs));
 check('v1.28.0 — 선택 상태 aria-pressed · #2E5E4E 강조', /'aria-pressed': String\(homeFilter === tab\.id\)/.test(appJs)
   && /\.home-filter\[aria-pressed='true'\] \{[\s\S]{0,120}border-bottom-color: var\(--accent\)/.test(appCss));
 check('v1.28.0 — 분류를 고르면 그 분류만', /else if \(homeFilter !== 'all'\) \{/.test(appJs)
-  && /enabled\.filter\(\(\{ mod \}\) => categoryOf\(mod\) === category\.id\)/.test(appJs));
+  && /enabled\.filter\(\(\{ mod, state \}\) => categoryOf\(mod\) === category\.id && !state\.pinned\)/.test(appJs));
 check('v1.28.0 — 웹에는 Mac 분류 탭이 없다(동적)', /const shownCategories = new Set\(visibleCategories\(\)/.test(appJs)
   && /shownCategories\.has\(categoryOf\(mod\)\)/.test(appJs));
 check('v1.28.0 — 필터·검색이 저장된 필터를 따른다', /const savedHomeView = getHomeView\(\)/.test(appJs)
@@ -2548,7 +2551,7 @@ check('v1.30.0 — 모듈 창은 전체화면 위', /order_front_tool\(&win\)/.t
 
 // ③ 이미지 편집
 check('v1.30.0 — 이미지 편집 등록(모자이크 카드 없음)', /imageEditor/.test(v130Registry) && !/photoPrivacy,/.test(v130Registry)
-  && /id: 'image-editor'/.test(v130Editor) && /version: '1\.30\.0'/.test(v130Editor));
+  && /id: 'image-editor'/.test(v130Editor) && /version: '1\.3[0-9]\.[0-9]'/.test(v130Editor));
 check('v1.30.0 — 편집 탭 6개', /자르기<\/button>/.test(v130Editor) && /색감<\/button>/.test(v130Editor)
   && /가리기<\/button>/.test(v130Editor) && /콜라주<\/button>/.test(v130Editor)
   && /글자·그리기<\/button>/.test(v130Editor) && /저장<\/button>/.test(v130Editor));
@@ -2572,7 +2575,7 @@ check('v1.30.0 — ⌘Z·⌘⇧Z·비교', /event\.key\.toLowerCase\(\) === 'z'/
 check('v1.30.0 — 선명도는 언샤프 마스크', /function applySharpen/.test(v130Editor) && /applySharpen\(context, outW, outH, state\.color\.sharpen\)/.test(v130Editor));
 check('v1.30.0 — JPEG·PNG·WebP 내보내기', /id: 'jpeg'/.test(v130Editor) && /id: 'webp'/.test(v130Editor)
   && /image\/jpeg/.test(v130Editor) && /quality \/ 100/.test(v130Editor) && /EXPORT_MAX/.test(v130Editor));
-check('v1.30.0 — #/photo-privacy 는 가리기 탭으로', /raw === 'photo-privacy' \? 'image-editor'/.test(v130App)
+check('v1.30.0 — #/photo-privacy 는 가리기 탭으로', /'photo-privacy': \{ id: 'image-editor', intent: \{ tab: 'mask' \} \}/.test(v130App)
   && /tab: 'mask'/.test(v130App));
 
 // ④ 영상 편집 — 0.1초 끊김·스크러버·모바일
@@ -2617,6 +2620,116 @@ check('v1.30.0 — 전용 E2E 가 실제로 눌러 본다', /v1\.30\.0 — 원�
   && /v1\.30\.0 — 파일로 시작하기: 배경/.test(v130E2e));
 check('v1.30.0 — settings-e2e 도 새 탭으로 돈다', /TAB_ALIAS/.test(settingsE2e) && /menunotch/.test(settingsE2e)
   && /설정 탭 4개\(일반·바로가기·메뉴·노치·데이터·백업\)/.test(settingsE2e));
+
+/* ================================================================
+   v1.31.0 — 이미지·영상 보강 · 모듈 통합 · 서류 스캔 · PDF 서명 · 공통 UI
+   ================================================================ */
+
+const v131Editor = read('modules/image-editor/module.js');
+const v131Pixels = read('modules/image-editor/pixels.js');
+const v131Ve = read('modules/video-editor/module.js');
+const v131Scanner = read('modules/doc-scanner/module.js');
+const v131Pdf = read('modules/pdf-tools/module.js');
+const v131Text = read('modules/text-tools/module.js');
+const v131E2e = read('tools/v131-e2e.mjs');
+
+// ① 이미지 편집 — 0을 falsy 로 덮지 않는 픽셀 보정
+check('v1.31.0 — 색감은 픽셀 보정(applyColorData)', /export function applyColorData/.test(v131Pixels)
+  && /export function applyColor\(/.test(v131Pixels) && /applyColor\(context, outW, outH, state\.color\)/.test(v131Editor));
+check('v1.31.0 — 채도 0 이 R=G=B (luma 한 값)', /const luma = 0\.2126 \* r \+ 0\.7152 \* g \+ 0\.0722 \* b;/.test(v131Pixels)
+  && /data\[index\] = r;/.test(v131Pixels));
+check('v1.31.0 — 0 을 기본값으로 덮지 않음(num)', /export function num\(value, fallback\)/.test(v131Pixels)
+  && /if \(value === null \|\| value === undefined \|\| value === ''\) return fallback;/.test(v131Pixels));
+check('v1.31.0 — 캔버스 filter 에 기대지 않음', !/context\.filter = colorFilter\(\)/.test(v131Editor)
+  && !/function colorFilter\(/.test(v131Editor));
+check('v1.31.0 — iOS 블러도 픽셀 상자 블러', /export function blurRegion/.test(v131Pixels)
+  && /blurRegion\(context, area, Math\.max\(1, strength\)\)/.test(v131Editor));
+check('v1.31.0 — 두 손가락 핀치·이동', /function startPinch\(/.test(v131Editor) && /function movePinch\(/.test(v131Editor)
+  && /pointers\.size === 2/.test(v131Editor) && /Math\.min\(6, pinchStart\.scale/.test(v131Editor));
+check('v1.31.0 — 콜라주 칸 핀치', /pinchStart\.cell = \{/.test(v131Editor) && /state\.collage\.zoom\[cell\.index\]/.test(v131Editor));
+check('v1.31.0 — 사진 추가·삭제 버튼', /id="ie-add"/.test(v131Editor) && /id="ie-remove"/.test(v131Editor)
+  && /function removeCurrentPhoto\(/.test(v131Editor) && /inputMode = 'append'/.test(v131Editor));
+check('v1.31.0 — 되돌리기·다시실행 라벨 버튼', /↶<\/span> 되돌리기/.test(v131Editor) && /↷<\/span> 다시실행/.test(v131Editor)
+  && /undoBtn\.disabled = historyIndex <= 0/.test(v131Editor));
+
+// ② 영상 편집 — + 추가 · GIF · 통합
+check('v1.31.0 — 트랙 끝 + 추가 버튼', /ve-track-add/.test(v131Ve) && /title: '영상·이미지 추가'/.test(v131Ve));
+check('v1.31.0 — 모바일 첫 탭 + 추가', /\{ id: 'media', label: '\+ 추가' \}/.test(v131Ve)
+  && v131Ve.indexOf("{ id: 'media', label: '+ 추가' }") < v131Ve.indexOf("{ id: 'split', label: '분할' }"));
+check('v1.31.0 — 모바일 툴바 GIF', /\{ id: 'gif', label: 'GIF' \}/.test(v131Ve));
+check('v1.31.0 — 내보내기 형식 동영상·GIF', /GIF \(움짤\)/.test(v131Ve) && /function exportGif\(/.test(v131Ve)
+  && /from '\.\.\/\.\.\/vendor\/gifenc\/gifenc\.esm\.js'/.test(v131Ve));
+check('v1.31.0 — GIF 최대 300칸', /Math\.min\(300, Math\.max\(1, Math\.round\(total \* frameRate\)\)\)/.test(v131Ve));
+check('v1.31.0 — 통합 포워딩 표', /'video-gif': \{ id: 'video-editor'/.test(appJs) && /'video-mosaic': \{ id: 'video-editor'/.test(appJs)
+  && /'text-counter': \{ id: 'text-tools'/.test(appJs) && /'text-diff': \{ id: 'text-tools'/.test(appJs));
+check('v1.31.0 — 합쳐진 모듈의 켜기/고정을 이어받음', /const LEGACY_MODULE_IDS = \{/.test(store)
+  && /'video-editor': \['video-gif', 'video-mosaic'\]/.test(store) && /'text-tools': \['text-counter', 'text-diff'\]/.test(store));
+check('v1.31.0 — 합쳐진 모듈의 단축키를 이어받음', /ensureMergedLetters/.test(featureSrc)
+  && /'text-tools': \['text-counter', 'text-diff'\]/.test(featureSrc));
+check('v1.31.0 — 이어서 하기가 옛 id 도 받음', /ID_ALIASES = \{/.test(continueJs) && /'text-tools': \['text-diff', 'text-counter'\]/.test(continueJs));
+check('v1.31.0 — 영상 편집에 모자이크 탭', /id: 'mask', label: '모자이크'/.test(v131Ve) && /function renderMaskTab\(/.test(v131Ve));
+check('v1.31.0 — 영상 편집 드롭·드래그', /function addDroppedFiles\(/.test(v131Ve) && /ve-empty-dz/.test(v131Ve));
+
+// ③ 서류 스캔
+check('v1.31.0 — 서류 스캔 모듈 등록', /docScanner/.test(registry) && /id: 'doc-scanner'/.test(v131Scanner)
+  && /category: 'docs'/.test(v131Scanner));
+check('v1.31.0 — 원근 보정(호모그래피)', /function homographyToSource\(/.test(v131Scanner)
+  && /function warpQuad\(/.test(v131Scanner) && /function solveLinear\(/.test(v131Scanner));
+check('v1.31.0 — 스캔 필터 컬러·흑백·고대비', /label: '흑백'/.test(v131Scanner) && /label: '고대비'/.test(v131Scanner)
+  && /function applyScanFilter\(/.test(v131Scanner));
+check('v1.31.0 — PDF·JPG 저장', /id="ds-save-pdf"/.test(v131Scanner) && /id="ds-save-jpg"/.test(v131Scanner)
+  && /PDFDocument/.test(v131Scanner));
+check('v1.31.0 — 꼭짓점 44px 히트·touch-action', /HANDLE_HIT = 22/.test(v131Scanner)
+  && /touch-action: none/.test(appCss) && /\.ds-overlay \{/.test(appCss));
+check('v1.31.0 — 단계 막대 3단계', /data-step="1"/.test(v131Scanner) && /data-step="2"/.test(v131Scanner) && /data-step="3"/.test(v131Scanner));
+
+// ④ PDF 도구 — 3탭·서명·도장
+check('v1.31.0 — PDF 도구 세 탭', /합치기·추출<\/button>/.test(v131Pdf) && /사진→PDF<\/button>/.test(v131Pdf)
+  && /서명·도장<\/button>/.test(v131Pdf));
+check('v1.31.0 — 서명 캔버스·touch-action none', /id="pt-sign-canvas"/.test(v131Pdf) && /\.pt-draw \{[\s\S]{0,220}touch-action: none/.test(appCss));
+check('v1.31.0 — 이름 막도장 원형·사각', /data-shape="circle"/.test(v131Pdf) && /data-shape="square"/.test(v131Pdf)
+  && /function drawStamp\(/.test(v131Pdf));
+check('v1.31.0 — 서명 PNG 저장·올리기', /id="pt-sign-save"/.test(v131Pdf) && /trimmedDataUrl/.test(v131Pdf)
+  && /page\.drawImage\(png, \{ x, y, width: drawW, height: drawH \}\)/.test(v131Pdf));
+check('v1.31.0 — 서명 끌기·두 손가락 크기', /markDrag/.test(v131Pdf) && /markPinch/.test(v131Pdf)
+  && /id="pt-s-size"/.test(v131Pdf));
+
+// ⑤ 텍스트 도구
+check('v1.31.0 — 텍스트 도구 두 탭', /label: '글자 수 세기'/.test(v131Text) && /label: '비교·줄 정리'/.test(v131Text)
+  && /id: 'text-tools'/.test(v131Text));
+check('v1.31.0 — 글자 수·비교·줄 정리 기능 유지', /withoutSpace/.test(v131Text) && /Math\.ceil\(all\.length \/ 200\)/.test(v131Text)
+  && /function diffLines\(/.test(v131Text) && /id="td-dup"/.test(v131Text));
+check('v1.31.0 — 모바일 두 칸 카드', /\.tt-grid \{[\s\S]{0,120}repeat\(2, minmax\(0, 1fr\)\)/.test(appCss)
+  && /\.tt-tab \{[\s\S]{0,80}min-height: 44px/.test(appCss));
+
+// ⑥ 공통 UI
+check('v1.31.0 — 점선 드롭존 여섯 모듈', ['doc-reader/module.js', 'image-editor/module.js', 'img-converter/module.js',
+  'pdf-tools/module.js', 'doc-scanner/module.js', 'video-editor/module.js']
+  .every((file) => /dz dr-empty|ve-empty-dz/.test(read(`modules/${file}`)))
+  && (read('modules/doc-reader/module.js').match(/파일을 끌어다 놓거나 눌러서 고르세요/g) || []).length >= 1);
+check('v1.31.0 — 웹에서는 이 기기 안에만', /const WHERE = IS_MAC \? '이 Mac' : '이 기기';/.test(read('modules/voice-recorder/module.js')));
+check('v1.31.0 — 웹 타이머는 ⌥Space·노치 안내를 감춤', /const IS_MAC = !!\(window\.__TAURI__ && window\.__TAURI__\.core\);/.test(read('modules/timer/module.js'))
+  && /\$\{IS_MAC \? `<div class="tm-hint">/.test(read('modules/timer/module.js')));
+check('v1.31.0 — 본문 폭 두 단계·헤더 고정', /\.screen-bar \{[\s\S]{0,120}max-width: 1080px/.test(appCss)
+  && /\.module-screen\.is-form \{ max-width: 760px; \}/.test(appCss)
+  && /\.module-screen\.is-studio \{ max-width: 1280px; \}/.test(appCss)
+  && /is-\$\{mod\.width === 'form'/.test(appJs));
+check('v1.31.0 — 홈 숫자 기준 통일(고정됨 탭)', /id: 'pinned', label: '고정됨'/.test(appJs)
+  && /categoryOf\(mod\) === id && !pinnedIds\.has\(mod\.id\)/.test(appJs)
+  && /FILTERS = \['all', 'pinned'/.test(read('js/home-view.js')));
+
+// ⑦ 문서·검사·버전
+check('v1.31.0 — README 버전·기능', read('README.md').includes('| v1.31.0 |')
+  && read('README.md').includes('서류 스캔') && read('README.md').includes('서명 · 도장')
+  && read('README.md').includes('텍스트 도구') && read('README.md').includes('GIF'));
+check('v1.31.0 — sw.js 프리캐시(통합·신규)', ['doc-scanner', 'text-tools', 'video-editor', 'pdf-tools', 'image-editor']
+  .every((id) => read('sw.js').includes(`'./modules/${id}/module.js'`))
+  && read('sw.js').includes("'./modules/image-editor/pixels.js'")
+  && !read('sw.js').includes('video-gif') && !read('sw.js').includes('text-counter'));
+check('v1.31.0 — 전용 E2E 가 실제로 눌러 본다', /v1\.31\.0 — 채도 0 이면 모든 픽셀 R=G=B/.test(v131E2e)
+  && /v1\.31\.0 — GIF 파일이 만들어짐/.test(v131E2e) && /v1\.31\.0 — 서명이 들어간 PDF 저장/.test(v131E2e)
+  && /v1\.31\.0 — 꼭짓점을 끌면 펴진 판이 바뀜/.test(v131E2e) && /v1\.31\.0 — 홈 탭 숫자 = 섹션 숫자/.test(v131E2e));
+check('v1.31.0 — 390px 넘침 검사', /390px 모든 화면 가로 넘침 0/.test(v131E2e));
 
 /* ------------------------------ 결과 ------------------------------ */
 

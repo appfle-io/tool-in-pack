@@ -427,7 +427,7 @@ const module = {
     function paintContinue() {
       const text = textEl.value.trim();
       appendContinueBar(root.querySelector('#ocr-continue'), ctx, text ? [
-        { id: 'text-diff', label: '텍스트 비교', payload: { text } },
+        { id: 'text-tools', label: '텍스트 도구', payload: { text } },
         { id: 'md-editor', label: '마크다운으로 쓰기', payload: { text } },
       ] : []);
     }

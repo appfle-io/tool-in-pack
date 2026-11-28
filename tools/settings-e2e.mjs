@@ -428,7 +428,7 @@ await page.goto(`${BASE}/index.html`, { waitUntil: 'networkidle' });
 await page.evaluate(() => localStorage.clear());
 await page.reload({ waitUntil: 'networkidle' });
 
-check('홈이 그려짐(모듈 36)', await page.locator('.module-card').count() === 36, String(await page.locator('.module-card').count()));
+check('홈이 그려짐(모듈 34)', await page.locator('.module-card').count() === 34, String(await page.locator('.module-card').count()));
 check('Mac 환경에서 설정 버튼 있음', await page.locator('#settings-btn').count() === 1);
 
 await openSettings();
@@ -694,7 +694,7 @@ check('모듈 — 공통 조합 기본값 Control+Shift', (await prefixSelect.in
 const prefixOptions = await prefixSelect.locator('option').allTextContents();
 check('모듈 — 공통 조합 6가지', prefixOptions.length === 6, String(prefixOptions.length));
 const moduleRows = await page.locator('.sheet-module-row').count();
-check('모듈 — 모듈 목록 36개', moduleRows === 36, String(moduleRows));
+check('모듈 — 모듈 목록 34개', moduleRows === 34, String(moduleRows));
 // v1.15.1 — 탭을 바꿔도 시트 높이가 튀지 않는다.
 const sheetHeightModules = (await page.locator('.sheet').boundingBox())?.height || 0;
 check('모듈 — 탭을 바꿔도 시트 높이 고정', Math.abs(sheetHeightGeneral - sheetHeightModules) < 2, `${Math.round(sheetHeightGeneral)} → ${Math.round(sheetHeightModules)}`);
@@ -1335,7 +1335,7 @@ const homeRest = await mobile.evaluate(() => ({
   handles: document.querySelectorAll('.drag-handle').length,
   editVisible: !!document.getElementById('edit-btn')?.offsetParent,
 }));
-check('v1.15.3 — 홈 편집 모드: 기본은 실행만', homeRest.cards === 36 && homeRest.switches === 0 && homeRest.pins === 0 && homeRest.handles === 0, JSON.stringify(homeRest));
+check('v1.15.3 — 홈 편집 모드: 기본은 실행만', homeRest.cards === 34 && homeRest.switches === 0 && homeRest.pins === 0 && homeRest.handles === 0, JSON.stringify(homeRest));
 check('v1.15.3 — 편집 버튼은 홈에만', homeRest.editVisible);
 
 await mobile.click('#edit-btn');
@@ -1365,7 +1365,7 @@ check('v1.15.3 — 편집을 마치면 다시 실행만', await mobile.evaluate(
 /* 모듈 화면 전수 — 이름·보조 글자 12px·버튼 44px */
 const MODULE_IDS = [
   'doc-reader', 'clipboard-history', 'address-search', 'parcel-tracker', 'img-converter', 'pdf-tools',
-  'md-editor', 'image-editor', 'qr-gen', 'video-gif', 'video-mosaic', 'dev-tools', 'text-diff',
+  'md-editor', 'image-editor', 'qr-gen', 'video-editor', 'doc-scanner', 'dev-tools', 'text-tools',
   'regex-tester', 'color-tools', 'icon-gen', 'ocr-reader', 'file-compress', 'unit-converter',
   'currency-calc', 'sticky-notes', 'snippets', 'screen-picker', 'drag-ocr', 'window-snap',
   'bulk-rename', 'timer',
@@ -1646,7 +1646,7 @@ await webPage.goto(`${BASE}/index.html`, { waitUntil: 'networkidle' });
 await webPage.evaluate(() => localStorage.clear());
 await webPage.reload({ waitUntil: 'networkidle' });
 const webSections = await webPage.locator('.home-section').evaluateAll((nodes) => nodes.map((node) => node.dataset.section));
-check('v1.16.0 — 웹 모듈 31개(Mac 5종 제외)', await webPage.locator('.module-card').count() === 31,
+check('v1.16.0 — 웹 모듈 29개(Mac 5종 제외)', await webPage.locator('.module-card').count() === 29,
   String(await webPage.locator('.module-card').count()));
 check('v1.16.0 — 웹에 Mac 화면 도구 섹션 없음', !webSections.includes('mac'), webSections.join(','));
 check('v1.18.0 — 게임 묶음이 개발·디자인 다음', webSections.filter((id) => id !== 'pinned').join(',') === 'docs,media,file,calc,dev,game',
@@ -1760,20 +1760,20 @@ await tauriPage.waitForTimeout(300);
 /* ---------- 최근 사용 ---------- */
 await tauriPage.evaluate(() => { localStorage.clear(); });
 await tauriPage.reload({ waitUntil: 'networkidle' });
-for (const id of ['text-counter', 'date-calc', 'text-counter']) {
+for (const id of ['text-tools', 'date-calc', 'text-tools']) {
   await tauriPage.evaluate((moduleId) => { location.hash = `#/${moduleId}`; }, id);
   await tauriPage.waitForTimeout(180);
 }
 await tauriPage.evaluate(() => { location.hash = '#/'; });
 await tauriPage.waitForTimeout(250);
 const recentIds = await tauriPage.evaluate(() => [...document.querySelectorAll('.home-section[data-section="recent"] .module-card')].map((node) => node.dataset.moduleId));
-check('v1.16.0 — 최근 사용 순서·중복 제거', recentIds.slice(0, 2).join(',') === 'text-counter,date-calc', recentIds.join(','));
+check('v1.16.0 — 최근 사용 순서·중복 제거', recentIds.slice(0, 2).join(',') === 'text-tools,date-calc', recentIds.join(','));
 check('v1.16.0 — 최근 사용은 실행만(핀·스위치 없음)',
   await tauriPage.locator('.home-section[data-section="recent"] .pin-btn').count() === 0);
 check('v1.16.0 — 최근 사용 줄에 null 글자 없음',
   !(await tauriPage.locator('.home-section[data-section="recent"]').innerText()).includes('null'));
 const recentStored = await tauriPage.evaluate(() => JSON.parse(localStorage.getItem('tip.recent.v1') || '[]'));
-check('v1.16.0 — 최근 사용 기록 저장', recentStored[0] === 'text-counter' && new Set(recentStored).size === recentStored.length, JSON.stringify(recentStored));
+check('v1.16.0 — 최근 사용 기록 저장', recentStored[0] === 'text-tools' && new Set(recentStored).size === recentStored.length, JSON.stringify(recentStored));
 
 /* ---------- 파일 끌어다 놓기 추천 ---------- */
 const miniPdf = await tauriPage.evaluate(async () => {
@@ -1789,9 +1789,9 @@ await tauriPage.evaluate((bytes) => {
 }, miniPdf);
 await tauriPage.waitForTimeout(250);
 const dropNames = await tauriPage.locator('.drop-panel .drop-item b').allTextContents();
-check('v1.16.0 — PDF 추천 목록', dropNames.includes('PDF 합치기') && dropNames.includes('문서 리더')
+check('v1.16.0 — PDF 추천 목록', dropNames.includes('PDF 도구') && dropNames.includes('문서 리더')
   && dropNames.includes('파일 압축'), dropNames.join(','));
-check('v1.16.0 — 추천 차례(PDF 합치기 먼저)', dropNames[0] && /PDF/.test(dropNames[0]), dropNames.join(','));
+check('v1.16.0 — 추천 차례(PDF 도구 먼저)', dropNames[0] && /PDF/.test(dropNames[0]), dropNames.join(','));
 await tauriPage.locator('.drop-panel .drop-item', { hasText: 'PDF' }).first().click();
 await tauriPage.waitForTimeout(450);
 const preloaded = await tauriPage.evaluate(() => ({
@@ -1967,7 +1967,7 @@ if (palette.count) {
 /* ---------- PDF — 이미지를 PDF로 ---------- */
 await tauriPage.evaluate(() => { location.hash = '#/pdf-tools'; });
 await tauriPage.waitForTimeout(250);
-await tauriPage.click('.pt-modes [data-mode="image"]');
+await tauriPage.click('.pt-tab[data-mode="image"]');
 await tauriPage.setInputFiles('#pt-i-input', { name: 'shot.png', mimeType: 'image/png', buffer: Buffer.from(redPng, 'base64') });
 await tauriPage.waitForTimeout(300);
 check('v1.16.0 — 이미지를 PDF로 목록', await tauriPage.locator('#pt-i-files .f-name').count() === 1);
@@ -1984,7 +1984,7 @@ const ocrView = await tauriPage.evaluate(() => ({
   hash: location.hash,
   modes: [...document.querySelectorAll('#ocr-modes .ic-seg')].map((node) => ({ text: node.textContent, on: node.getAttribute('aria-selected') })),
 }));
-check('v1.16.0 — 예전 주소가 통합 OCR 로', ocrView.hash === '#/drag-ocr' && ocrView.modes.some((mode) => mode.text === '화면에서'),
+check('v1.16.0 — 예전 주소가 통합 OCR 로', ocrView.hash === '#/ocr-reader' && ocrView.modes.some((mode) => mode.text === '화면에서'),
   JSON.stringify(ocrView.modes));
 check('v1.16.0 — 화면에서가 선택됨', ocrView.modes.find((mode) => mode.text === '화면에서')?.on === 'true', JSON.stringify(ocrView.modes));
 
@@ -2229,7 +2229,8 @@ check('v1.17.0 — 접었다 열면 시작 화면(달력 아님)', await dial.ev
 
 // 보관함 — 반원 아이콘 누르면 전체 보기로 가서 강조
 await dial.click('#dial-shelf');
-await dial.waitForTimeout(450);
+// 강조(is-flash)는 300ms 뒤에 붙어 1.4초 남는다 — 시험 상자 속도와 상관없이 그 창 안에서 본다.
+await realWait(dial, 500);
 check('v1.17.0 — 보관함 아이콘 → 전체 보기 카드 강조', await dial.evaluate(() => document.getElementById('notch').classList.contains('is-full')
   && document.querySelector('.wg-shelf').classList.contains('is-flash')));
 await dial.click('#to-simple');
@@ -2333,7 +2334,7 @@ const timerSide = await dial.evaluate(() => ({
 check('v1.17.0 — 반원 타이머 칸 남은 시간', timerSide.shown && /^0[12]:\d\d$/.test(timerSide.clock), JSON.stringify(timerSide));
 check('v1.17.0 — 타이머 칸 스크린 리더 이름', timerSide.label.includes('남음'), timerSide.label);
 await dial.click('#dial-timer');
-await dial.waitForTimeout(450);
+await realWait(dial, 500);
 check('v1.17.0 — 타이머 칸 → 전체 보기 타이머 카드(멈추지 않음)', await dial.evaluate(() => document.querySelector('.wg-timer').classList.contains('is-flash')
   && JSON.parse(localStorage.getItem('tip.timer.v1')).status === 'running'));
 await dial.evaluate(() => { document.getElementById('collapse').click(); });
@@ -4060,13 +4061,14 @@ check('v1.30.0 — 캐시 목록에 radial·dial.js 있음', sw.includes("'./rad
   }));
   check('v1.28.0 — 전체 탭 개수 = 지금 보이는 모듈 수',
     (await filterCount('all')) === String(totalCards), `${await filterCount('all')} / ${totalCards}`);
-  check('v1.28.0 — 분류마다 모듈 개수 표시', (await filterCount('docs')) === '7' && (await filterCount('game')) === '4',
+  check('v1.28.0 — 분류마다 모듈 개수 표시', (await filterCount('docs')) === '6' && (await filterCount('game')) === '4',
     `문서·글 ${await filterCount('docs')} · 게임 ${await filterCount('game')}`);
   check('v1.28.0 — 웹·Mac 모두 분류 탭이 동적(Mac 은 앱에서만)', await home.evaluate(async () => {
     const reg = await import('/modules/registry.js');
     const visible = reg.visibleCategories().map((category) => category.id);
     const tabs = [...document.querySelectorAll('.home-filter')].map((node) => node.dataset.filter);
-    return tabs.slice(1).every((id) => visible.includes(id)) && tabs.length === visible.length + 1;
+    return tabs.slice(1).every((id) => visible.includes(id) || id === 'pinned')
+      && tabs.length === visible.length + 1 + (tabs.includes('pinned') ? 1 : 0);
   }));
 
   /* --- 접기/펼치기 --- */
@@ -4141,7 +4143,7 @@ check('v1.30.0 — 캐시 목록에 radial·dial.js 있음', sw.includes("'./rad
   await home.click('.home-empty-btn');
   await home.waitForTimeout(240);
   check('v1.28.0 — 결과 없음에서 지우면 분류 보기로', (await home.inputValue('#home-search')) === ''
-    && await home.locator('.home-section[data-section="docs"] .module-card').count() === 7);
+    && await home.locator('.home-section[data-section="docs"] .module-card').count() === 6);
 
   /* --- 편집 모드 --- */
   await home.click('.home-filter[data-filter="all"]');

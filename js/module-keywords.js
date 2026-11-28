@@ -16,14 +16,11 @@ export const KEYWORDS = {
   'address-search': '주소 우편번호 도로명 영문 해외 검색 변환',
   'parcel-tracker': '배송 택배 송장 운송장 조회 추적 배달',
   'img-converter': '이미지 사진 변환 포맷 png jpg webp heic 리사이즈',
-  'pdf-tools': 'pdf 합치기 병합 추출 페이지 자르기',
+  'pdf-tools': 'pdf 합치기 병합 추출 페이지 사진 이미지 서명 도장 사인 전자서명',
   'md-editor': '마크다운 메모 작성 md 에디터',
   'image-editor': '이미지 사진 편집 자르기 회전 콜라주 색감 필터 모자이크 블러 위치정보 gps exif 개인정보 텍스트 글자 그리기',
   'qr-gen': 'qr 큐알 코드 와이파이 링크 생성',
-  'video-gif': '동영상 영상 gif 자르기 클립 변환',
-  'video-mosaic': '영상 모자이크 얼굴 가리기',
   'dev-tools': '개발 json base64 해시 인코딩 디코딩',
-  'text-diff': '텍스트 비교 diff 차이',
   'regex-tester': '정규식 regex 테스트',
   'color-tools': '색 색상 컬러 팔레트 변환 대비',
   'icon-gen': '아이콘 icns ico 파비콘 생성',
@@ -38,7 +35,6 @@ export const KEYWORDS = {
   'bulk-rename': '파일 이름 변경 일괄 정규식 번호',
   'timer': '타이머 시간 알람 시계 카운트다운 분 초',
   // v1.16.0
-  'text-counter': '글자 수 세기 원고지 바이트 공백 단어 줄 카운트',
   'date-calc': '날짜 계산 d-day 디데이 만나이 근무일 공휴일 더하기',
   'typing-converter': '한영 변환 타자 오타 영문 한글 자판',
   'screenshot-annotate': '스크린샷 캡처 화살표 모자이크 표시 주석',
@@ -47,9 +43,12 @@ export const KEYWORDS = {
   'ladder-game': '사다리 타기 사다리타기 추첨 랜덤 당첨 꽝',
   'race-game': '선착순 골인 경주 달리기 핀볼 구슬 레이스 추첨',
   // v1.23.0 · v1.22.0 · v1.27.0 — 표에 없던 모듈도 홈 검색에서 찾히게
-  'video-editor': '영상 편집 자막 타임라인 컷 붙이기 영상제작',
+  'video-editor': '영상 편집 자막 타임라인 컷 붙이기 영상제작 gif 모자이크 얼굴 가리기 동영상 자르기 클립',
   'voice-recorder': '녹음 마이크 소리 저장 음성',
   'taxi-meter': '택시 미터기 요금 심야 할증 정산 거리',
+  // v1.31.0 — 통합·신규
+  'text-tools': '글자 수 세기 원고지 바이트 공백 단어 줄 카운트 텍스트 비교 diff 차이 정리 중복 정렬',
+  'doc-scanner': '서류 스캔 문서 펴기 원근 보정 스캐너 사진 찍기 pdf jpg 흑백',
 };
 
 const CATEGORY_LABEL = Object.fromEntries(CATEGORIES.map(({ id, label }) => [id, label]));

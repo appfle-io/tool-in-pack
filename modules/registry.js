@@ -20,20 +20,21 @@
 
 import docReader from './doc-reader/module.js';
 import devTools from './dev-tools/module.js';
-import textDiff from './text-diff/module.js';
+// v1.31.0 — 글자 수 세기 + 텍스트 비교·정리 → '텍스트 도구' 한 모듈(두 탭).
+import textTools from './text-tools/module.js';
 import regexTester from './regex-tester/module.js';
 import colorTools from './color-tools/module.js';
 import iconGen from './icon-gen/module.js';
 import ocrReader from './ocr-reader/module.js';
 import imgConverter from './img-converter/module.js';
 import pdfTools from './pdf-tools/module.js';
+// v1.31.0 — 서류 스캔 · 문서 펴기(원근 보정·스캔 필터·PDF/JPG)
+import docScanner from './doc-scanner/module.js';
 // v1.30.0 — 사진 모자이크(photo-privacy)는 올인원 '이미지 편집' 안으로 들어갔다(모자이크·EXIF 탭).
 import imageEditor from './image-editor/module.js';
 import qrGen from './qr-gen/module.js';
-import videoGif from './video-gif/module.js';
-// v1.23.0 — 캡컷 스타일 영상 편집(타임라인·전환·자막·오디오·내보내기)
+// v1.31.0 — 동영상 자르기·GIF(video-gif)와 영상 모자이크(video-mosaic)는 '영상 편집' 안으로 들어갔다.
 import videoEditor from './video-editor/module.js';
-import videoMosaic from './video-mosaic/module.js';
 import mdEditor from './md-editor/module.js';
 import fileCompress from './file-compress/module.js';
 import unitConverter from './unit-converter/module.js';
@@ -49,8 +50,7 @@ import bulkRename from './bulk-rename/module.js';
 import snippets from './snippets/module.js';
 // v1.15.0 — TIP 내장 타이머(분·초 자유 설정, 노치 알약·전역 검색과 상태 공유)
 import timer from './timer/module.js';
-// v1.16.0 — 글자 수 세기·날짜 계산기·한영 타자 변환·스크린샷+표시
-import textCounter from './text-counter/module.js';
+// v1.16.0 — 날짜 계산기·한영 타자 변환·스크린샷+표시
 import dateCalc from './date-calc/module.js';
 import typingConverter from './typing-converter/module.js';
 import screenshotAnnotate from './screenshot-annotate/module.js';
@@ -114,14 +114,13 @@ export const registry = [
   parcelTracker,
   imgConverter,
   pdfTools,
+  docScanner,
   mdEditor,
   imageEditor,
   qrGen,
-  videoGif,
-  videoMosaic,
   videoEditor,
   devTools,
-  textDiff,
+  textTools,
   regexTester,
   colorTools,
   iconGen,
@@ -138,7 +137,6 @@ export const registry = [
   // v1.15.0
   timer,
   // v1.16.0
-  textCounter,
   dateCalc,
   typingConverter,
   screenshotAnnotate,

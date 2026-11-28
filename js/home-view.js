@@ -21,12 +21,16 @@ export const HOME_VIEW_COOKIE = 'tip_home';
 export const HOME_VIEW_COOKIE_MAX_AGE = 60 * 60 * 24 * 365; // 1년
 
 /** 고를 수 있는 필터 — 'all' + registry 의 분류 id. */
-const FILTERS = ['all', 'docs', 'media', 'file', 'calc', 'dev', 'game', 'mac'];
+const FILTERS = ['all', 'pinned', 'docs', 'media', 'file', 'calc', 'dev', 'game', 'mac'];
 const VIEWS = ['list', 'grid'];
+
+/** v1.31.0 — 통합된 모듈의 예전 id. 저장된 필터·접힘을 새 id 로 옮긴다. */
+const FILTER_ALIASES = { 'video-gif': 'media', 'video-mosaic': 'media', 'text-counter': 'docs', 'text-diff': 'docs', 'photo-privacy': 'media' };
 
 function normalize(raw) {
   const value = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
-  const filter = FILTERS.includes(value.filter) ? value.filter : 'all';
+  const rawFilter = FILTER_ALIASES[value.filter] || value.filter;
+  const filter = FILTERS.includes(rawFilter) ? rawFilter : 'all';
   const collapsed = [];
   const seen = new Set();
   if (Array.isArray(value.collapsed)) {

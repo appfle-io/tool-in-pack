@@ -144,13 +144,14 @@ function pdfErrorHint(error) {
 const module = {
   id: 'pdf-tools',
   accepts: ['application/pdf', '.pdf'],
-  name: 'PDF 합치기',
-  shortName: 'PDF 합치기',
+  name: 'PDF 도구',
+  shortName: 'PDF',
   kind: 'tool',
   category: 'docs',
-  version: '1.0.0',
-  subtitle: '병합과 페이지 추출',
-  description: '여러 PDF 를 순서대로 합치거나 한 PDF 에서 원하는 페이지만 새 파일로 뽑습니다.',
+  version: '1.31.0',
+  width: 'work',
+  subtitle: '합치기, 사진, 서명과 도장',
+  description: '여러 PDF를 합치거나 페이지만 뽑고, 사진을 한 PDF로 묶고, 손글씨 서명과 이름 도장을 PDF 위 원하는 자리에 찍어 저장합니다. 전부 기기 안에서 처리합니다.',
   icon: ICON,
   defaultEnabled: true,
   defaultPinned: false,
@@ -177,18 +178,26 @@ const module = {
 
     root.innerHTML = `
       <div class="pt">
-        <div class="ic-segment pt-modes" role="tablist" aria-label="모드">
-          <button class="ic-seg" type="button" role="tab" data-mode="merge" aria-checked="true">합치기</button>
-          <button class="ic-seg" type="button" role="tab" data-mode="extract" aria-checked="false">페이지 추출</button>
-          <button class="ic-seg" type="button" role="tab" data-mode="image" aria-checked="false">이미지를 PDF로</button>
+        <div class="pt-tabs" role="tablist" aria-label="PDF 도구">
+          <button class="pt-tab" type="button" role="tab" data-mode="merge" aria-selected="true">합치기·추출</button>
+          <button class="pt-tab" type="button" role="tab" data-mode="image" aria-selected="false">사진→PDF</button>
+          <button class="pt-tab" type="button" role="tab" data-mode="sign" aria-selected="false">서명·도장</button>
         </div>
+
+        <!-- 합치기 · 페이지 추출 -->
+        <div class="pt-merge-wrap" id="pt-merge-wrap">
+          <div class="ic-segment pt-modes" role="group" aria-label="합치기 또는 페이지 추출">
+            <button class="ic-seg" type="button" data-sub="merge" aria-pressed="true">PDF 합치기</button>
+            <button class="ic-seg" type="button" data-sub="extract" aria-pressed="false">페이지 추출</button>
+          </div>
 
         <!-- 합치기 -->
         <section class="pt-pane" id="pt-merge" aria-label="PDF 합치기">
-          <div class="dr-empty" id="pt-m-empty">
+          <div class="dz dr-empty" id="pt-m-empty">
             <div class="dz-icon">${ICON}</div>
-            <button class="primary-btn" type="button" id="pt-m-browse">${icons.upload} PDF 선택</button>
-            <p>PDF 2개 이상, 파일을 끌어다 놓아도 됩니다</p>
+            <p class="dz-title">파일을 끌어다 놓거나 눌러서 고르세요</p>
+            <div class="dz-actions"><button class="primary-btn" type="button" id="pt-m-browse">${icons.upload} PDF 선택</button></div>
+            <p class="dz-hint">PDF 2개 이상 · 순서는 합친 뒤에도 바꿀 수 있습니다</p>
           </div>
           <input type="file" id="pt-m-input" class="sr-only" accept="${ACCEPT}" multiple>
           <div id="pt-m-body" hidden>
@@ -204,10 +213,11 @@ const module = {
 
         <!-- 페이지 추출 -->
         <section class="pt-pane" id="pt-x" aria-label="페이지 추출" hidden>
-          <div class="dr-empty" id="pt-x-empty">
+          <div class="dz dr-empty" id="pt-x-empty">
             <div class="dz-icon">${ICON}</div>
-            <button class="primary-btn" type="button" id="pt-x-browse">${icons.upload} PDF 선택</button>
-            <p>PDF 1개, 총 페이지를 읽고 원하는 페이지만 뽑습니다</p>
+            <p class="dz-title">파일을 끌어다 놓거나 눌러서 고르세요</p>
+            <div class="dz-actions"><button class="primary-btn" type="button" id="pt-x-browse">${icons.upload} PDF 선택</button></div>
+            <p class="dz-hint">PDF 1개 · 총 페이지를 읽고 원하는 페이지만 뽑습니다</p>
           </div>
           <input type="file" id="pt-x-input" class="sr-only" accept="${ACCEPT}">
           <div id="pt-x-body" hidden>
@@ -235,13 +245,15 @@ const module = {
             <div id="pt-x-result"></div>
           </div>
         </section>
+        </div>
 
-        <!-- 이미지를 PDF로 -->
-        <section class="pt-pane" id="pt-i" aria-label="이미지를 PDF로" hidden>
-          <div class="dr-empty" id="pt-i-empty">
+        <!-- 사진을 PDF로 -->
+        <section class="pt-pane" id="pt-i" aria-label="사진을 PDF로" hidden>
+          <div class="dz dr-empty" id="pt-i-empty">
             <div class="dz-icon">${ICON}</div>
-            <button class="primary-btn" type="button" id="pt-i-browse">${icons.upload} 이미지 선택</button>
-            <p>JPG·PNG·WebP 사진을 순서대로 한 PDF 로 묶습니다</p>
+            <p class="dz-title">파일을 끌어다 놓거나 눌러서 고르세요</p>
+            <div class="dz-actions"><button class="primary-btn" type="button" id="pt-i-browse">${icons.upload} 사진 선택</button></div>
+            <p class="dz-hint">JPG·PNG·WebP 사진을 순서대로 한 PDF 로 묶습니다</p>
           </div>
           <input type="file" id="pt-i-input" class="sr-only" accept="image/*" multiple>
           <div id="pt-i-body" hidden>
@@ -256,11 +268,93 @@ const module = {
               </div>
             </div>
             <div class="ic-actions pt-actions">
-              <button class="primary-btn ghost" type="button" id="pt-i-add">${icons.plus} 이미지 추가</button>
+              <button class="primary-btn ghost" type="button" id="pt-i-add">${icons.plus} 사진 추가</button>
               <button class="primary-btn" type="button" id="pt-i-run">PDF 만들기</button>
               <button class="primary-btn ghost" type="button" id="pt-i-clear">비우기</button>
             </div>
             <div id="pt-i-result"></div>
+          </div>
+        </section>
+
+        <!-- 서명 · 도장 -->
+        <section class="pt-pane pt-sign" id="pt-s" aria-label="서명과 도장" hidden>
+          <div class="pt-sign-tabs" role="group" aria-label="서명 또는 도장">
+            <button class="pt-sub" type="button" data-ink="sign" aria-pressed="true">손글씨 서명</button>
+            <button class="pt-sub" type="button" data-ink="stamp" aria-pressed="false">이름 도장</button>
+          </div>
+
+          <div class="pt-ink" id="pt-ink-sign">
+            <p class="pt-hint">손가락이나 마우스로 이름을 쓰세요. 쓸수록 진하게 보입니다.</p>
+            <div class="pt-draw-wrap">
+              <canvas id="pt-sign-canvas" class="pt-draw" aria-label="서명 그리기"></canvas>
+            </div>
+            <div class="ic-actions pt-actions">
+              <button class="pt-btn" type="button" id="pt-sign-undo">한 획 지우기</button>
+              <button class="pt-btn" type="button" id="pt-sign-clear">모두 지우기</button>
+              <button class="primary-btn" type="button" id="pt-sign-save">서명 PNG 저장</button>
+            </div>
+          </div>
+
+          <div class="pt-ink" id="pt-ink-stamp" hidden>
+            <p class="pt-hint">이름과 모양을 그리면 막도장을 만들어 줍니다. 만든 도장은 PNG로도 저장할 수 있습니다.</p>
+            <div class="ic-row">
+              <span class="ic-label">이름</span>
+              <input type="text" id="pt-stamp-name" class="pt-input" maxlength="10" placeholder="예: 유동규" aria-label="도장 이름">
+            </div>
+            <div class="ic-row">
+              <span class="ic-label">모양</span>
+              <div class="ic-segment" id="pt-stamp-shape" role="group" aria-label="도장 모양">
+                <button class="ic-seg" type="button" data-shape="circle" aria-pressed="true">원형</button>
+                <button class="ic-seg" type="button" data-shape="square" aria-pressed="false">사각</button>
+              </div>
+            </div>
+            <div class="ic-actions pt-actions">
+              <button class="primary-btn" type="button" id="pt-stamp-make">도장 만들기</button>
+              <button class="pt-btn" type="button" id="pt-stamp-save">도장 PNG 저장</button>
+            </div>
+            <div class="pt-ink-preview" id="pt-stamp-preview" hidden></div>
+          </div>
+
+          <div class="pt-place-head">
+            <h3 class="pt-h3">PDF 위에 올리기</h3>
+            <span class="ic-hint" id="pt-place-meta">서명이나 도장을 먼저 만들어 주세요</span>
+          </div>
+          <div class="dz dr-empty pt-pdf-pick" id="pt-s-empty">
+            <div class="dz-icon">${ICON}</div>
+            <p class="dz-title">서명할 PDF를 골라 주세요</p>
+            <div class="dz-actions"><button class="primary-btn" type="button" id="pt-s-browse">${icons.upload} PDF 선택</button></div>
+            <p class="dz-hint">서명·도장은 이 기기 안에서만 그려지고 저장됩니다</p>
+          </div>
+          <input type="file" id="pt-s-input" class="sr-only" accept="${ACCEPT}">
+          <div class="pt-place" id="pt-s-body" hidden>
+            <div class="filebar">
+              <span class="f-icon">PDF</span>
+              <div class="f-info">
+                <div class="f-name" id="pt-s-name"></div>
+                <div class="f-meta" id="pt-s-page-meta"></div>
+              </div>
+              <button class="icon-btn" type="button" id="pt-s-remove" aria-label="PDF 빼기">${icons.close}</button>
+            </div>
+            <div class="pt-page-nav">
+              <button class="pt-btn" type="button" id="pt-s-prev" aria-label="이전 페이지">←</button>
+              <span class="pt-page-now" id="pt-s-page">1 / 1</span>
+              <button class="pt-btn" type="button" id="pt-s-next" aria-label="다음 페이지">→</button>
+            </div>
+            <div class="pt-stage" id="pt-s-stage">
+              <canvas id="pt-s-canvas" aria-label="PDF 페이지"></canvas>
+              <img id="pt-s-mark" class="pt-mark" alt="올린 서명" hidden draggable="false">
+              <div class="pt-mark-hint" id="pt-s-hint" hidden>끌어서 옮기고, 아래 막대로 크기를 바꾸세요</div>
+            </div>
+            <div class="pt-size">
+              <span class="ic-label">크기</span>
+              <input type="range" id="pt-s-size" min="8" max="70" step="1" value="30" aria-label="서명 크기">
+              <span class="ic-hint" id="pt-s-size-value">30%</span>
+            </div>
+            <div class="ic-actions pt-actions">
+              <button class="primary-btn" type="button" id="pt-s-run">서명 넣어 PDF 저장</button>
+              <button class="pt-btn" type="button" id="pt-s-drop">서명 빼기</button>
+            </div>
+            <div id="pt-s-result"></div>
           </div>
         </section>
 
@@ -269,7 +363,8 @@ const module = {
 
     const $ = (sel) => root.querySelector(sel);
     const msgEl = $('#pt-msg');
-    const modesEl = $('.pt-modes');
+    const tabsEl = $('.pt-tabs');
+    const subEl = $('.pt-modes');
 
     const mEmpty = $('#pt-m-empty');
     const mBody = $('#pt-m-body');
@@ -296,19 +391,34 @@ const module = {
     const iResultEl = $('#pt-i-result');
     const iRunBtn = $('#pt-i-run');
 
+    /** 'merge' | 'extract' | 'image' | 'sign' — 상단 탭(합치기·추출 / 사진→PDF / 서명·도장)과 안쪽 모드 */
     function setMode(next) {
-      mode = next;
-      modesEl.querySelectorAll('.ic-seg').forEach((btn) => {
-        btn.setAttribute('aria-checked', String(btn.dataset.mode === next));
+      mode = ['merge', 'extract', 'image', 'sign'].includes(next) ? next : 'merge';
+      const panel = mode === 'extract' ? 'merge' : mode;
+      const sub = mode === 'extract' ? 'extract' : 'merge';
+      tabsEl.querySelectorAll('.pt-tab').forEach((btn) => {
+        btn.setAttribute('aria-selected', String(btn.dataset.mode === panel));
       });
-      $('#pt-merge').hidden = next !== 'merge';
-      $('#pt-x').hidden = next !== 'extract';
-      $('#pt-i').hidden = next !== 'image';
+      subEl.querySelectorAll('.ic-seg').forEach((btn) => {
+        btn.setAttribute('aria-pressed', String(btn.dataset.sub === sub));
+        btn.classList.toggle('is-on', btn.dataset.sub === sub);
+      });
+      $('#pt-merge-wrap').hidden = panel !== 'merge';
+      $('#pt-merge').hidden = sub !== 'merge';
+      $('#pt-x').hidden = sub !== 'extract';
+      $('#pt-i').hidden = panel !== 'image';
+      $('#pt-s').hidden = panel !== 'sign';
+      if (panel === 'sign') refreshSignPreview();
     }
 
-    modesEl.addEventListener('click', (event) => {
-      const btn = event.target.closest('.ic-seg');
+    tabsEl.addEventListener('click', (event) => {
+      const btn = event.target.closest('.pt-tab');
       if (btn && btn.dataset.mode) setMode(btn.dataset.mode);
+    }, { signal });
+
+    subEl.addEventListener('click', (event) => {
+      const btn = event.target.closest('.ic-seg');
+      if (btn && btn.dataset.sub) setMode(btn.dataset.sub);
     }, { signal });
 
     /* ------------------------------ 합치기 ------------------------------ */
@@ -788,6 +898,465 @@ const module = {
       }
     }
 
+    /* ------------------------- 서명 · 도장 (v1.31.0) ------------------------- */
+
+    const INK_COLOR = '#B3261E';
+    const SIGN_W = 900;
+    const SIGN_H = 320;
+    const signCanvas = $('#pt-sign-canvas');
+    const sctx = signCanvas.getContext('2d');
+    signCanvas.width = SIGN_W;
+    signCanvas.height = SIGN_H;
+    let signStrokes = [];
+    let signStroke = null;
+    let inkKind = 'sign';
+    /** 지금 올릴 그림 — { dataUrl, width, height, label } */
+    let ink = null;
+    let stampShape = 'circle';
+
+    function signPoint(event) {
+      const rect = signCanvas.getBoundingClientRect();
+      return {
+        x: ((event.clientX - rect.left) / Math.max(1, rect.width)) * SIGN_W,
+        y: ((event.clientY - rect.top) / Math.max(1, rect.height)) * SIGN_H,
+      };
+    }
+
+    function paintSign() {
+      sctx.setTransform(1, 0, 0, 1, 0, 0);
+      sctx.clearRect(0, 0, SIGN_W, SIGN_H);
+      sctx.lineCap = 'round';
+      sctx.lineJoin = 'round';
+      sctx.strokeStyle = '#111827';
+      sctx.lineWidth = 7;
+      for (const stroke of signStrokes) {
+        if (stroke.length < 2) {
+          if (stroke.length === 1) {
+            sctx.beginPath();
+            sctx.arc(stroke[0].x, stroke[0].y, 3.5, 0, Math.PI * 2);
+            sctx.fillStyle = '#111827';
+            sctx.fill();
+          }
+          continue;
+        }
+        sctx.beginPath();
+        stroke.forEach((point, index) => {
+          if (index === 0) sctx.moveTo(point.x, point.y);
+          else sctx.lineTo(point.x, point.y);
+        });
+        sctx.stroke();
+      }
+    }
+
+    signCanvas.addEventListener('pointerdown', (event) => {
+      event.preventDefault();
+      try { signCanvas.setPointerCapture(event.pointerId); } catch { /* ignore */ }
+      signStroke = [signPoint(event)];
+      signStrokes.push(signStroke);
+      paintSign();
+    }, { signal });
+    signCanvas.addEventListener('pointermove', (event) => {
+      if (!signStroke) return;
+      event.preventDefault();
+      const point = signPoint(event);
+      const last = signStroke[signStroke.length - 1];
+      if (last && Math.hypot(point.x - last.x, point.y - last.y) < 2) return;
+      signStroke.push(point);
+      paintSign();
+    }, { signal });
+    const endSignStroke = () => { signStroke = null; };
+    signCanvas.addEventListener('pointerup', endSignStroke, { signal });
+    signCanvas.addEventListener('pointercancel', endSignStroke, { signal });
+
+    $('#pt-sign-undo').addEventListener('click', () => {
+      signStrokes.pop();
+      paintSign();
+    }, { signal });
+    $('#pt-sign-clear').addEventListener('click', () => {
+      signStrokes = [];
+      paintSign();
+    }, { signal });
+
+    /** 캔버스의 잉크 부분만 잘라 PNG dataURL 로 — 여백을 없애 PDF 위에 놓기 좋게. */
+    function trimmedDataUrl(context, width, height) {
+      const image = context.getImageData(0, 0, width, height);
+      let minX = width; let minY = height; let maxX = -1; let maxY = -1;
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < width; x += 1) {
+          if (image.data[(y * width + x) * 4 + 3] < 8) continue;
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+      if (maxX < 0 || maxY < 0) return null;
+      const pad = 8;
+      minX = Math.max(0, minX - pad);
+      minY = Math.max(0, minY - pad);
+      maxX = Math.min(width - 1, maxX + pad);
+      maxY = Math.min(height - 1, maxY + pad);
+      const out = document.createElement('canvas');
+      out.width = maxX - minX + 1;
+      out.height = maxY - minY + 1;
+      out.getContext('2d').drawImage(context.canvas, minX, minY, out.width, out.height, 0, 0, out.width, out.height);
+      return { dataUrl: out.toDataURL('image/png'), width: out.width, height: out.height };
+    }
+
+    async function useInk(dataUrl, width, height, label) {
+      ink = { dataUrl, width, height, label };
+      mark.x = 0.62;
+      mark.y = 0.78;
+      mark.w = inkKind === 'stamp' ? 0.22 : 0.3;
+      $('#pt-s-size').value = String(Math.round(mark.w * 100));
+      $('#pt-s-size-value').textContent = `${Math.round(mark.w * 100)}%`;
+      refreshSignPreview();
+    }
+
+    function saveBlob(dataUrl, name) {
+      const link = document.createElement('a');
+      link.href = dataUrl;
+      link.download = name;
+      document.body.append(link);
+      link.click();
+      link.remove();
+    }
+
+    $('#pt-sign-save').addEventListener('click', async () => {
+      const trimmed = trimmedDataUrl(sctx, SIGN_W, SIGN_H);
+      if (!trimmed) {
+        msgEl.innerHTML = '';
+        msgEl.append(noticeBox('warn', '서명이 비어 있습니다', '캔버스에 이름을 먼저 써 주세요.'));
+        return;
+      }
+      inkKind = 'sign';
+      await useInk(trimmed.dataUrl, trimmed.width, trimmed.height, '서명');
+      saveBlob(trimmed.dataUrl, '서명.png');
+      msgEl.innerHTML = '';
+      msgEl.append(noticeBox('info', '서명을 만들었습니다', '아래에서 PDF를 골라 원하는 자리에 올려 저장하세요.'));
+    }, { signal });
+
+    // 도장 — 이름과 모양으로 막도장을 그린다.
+    $('#pt-stamp-shape').addEventListener('click', (event) => {
+      const btn = event.target.closest('.ic-seg');
+      if (!btn) return;
+      stampShape = btn.dataset.shape || 'circle';
+      $('#pt-stamp-shape').querySelectorAll('.ic-seg').forEach((node) => {
+        node.setAttribute('aria-pressed', String(node.dataset.shape === stampShape));
+      });
+    }, { signal });
+
+    function drawStamp(name) {
+      const size = 420;
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const context = canvas.getContext('2d');
+      context.clearRect(0, 0, size, size);
+      context.strokeStyle = INK_COLOR;
+      context.fillStyle = INK_COLOR;
+      context.lineJoin = 'round';
+      if (stampShape === 'circle') {
+        context.lineWidth = 16;
+        context.beginPath();
+        context.arc(size / 2, size / 2, size / 2 - 16, 0, Math.PI * 2);
+        context.stroke();
+      } else {
+        context.lineWidth = 16;
+        context.strokeRect(14, 14, size - 28, size - 28);
+        context.lineWidth = 4;
+        context.strokeRect(34, 34, size - 68, size - 68);
+      }
+      const text = String(name || '').trim().slice(0, 6) || '이름';
+      // 두 글자씩 두 줄로 — 도장처럼 네모나게 놓는다.
+      const rows = text.length > 2 ? [text.slice(0, Math.ceil(text.length / 2)), text.slice(Math.ceil(text.length / 2))] : [text];
+      const fontSize = rows.length > 1 ? Math.floor(size * 0.26) : Math.floor(size * 0.34);
+      context.font = `700 ${fontSize}px "Pretendard", "Apple SD Gothic Neo", sans-serif`;
+      context.textAlign = 'center';
+      context.textBaseline = 'middle';
+      const lineHeight = fontSize * 1.12;
+      const startY = size / 2 - ((rows.length - 1) * lineHeight) / 2;
+      rows.forEach((row, index) => context.fillText(row, size / 2, startY + index * lineHeight));
+      return canvas;
+    }
+
+    $('#pt-stamp-make').addEventListener('click', () => {
+      const name = $('#pt-stamp-name').value;
+      const canvas = drawStamp(name);
+      const dataUrl = canvas.toDataURL('image/png');
+      $('#pt-stamp-preview').hidden = false;
+      $('#pt-stamp-preview').innerHTML = '';
+      const img = document.createElement('img');
+      img.src = dataUrl;
+      img.alt = '만든 도장';
+      $('#pt-stamp-preview').append(img);
+      $('#pt-stamp-preview').dataset.dataUrl = dataUrl;
+      inkKind = 'stamp';
+      useInk(dataUrl, canvas.width, canvas.height, `${name.trim() || '이름'} 도장`);
+      msgEl.innerHTML = '';
+      msgEl.append(noticeBox('info', '도장을 만들었습니다', '아래에서 PDF를 골라 원하는 자리에 찍어 저장하세요.'));
+    }, { signal });
+
+    $('#pt-stamp-save').addEventListener('click', () => {
+      const dataUrl = $('#pt-stamp-preview').dataset.dataUrl || drawStamp($('#pt-stamp-name').value).toDataURL('image/png');
+      saveBlob(dataUrl, '도장.png');
+    }, { signal });
+
+    $('.pt-sign-tabs').addEventListener('click', (event) => {
+      const btn = event.target.closest('.pt-sub');
+      if (!btn) return;
+      inkKind = btn.dataset.ink === 'stamp' ? 'stamp' : 'sign';
+      $('.pt-sign-tabs').querySelectorAll('.pt-sub').forEach((node) => {
+        node.setAttribute('aria-pressed', String(node.dataset.ink === inkKind));
+      });
+      $('#pt-ink-sign').hidden = inkKind !== 'sign';
+      $('#pt-ink-stamp').hidden = inkKind !== 'stamp';
+      refreshSignPreview();
+    }, { signal });
+
+    /* ----- PDF 페이지 위에 서명·도장 놓기 ----- */
+
+    let signFile = null;
+    let signDoc = null;
+    let signPage = 1;
+    let signTotal = 1;
+    let signRenderTask = null;
+    const mark = { x: 0.62, y: 0.78, w: 0.3 };
+    const markEl = $('#pt-s-mark');
+    const stage = $('#pt-s-stage');
+    const pageCanvas = $('#pt-s-canvas');
+    const pageCtx = pageCanvas.getContext('2d');
+
+    function refreshSignPreview() {
+      const box = $('#pt-stamp-preview');
+      if (ink) {
+        markEl.src = ink.dataUrl;
+        markEl.hidden = false;
+        $('#pt-s-hint').hidden = false;
+        $('#pt-s-size').value = String(Math.round(mark.w * 100));
+        $('#pt-s-size-value').textContent = `${Math.round(mark.w * 100)}%`;
+        $('#pt-place-meta').textContent = `${ink.label} · PDF를 고르면 올릴 수 있습니다`;
+      } else {
+        markEl.hidden = true;
+        $('#pt-s-hint').hidden = true;
+        $('#pt-place-meta').textContent = '서명이나 도장을 먼저 만들어 주세요';
+      }
+      applyMark();
+      if (box && !box.dataset.dataUrl) box.hidden = true;
+    }
+
+    function applyMark() {
+      const width = Math.max(8, Math.min(70, mark.w * 100));
+      markEl.style.width = `${width}%`;
+      markEl.style.left = `${mark.x * 100}%`;
+      markEl.style.top = `${mark.y * 100}%`;
+    }
+
+    let markDrag = null;
+    let markPointers = new Map();
+    let markPinch = null;
+
+    markEl.addEventListener('pointerdown', (event) => {
+      event.preventDefault();
+      markPointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (markPointers.size === 2) {
+        const [a, b] = [...markPointers.values()];
+        markPinch = { distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), w: mark.w };
+        markDrag = null;
+        return;
+      }
+      markDrag = { x: event.clientX, y: event.clientY, mx: mark.x, my: mark.y, moved: false };
+      markEl.setPointerCapture?.(event.pointerId);
+    }, { signal });
+
+    markEl.addEventListener('pointermove', (event) => {
+      if (!markPointers.has(event.pointerId)) return;
+      markPointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (markPointers.size >= 2 && markPinch) {
+        event.preventDefault();
+        const [a, b] = [...markPointers.values()];
+        const distance = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+        mark.w = Math.max(0.08, Math.min(0.7, markPinch.w * (distance / markPinch.distance)));
+        $('#pt-s-size').value = String(Math.round(mark.w * 100));
+        $('#pt-s-size-value').textContent = `${Math.round(mark.w * 100)}%`;
+        applyMark();
+        return;
+      }
+      if (!markDrag) return;
+      event.preventDefault();
+      const rect = stage.getBoundingClientRect();
+      mark.x = Math.max(0, Math.min(1, markDrag.mx + (event.clientX - markDrag.x) / Math.max(1, rect.width)));
+      mark.y = Math.max(0, Math.min(1, markDrag.my + (event.clientY - markDrag.y) / Math.max(1, rect.height)));
+      markDrag.moved = true;
+      applyMark();
+    }, { signal });
+
+    const endMarkDrag = (event) => {
+      markPointers.delete(event.pointerId);
+      if (markPointers.size < 2) markPinch = null;
+      markDrag = null;
+    };
+    markEl.addEventListener('pointerup', endMarkDrag, { signal });
+    markEl.addEventListener('pointercancel', endMarkDrag, { signal });
+
+    $('#pt-s-size').addEventListener('input', () => {
+      mark.w = Math.max(0.08, Math.min(0.7, Number($('#pt-s-size').value) / 100));
+      $('#pt-s-size-value').textContent = `${Math.round(mark.w * 100)}%`;
+      applyMark();
+    }, { signal });
+
+    $('#pt-s-browse').addEventListener('click', () => $('#pt-s-input').click(), { signal });
+    $('#pt-s-input').addEventListener('change', () => {
+      const file = $('#pt-s-input').files && $('#pt-s-input').files[0];
+      $('#pt-s-input').value = '';
+      if (file) openSignPdf(file);
+    }, { signal });
+
+    $('#pt-s-remove').addEventListener('click', () => {
+      signFile = null;
+      signDoc = null;
+      signPage = 1;
+      signTotal = 1;
+      $('#pt-s-body').hidden = true;
+      $('#pt-s-empty').hidden = false;
+      $('#pt-s-result').innerHTML = '';
+      if (signRenderTask) { try { signRenderTask.cancel(); } catch { /* noop */ } }
+    }, { signal });
+
+    $('#pt-s-prev').addEventListener('click', () => { if (signPage > 1) { signPage -= 1; renderSignPage(); } }, { signal });
+    $('#pt-s-next').addEventListener('click', () => { if (signPage < signTotal) { signPage += 1; renderSignPage(); } }, { signal });
+    $('#pt-s-drop').addEventListener('click', () => {
+      ink = null;
+      refreshSignPreview();
+    }, { signal });
+    $('#pt-s-run').addEventListener('click', saveSignedPdf, { signal });
+
+    function pdfjsReady() {
+      const lib = window.pdfjsLib;
+      if (!lib) throw new Error('PDF 미리보기 엔진(pdf.js)을 불러오지 못했습니다. 새로고침 후 다시 시도하세요.');
+      lib.GlobalWorkerOptions.workerSrc = './vendor/pdfjs/pdf.worker.min.js';
+      return lib;
+    }
+
+    async function openSignPdf(file) {
+      msgEl.innerHTML = '';
+      $('#pt-s-result').innerHTML = '';
+      if (!isPdf(file)) {
+        msgEl.append(noticeBox('warn', 'PDF가 아닙니다', '서명·도장은 PDF 파일 하나에 올립니다.'));
+        return;
+      }
+      try {
+        const data = await file.arrayBuffer();
+        const lib = pdfjsReady();
+        signDoc = await lib.getDocument({ data, isEvalSupported: false }).promise;
+        signFile = file;
+        signTotal = signDoc.numPages;
+        signPage = 1;
+        $('#pt-s-name').textContent = file.name;
+        $('#pt-s-name').title = file.name;
+        $('#pt-s-empty').hidden = true;
+        $('#pt-s-body').hidden = false;
+        await renderSignPage();
+      } catch (error) {
+        console.error('[TIP pdf-tools]', error);
+        msgEl.append(noticeBox('bad', 'PDF를 열지 못했습니다', pdfErrorHint(error)));
+      }
+    }
+
+    async function renderSignPage() {
+      if (!signDoc) return;
+      const page = await signDoc.getPage(signPage);
+      const base = page.getViewport({ scale: 1 });
+      const cssWidth = Math.max(220, Math.min(900, stage.clientWidth || 520));
+      const scale = cssWidth / base.width;
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const viewport = page.getViewport({ scale: scale * dpr });
+      pageCanvas.width = Math.floor(viewport.width);
+      pageCanvas.height = Math.floor(viewport.height);
+      pageCanvas.style.width = `${Math.floor(viewport.width / dpr)}px`;
+      pageCanvas.style.height = `${Math.floor(viewport.height / dpr)}px`;
+      if (signRenderTask) { try { signRenderTask.cancel(); } catch { /* noop */ } }
+      signRenderTask = page.render({ canvasContext: pageCtx, viewport });
+      await signRenderTask.promise;
+      $('#pt-s-page').textContent = `${signPage} / ${signTotal}`;
+      $('#pt-s-page-meta').textContent = `${signTotal}페이지 · ${Math.round(base.width)}×${Math.round(base.height)} pt`;
+      $('#pt-s-prev').disabled = signPage <= 1;
+      $('#pt-s-next').disabled = signPage >= signTotal;
+      applyMark();
+    }
+
+    function dataUrlBytes(dataUrl) {
+      const base64 = String(dataUrl).split(',')[1] || '';
+      const binary = atob(base64);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+      return bytes;
+    }
+
+    async function saveSignedPdf() {
+      if (!signFile || !signDoc) {
+        msgEl.innerHTML = '';
+        msgEl.append(noticeBox('warn', 'PDF가 없습니다', '서명을 올릴 PDF를 먼저 골라 주세요.'));
+        return;
+      }
+      if (!ink) {
+        msgEl.innerHTML = '';
+        msgEl.append(noticeBox('warn', '서명이 없습니다', '손글씨 서명을 쓰거나 이름 도장을 먼저 만들어 주세요.'));
+        return;
+      }
+      const run = $('#pt-s-run');
+      run.disabled = true;
+      run.textContent = '저장하는 중…';
+      $('#pt-s-result').innerHTML = '';
+      try {
+        const { PDFDocument } = pdfLib();
+        const bytes = new Uint8Array(await signFile.arrayBuffer());
+        let doc;
+        try {
+          doc = await PDFDocument.load(bytes);
+        } catch (error) {
+          if (/encrypt|password/i.test(String(error && error.message))) doc = await PDFDocument.load(bytes, { ignoreEncryption: true });
+          else throw error;
+        }
+        const pages = doc.getPages();
+        const page = pages[Math.min(pages.length, signPage) - 1];
+        if (!page) throw new Error('페이지를 찾지 못했습니다.');
+        const pw = page.getWidth();
+        const ph = page.getHeight();
+        const png = await doc.embedPng(dataUrlBytes(ink.dataUrl));
+        const drawW = mark.w * pw;
+        const drawH = drawW * (png.height / Math.max(1, png.width));
+        const x = mark.x * pw - drawW / 2;
+        const y = ph - (mark.y * ph) - drawH / 2;
+        page.drawImage(png, { x, y, width: drawW, height: drawH });
+        const out = await doc.save();
+        const name = `${baseName(signFile.name)}_signed.pdf`;
+        download(out, name);
+        const card = document.createElement('div');
+        card.className = 'pt-result';
+        card.innerHTML = `
+          <div class="pt-result-icon">PDF</div>
+          <div class="f-info">
+            <div class="f-name"></div>
+            <div class="f-meta"></div>
+          </div>
+          <button class="primary-btn" type="button">저장</button>`;
+        card.querySelector('.f-name').textContent = name;
+        card.querySelector('.f-meta').textContent = `${signPage}페이지에 ${ink.label} · ${doc.getPageCount()}페이지 · ${formatBytes(out.length)}`;
+        card.querySelector('button').addEventListener('click', () => download(out, name), { signal });
+        $('#pt-s-result').append(card);
+        appendContinueBar($('#pt-s-result'), ctx, [
+          { id: 'file-compress', label: '파일 압축으로', payload: { files: [new File([out], name, { type: 'application/pdf' })] } },
+        ]);
+      } catch (error) {
+        console.error('[TIP pdf-tools]', error);
+        $('#pt-s-result').append(noticeBox('bad', '서명을 넣지 못했습니다', pdfErrorHint(error)));
+      } finally {
+        run.disabled = false;
+        run.textContent = '서명 넣어 PDF 저장';
+      }
+    }
+
     /* ---------------------------- drag & drop --------------------------- */
 
     ['dragenter', 'dragover'].forEach((type) =>
@@ -808,6 +1377,15 @@ const module = {
       if (!files.length) return;
       if (mode === 'image') {
         addImages(files);
+        return;
+      }
+      if (mode === 'sign') {
+        const first = files.find(isPdf);
+        if (first) openSignPdf(first);
+        else {
+          msgEl.innerHTML = '';
+          msgEl.append(noticeBox('warn', 'PDF가 아닙니다', '서명·도장은 PDF 파일 하나에 올립니다.'));
+        }
         return;
       }
       if (mode === 'merge') {
@@ -834,6 +1412,8 @@ const module = {
       setMode('image');
       addImages(continuedImages);
     }
+
+    setMode('merge');
 
     return () => controller.abort();
   },

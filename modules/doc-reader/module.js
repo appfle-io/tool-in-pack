@@ -100,10 +100,11 @@ const module = {
 
     root.innerHTML = `
       <div class="dr">
-        <div class="dr-empty" id="dr-empty">
+        <div class="dz dr-empty" id="dr-empty">
           <div class="dz-icon">${icons.doc}</div>
-          <button class="primary-btn" type="button" id="dr-browse">${icons.upload} 파일 열기</button>
-          <p>PDF, HWP, 엑셀·워드·파워포인트, EPUB, 텍스트 문서를 열 수 있습니다</p>
+          <p class="dz-title">파일을 끌어다 놓거나 눌러서 고르세요</p>
+          <div class="dz-actions"><button class="primary-btn" type="button" id="dr-browse">${icons.upload} 파일 열기</button></div>
+          <p class="dz-hint">PDF · HWP · 엑셀·워드·파워포인트 · EPUB · 텍스트 문서</p>
         </div>
         <input type="file" id="dr-input" class="sr-only" accept="${ACCEPT}">
         <div id="dr-result"></div>
