@@ -18,3 +18,6 @@ downloads/SHA256SUMS.txt
 
 # tools/race-stress.mjs 가 남기는 확인용 화면
 screenshots/
+
+# v1.30.0 — 시험·검수용 화면과 시험 영상(저장소에 두지 않는다)
+browser/

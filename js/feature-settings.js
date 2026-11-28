@@ -147,6 +147,37 @@ function ensureVoiceModeLetters() {
   } catch { /* 다음 실행에 다시 시도한다 */ }
 }
 
+/* v1.30.0 — 사진 모자이크(photo-privacy)가 이미지 편집으로 합쳐지면서 예전 단축키 글자를 옮긴다. */
+const IMAGE_EDITOR_MIGRATION_KEY = 'tip.shortcutMigration.v1300';
+
+function ensureImageEditorLetter() {
+  try {
+    if (localStorage.getItem(IMAGE_EDITOR_MIGRATION_KEY) === '1') return;
+  } catch {
+    return;
+  }
+  const letters = readJson(LETTERS_KEY, {});
+  const extras = readJson(EXTRA_KEY, {});
+  if (letters['photo-privacy'] && !letters['image-editor']) {
+    const owner = shortcutOwner(acceleratorForLetter(letters['photo-privacy']), 'image-editor');
+    if (!owner) {
+      letters['image-editor'] = letters['photo-privacy'];
+      writeJson(LETTERS_KEY, letters);
+    }
+  }
+  if (extras['photo-privacy'] && !extras['image-editor']) {
+    extras['image-editor'] = extras['photo-privacy'];
+    writeJson(EXTRA_KEY, extras);
+  }
+  delete letters['photo-privacy'];
+  delete extras['photo-privacy'];
+  writeJson(LETTERS_KEY, letters);
+  writeJson(EXTRA_KEY, extras);
+  try {
+    localStorage.setItem(IMAGE_EDITOR_MIGRATION_KEY, '1');
+  } catch { /* 다음 실행에 다시 시도한다 */ }
+}
+
 function ensureVoiceLetter() {
   try {
     if (localStorage.getItem(VOICE_MIGRATION_KEY) === '1') return;
@@ -337,6 +368,8 @@ ensureNotchToggleLetter();
 ensureVoiceLetter();
 // v1.29.0 — 대면 회의(M)·화상 회의(O) 기본 글자.
 ensureVoiceModeLetters();
+// v1.30.0 — 사진 모자이크 단축키를 이미지 편집으로 옮긴다.
+ensureImageEditorLetter();
 
 /** 지금 실제로 등록할 단축키 — 글자(공통 조합과 합침) + 그대로 쓴 조합. */
 export function shortcutEntries() {

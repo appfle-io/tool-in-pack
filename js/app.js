@@ -2,16 +2,18 @@
 
 import { listModules, getModule, visibleCategories, categoryOf } from '../modules/registry.js';
 // v1.28.0 — 홈 상단 검색·분류 필터·접힌 분류의 상태(기기 저장)와 모듈 찾기 말뭉치
-import { getHomeView, setHomeFilter, setHomeCollapsed } from './home-view.js';
+import { getHomeView, setHomeFilter, setHomeCollapsed, setHomeLayout } from './home-view.js';
 import { scoreModuleQuery } from './module-keywords.js';
 import {
   moduleState, setModuleState, getTheme, setTheme, applyTheme, getAccent, setAccent, ACCENTS,
   getSectionOrder, setSectionOrder, hasSectionOrder, resetSectionOrder, resetRadialOrder,
+  getCategoryOrder, setCategoryOrder, hasCategoryOrder, resetCategoryOrder,
   getMenuBarVisible, setMenuBarVisible, getRadialOrderMode, setRadialOrderMode,
   getQuickbarOpacity, setQuickbarOpacity, QUICKBAR_OPACITY_MIN, QUICKBAR_OPACITY_MAX,
   QUICKBAR_OPACITY_DEFAULT, getNotchSettings, setNotchEnabled, setNotchWidget, NOTCH_WIDGETS,
   setNotchHoverOpen, setNotchStartView, setNotchRotation, setNotchPillActivity,
   getSearchShortcut, setSearchShortcut, SEARCH_SHORTCUT_DEFAULT,
+  getRadialFavorites, setRadialFavorite, getRadialShortcut, setRadialShortcut, RADIAL_SHORTCUT_DEFAULT,
 } from './store.js';
 import { quickOrderIds, customQuickOrderIds, saveQuickOrder } from './quickbar.js';
 import {
@@ -61,10 +63,27 @@ let homeSearchInput = null;
 let homeSearchClear = null;
 let homeSearchLive = null;
 
+/* v1.30.0 — 홈 보기 방식. 'list' 는 지금까지의 한 줄 카드, 'grid' 는 컴팩트 겸용 카드.
+ *   기기에 저장한다(home-view.js — localStorage + 쿠키). */
+let homeLayout = savedHomeView.view;
+
+/** 저장된 분류 순서를 반영한 분류 목록 — 배열에 없는 분류는 원래 순서로 뒤에 붙는다. */
+function orderedCategories() {
+  const categories = visibleCategories();
+  const saved = getCategoryOrder();
+  if (!saved.length) return categories;
+  const rank = new Map(saved.map((id, index) => [id, index]));
+  return categories.slice().sort((a, b) => {
+    const ai = rank.has(a.id) ? rank.get(a.id) : Number.MAX_SAFE_INTEGER;
+    const bi = rank.has(b.id) ? rank.get(b.id) : Number.MAX_SAFE_INTEGER;
+    return ai - bi;
+  });
+}
+
 function renderHome() {
   view.innerHTML = '';
 
-  homeSectionsEl = el('div', { class: `home-sections${homeEditing ? ' is-editing' : ''}` });
+  homeSectionsEl = el('div', { class: `home-sections${homeEditing ? ' is-editing' : ''}${homeLayout === 'grid' ? ' is-grid' : ''}` });
   const shell = el('div', { class: `home-shell${homeEditing ? ' is-editing' : ''}` }, [
     homeSearchBar(),
     homeFilterBar(),
@@ -79,7 +98,7 @@ function renderHome() {
 /** 목록만 다시 그린다 — 검색·필터·접기의 결과가 바뀔 때. */
 function renderHomeSections() {
   if (!homeSectionsEl) return;
-  homeSectionsEl.className = `home-sections${homeEditing ? ' is-editing' : ''}`;
+  homeSectionsEl.className = `home-sections${homeEditing ? ' is-editing' : ''}${homeLayout === 'grid' ? ' is-grid' : ''}`;
 
   const mods = listModules().map((mod) => ({ mod, state: moduleState(mod) }));
 
@@ -132,12 +151,14 @@ function renderHomeSections() {
       if (recent.length) nodes.push(homeSection('recent', '최근 사용', recent, { showControls: false }));
     }
 
-    // 나머지는 registry 의 CATEGORIES 순서대로 묶는다. 웹(PWA)에는 'Mac 화면 도구' 섹션이 없다.
-    visibleCategories().forEach(({ id, label }) => {
+    // 나머지는 저장된 분류 순서(없으면 registry 의 CATEGORIES 순서)대로 묶는다. 웹(PWA)에는 'Mac 화면 도구' 섹션이 없다.
+    orderedCategories().forEach(({ id, label }) => {
       const entries = ordered(rest.filter(({ mod }) => categoryOf(mod) === id), id);
       if (!entries.length) return;
       nodes.push(homeSection(id, label, entries, {
         collapsible: true,
+        // v1.30.0 — 편집 중에는 분류 자체를 위/아래로 옮길 수 있게 방향 버튼을 단다.
+        reorderable: homeEditing,
         // 편집 중에는 모두 펼친다 — 접힌 곳으로 카드를 끌어 옮길 수 없기 때문. 저장된 접힘은 건드리지 않는다.
         open: homeEditing || !collapsedSections.has(id),
       }));
@@ -229,7 +250,7 @@ function homeFilterBar() {
 
   // 모듈이 다 꺼진 분류는 탭에서 뺀다(눌러도 빈 화면이라).
   const tabs = [{ id: 'all', label: '전체', count: enabled.length }]
-    .concat(visibleCategories().map(({ id, label }) => ({ id, label, count: counts.get(id) || 0 })))
+    .concat(orderedCategories().map(({ id, label }) => ({ id, label, count: counts.get(id) || 0 })))
     .filter((tab) => tab.id === 'all' || tab.count > 0);
 
   // 저장된 필터가 이 환경에 없으면(분류가 비거나 웹에서 Mac 분류) '전체'로 되돌린다.
@@ -279,7 +300,7 @@ function centerActiveFilter(bar) {
 
 /** 파일 종류별로 먼저 보여 줄 모듈 차례 — 레지스트리 순서와 별개로 추천 순서를 정한다. */
 const DROP_PRIORITY = [
-  'pdf-tools', 'doc-reader', 'img-converter', 'photo-privacy', 'ocr-reader', 'icon-gen',
+  'pdf-tools', 'doc-reader', 'img-converter', 'image-editor', 'ocr-reader', 'icon-gen',
   'video-gif', 'video-mosaic', 'text-diff', 'md-editor', 'text-counter', 'typing-converter',
   'bulk-rename', 'file-compress', 'color-tools', 'screenshot-annotate',
 ];
@@ -350,6 +371,8 @@ function dropCandidates(files) {
 }
 
 function homeToolbar() {
+  const LAYOUT_GRID_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/></svg>';
+  const LAYOUT_LIST_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 6.5h16M4 12h16M4 17.5h16"/></svg>';
   const input = el('input', { type: 'file', id: 'home-file-input', class: 'sr-only', multiple: true });
   input.addEventListener('change', () => {
     const files = Array.from(input.files || []);
@@ -363,7 +386,31 @@ function homeToolbar() {
     'aria-label': '파일로 시작하기. 파일을 골라 맞는 도구를 찾습니다',
   });
   button.addEventListener('click', () => input.click());
-  return el('div', { class: 'home-toolbar' }, [button, input]);
+
+  // v1.30.0 — 리스트 ↔ 그리드 보기 전환. 아이콘 하나로 두고 상태를 기억한다.
+  const grid = homeLayout === 'grid';
+  const layoutBtn = el('button', {
+    class: 'home-layout-btn',
+    type: 'button',
+    'aria-pressed': String(grid),
+    'aria-label': grid ? '리스트로 보기' : '그리드로 보기',
+    title: grid ? '리스트로 보기' : '그리드로 보기',
+    'data-layout': grid ? 'grid' : 'list',
+    html: grid ? LAYOUT_LIST_ICON : LAYOUT_GRID_ICON,
+  });
+  layoutBtn.addEventListener('click', () => {
+    homeLayout = homeLayout === 'grid' ? 'list' : 'grid';
+    setHomeLayout(homeLayout);
+    homeSectionsEl?.classList.toggle('is-grid', homeLayout === 'grid');
+    layoutBtn.dataset.layout = homeLayout;
+    layoutBtn.setAttribute('aria-pressed', String(homeLayout === 'grid'));
+    layoutBtn.setAttribute('aria-label', homeLayout === 'grid' ? '리스트로 보기' : '그리드로 보기');
+    layoutBtn.title = homeLayout === 'grid' ? '리스트로 보기' : '그리드로 보기';
+    layoutBtn.innerHTML = homeLayout === 'grid' ? LAYOUT_LIST_ICON : LAYOUT_GRID_ICON;
+    renderHomeSections();
+  });
+
+  return el('div', { class: 'home-toolbar' }, [button, layoutBtn, input]);
 }
 
 /** 끌어다 놓은 파일을 잠시 들고 있는 곳 — 어느 모듈을 고를 때까지. */
@@ -376,6 +423,8 @@ function announceDrop(text) {
 
 function closeDropChooser() {
   document.querySelector('.drop-overlay')?.remove();
+  document.querySelector('.drop-panel')?.remove();
+  document.body.classList.remove('is-drop-open');
   droppedFiles = [];
 }
 
@@ -400,6 +449,12 @@ function showDropChooser(files) {
     role: 'dialog',
     'aria-modal': 'true',
     'aria-label': '파일로 무엇을 할까요',
+  });
+  // v1.30.0 — 패널은 반드시 .drop-overlay 로 감싼다. 예전에는 .drop-panel 만 body 에 붙여,
+  // closeDropChooser() 가 지우는 .drop-overlay 가 없어 닫기·배경 클릭·ESC 가 모두 먹지 않았다.
+  const overlay = el('div', { class: 'drop-overlay' });
+  overlay.addEventListener('click', (event) => {
+    if (event.target === overlay) closeDropChooser();
   });
   const title = el('h2', { class: 'drop-title', text: '이 파일로 무엇을 할까요?' });
   const names = el('p', {
@@ -427,7 +482,9 @@ function showDropChooser(files) {
   const close = el('button', { class: 'v16-btn drop-close', type: 'button', text: '닫기' });
   close.addEventListener('click', closeDropChooser);
   panel.append(title, names, buttons, close);
-  document.body.append(panel);
+  overlay.append(panel);
+  document.body.append(overlay);
+  document.body.classList.add('is-drop-open');
   announceDrop(`${list.length}개 파일을 받을 도구 ${candidates.length}개를 찾았습니다`);
   requestAnimationFrame(() => buttons.querySelector('button')?.focus({ preventScroll: true }));
 
@@ -442,38 +499,33 @@ function showDropChooser(files) {
     if (!document.body.contains(panel)) {
       document.removeEventListener('keydown', onKey, true);
       observer.disconnect();
+      document.body.classList.remove('is-drop-open');
     }
   });
   observer.observe(document.body, { childList: true });
 }
 
-/** 고른 파일을 그 모듈로 넘기고 화면을 옮긴다 — 기기 안 localStorage 를 잠깐 거친다. */
+/** 고른 파일을 그 모듈로 넘기고 화면을 옮긴다.
+ *  v1.30.0 — 큰 파일은 localStorage(5MB)에 넣지 않고 window.__tipHandoff 로 바로 건넨다.
+ *  같은 화면 안에서 모듈을 열므로 메모리로 충분하고, 새로고침·다른 창으로 넘길 때만
+ *  예전처럼 localStorage(작은 파일)를 fallback 으로 쓴다. */
 async function handoffFiles(moduleId, files) {
   const MAX_TOTAL = 40 * 1024 * 1024;
   let total = 0;
-  const entries = [];
   try {
     for (const file of files) {
       total += file.size;
       if (total > MAX_TOTAL) throw new Error('파일이 너무 큽니다');
-      const dataUrl = await new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result || ''));
-        reader.onerror = () => reject(reader.error || new Error('읽지 못함'));
-        reader.readAsDataURL(file);
-      });
-      entries.push({ name: file.name, type: file.type || fileTypeOf(file), dataUrl });
     }
-    localStorage.setItem('tip.handoff.v1', JSON.stringify({
-      moduleId,
-      files: entries,
-      created: Date.now(),
-    }));
   } catch (error) {
     console.error('[TIP drop]', error);
     toast(files.length > 1 ? '파일이 너무 커서 한 번에 넘기지 못했습니다' : '파일을 읽지 못했습니다');
     return;
   }
+
+  // 메모리 전달 — 저장소 한도와 상관없이 원본 File 을 그대로 넘긴다.
+  window.__tipHandoff = { moduleId, files: files.slice(), created: Date.now() };
+  try { localStorage.removeItem(HANDOFF_KEY); } catch { /* 지울 것이 없을 수도 있다 */ }
   location.hash = `#/${moduleId}`;
 }
 
@@ -525,6 +577,7 @@ function homeSection(id, label, entries, {
   sortable = false,
   showControls = true,
   categoryTag = false,
+  reorderable = false,
   empty = '',
   emptyAction = null,
 } = {}) {
@@ -546,7 +599,10 @@ function homeSection(id, label, entries, {
       count,
     ]));
     toggle.addEventListener('click', () => toggleHomeSection(id, toggle));
-    section.append(el('h2', { class: 'home-section-title' }, toggle));
+    const head = el('div', { class: 'home-section-head' }, el('h2', { class: 'home-section-title' }, toggle));
+    // v1.30.0 — 편집 중에는 분류 자체의 차례를 위/아래로 옮길 수 있다.
+    if (reorderable) head.append(sectionMoveButtons(id, label));
+    section.append(head);
   } else {
     section.append(el('h2', { class: 'home-section-title is-flat' }, [
       el('span', { class: 'section-label', text: label }),
@@ -580,8 +636,60 @@ function homeSection(id, label, entries, {
   return section;
 }
 
-/** 분류 접기/펼치기 — 화면은 그대로 두고 몸통만 접는다(부드러운 전환은 CSS 가 맡는다). */
-function toggleHomeSection(id, toggle) {
+/* v1.30.0 — 편집 모드의 분류 순서 옮기기.
+ * 카테곌리 제목 줄 오른쪽에 ↑↓ 버튼을 붙이고, 누를 때마다 지금 화면의 분류 차례를 저장한다.
+ * 값은 tip.categoryOrder.v1 — 백업·복원에도 들어간다. */
+function sectionMoveButtons(id, label) {
+  const up = el('button', {
+    class: 'section-move',
+    type: 'button',
+    'data-dir': 'up',
+    'data-section-id': id,
+    'aria-label': `${label} 분류 위로 옮기기`,
+    title: '분류를 위로 옮기기',
+    text: '↑',
+  });
+  const down = el('button', {
+    class: 'section-move',
+    type: 'button',
+    'data-dir': 'down',
+    'data-section-id': id,
+    'aria-label': `${label} 분류 아래로 옮기기`,
+    title: '분류를 아래로 옮기기',
+    text: '↓',
+  });
+  up.addEventListener('click', (event) => {
+    event.stopPropagation();
+    moveCategory(id, -1);
+  });
+  down.addEventListener('click', (event) => {
+    event.stopPropagation();
+    moveCategory(id, 1);
+  });
+  return el('div', { class: 'section-moves' }, [up, down]);
+}
+
+function moveCategory(id, delta) {
+  const ids = [...(homeSectionsEl?.querySelectorAll('section.home-section[data-section]') || [])]
+    .map((node) => node.dataset.section)
+    .filter((section) => visibleCategories().some((category) => category.id === section));
+  const from = ids.indexOf(id);
+  if (from < 0) return;
+  const to = from + delta;
+  if (to < 0 || to >= ids.length) {
+    toast(delta < 0 ? '이미 첫 분류입니다' : '이미 마지막 분류입니다');
+    return;
+  }
+  ids.splice(to, 0, ...ids.splice(from, 1));
+  setCategoryOrder(ids);
+  renderHome();
+  const name = visibleCategories().find((category) => category.id === id)?.label || '분류';
+  toast(`${name} 분류를 ${to + 1}번째로 옮겼습니다 (${to + 1}/${ids.length})`);
+  const button = view.querySelector(`.section-move[data-section-id="${id}"][data-dir="${delta < 0 ? 'up' : 'down'}"]`);
+  button?.focus({ preventScroll: true });
+}
+
+/** 분류 접기/펼치기 — 화면은 그대로 두고 몸통만 접는다(부드러운 전환은 CSS 가 맡는다). */function toggleHomeSection(id, toggle) {
   if (homeEditing) return;
   const next = toggle.getAttribute('aria-expanded') !== 'true';
   const body = document.getElementById(`home-body-${id}`);
@@ -1059,6 +1167,14 @@ function renderModule(mod, intent = null) {
 const HANDOFF_KEY = 'tip.handoff.v1';
 
 function deliverHandoff(mod, root) {
+  // v1.30.0 — 같은 화면 안에서 [파일로 시작하기]로 넘긴 것은 메모리로 바로 받는다(용량 제한 없음).
+  const memory = window.__tipHandoff;
+  if (memory && memory.moduleId === mod.id && Array.isArray(memory.files) && memory.files.length) {
+    window.__tipHandoff = null;
+    deliverFilesTo(root, memory.files);
+    return;
+  }
+
   let handoff = null;
   try {
     handoff = JSON.parse(localStorage.getItem(HANDOFF_KEY) || 'null');
@@ -1078,18 +1194,21 @@ function deliverHandoff(mod, root) {
   Promise.all(entries.map((entry) => fetch(entry.dataUrl)
     .then((response) => response.blob())
     .then((blob) => new File([blob], entry.name || 'file', { type: entry.type || blob.type }))))
-    .then((files) => {
-      const transfer = new DataTransfer();
-      files.forEach((file) => transfer.items.add(file));
-      root.dispatchEvent(new DragEvent('drop', {
-        bubbles: true, cancelable: true, dataTransfer: transfer,
-      }));
-      toast(files.length > 1 ? `${files.length}개 파일을 불러왔습니다` : `${files[0].name}을(를) 불러왔습니다`);
-    })
+    .then((files) => deliverFilesTo(root, files))
     .catch((error) => {
       console.error('[TIP handoff]', error);
       toast('보낸 파일을 불러오지 못했습니다');
     });
+}
+
+/** 파일들을 모듈 루트에 drop 이벤트로 건넨다 — 모듈은 평소의 drop 핸들러로 받는다. */
+function deliverFilesTo(root, files) {
+  const transfer = new DataTransfer();
+  files.forEach((file) => transfer.items.add(file));
+  root.dispatchEvent(new DragEvent('drop', {
+    bubbles: true, cancelable: true, dataTransfer: transfer,
+  }));
+  toast(files.length > 1 ? `${files.length}개 파일을 불러왔습니다` : `${files[0].name}을(를) 불러왔습니다`);
 }
 
 /* -------------------------------- router ------------------------------- */
@@ -1106,8 +1225,9 @@ function route() {
   // 모듈 화면으로 가면 편집 모드를 끝낸다.
   homeEditing = false;
   // v1.16.0 — 예전 드래그 OCR 주소는 통합 OCR 의 '화면에서'로 보낸다(단축키·북마크 호환).
-  const hash = raw === 'drag-ocr' ? 'ocr-reader' : raw;
-  const intent = raw === 'drag-ocr' ? { mode: 'screen' } : null;
+  // v1.30.0 — 예전 '#/photo-privacy' 는 이미지 편집의 '가리기' 탭으로 보낸다(북마크·단축키 호환).
+  const hash = raw === 'drag-ocr' ? 'ocr-reader' : (raw === 'photo-privacy' ? 'image-editor' : raw);
+  const intent = raw === 'drag-ocr' ? { mode: 'screen' } : (raw === 'photo-privacy' ? { tab: 'mask' } : null);
   const mod = getModule(hash);
   if (mod && moduleState(mod).enabled) {
     renderModule(mod, intent);
@@ -1146,13 +1266,18 @@ const SWATCH_COLORS = {
 
 /* ------------------- 반원 퀵바 순서 — 하위 메뉴 (v1.10.0) ------------------- */
 
-// v1.14.0 — 설정을 네 탭으로 나눈다. 일반 / 노치 / 검색(Spotlight) / 모듈.
-// 'quickbar' 는 노치 탭에서 들어가는 하위 화면(반원 퀵바 순서).
-let sheetTab = 'general';      // 'general' | 'notch' | 'search' | 'modules' | 'quickbar'
-let sheetModule = null;        // 모듈 탭에서 고른 모듈 id
+// v1.30.0 — 설정을 네 탭으로 다시 나눴다(넓은 2단 모달).
+//   일반      — 테마·기본 색, 시작(자동 실행), 업데이트, 최근 사용, macOS 권한
+//   바로가기  — 전역 검색(⌥Space)·검색 대상·시스템 명령, 모듈 단축키와 세부 옵션
+//   메뉴·노치 — 원형 퀵 런처, 노치 아일랜드·위젯·캘린더, 메뉴 막대·반원 배경
+//   데이터·백업 — 백업/복원, 데이터 처리 안내, 문의, 홈·분류 순서 초기화
+// 'quickbar' 는 메뉴·노치 탭에서 들어가는 하위 화면(모듈 순서).
+let sheetTab = 'general';      // 'general' | 'shortcuts' | 'menunotch' | 'data' | 'quickbar'
+let sheetModule = null;        // 바로가기 탭에서 고른 모듈 id
 let sheetRender = null;        // openSheet() 가 만든 render — 하위 화면에서 다시 그릴 때 쓴다
-let moduleQuery = '';          // 모듈 탭 검색어(v1.15.1)
-let moduleFilterShortcuts = false; // 모듈 탭 '단축키 있음만' 필터(v1.15.1)
+let sheetQuery = '';           // 설정 검색어(v1.30.0)
+let moduleQuery = '';          // 모듈 목록 검색어(v1.15.1)
+let moduleFilterShortcuts = false; // 모듈 목록 '단축키 있음만' 필터(v1.15.1)
 
 const RADIAL_MODE_LABELS = { asc: '오름차순', desc: '내림차순', custom: '사용자 지정' };
 
@@ -1366,7 +1491,7 @@ function startQuickbarDrag(event, row, handle, save) {
 /* --------------------------- 앱 업데이트 (v1.10.0) --------------------------- */
 
 /** 현재 버전 — sw.js 의 CACHE_VERSION·mac/Cargo.toml 과 함께 올린다. */
-const APP_VERSION = '1.29.0';
+const APP_VERSION = '1.30.0';
 
 let updateBusy = false;
 
@@ -1807,16 +1932,6 @@ function microphoneSection() {
 }
 
 /** 설정 → 권한 탭 — 마이크 상태와 macOS 개인정보 보호 항목을 한곳에. */
-function permissionsTab() {
-  return [
-    el('p', {
-      class: 'sheet-tab-note',
-      text: 'macOS 가 개인정보 보호로 막는 기능의 상태를 보고, 필요한 권한을 바로 열거나 요청합니다.',
-    }),
-    microphoneSection(),
-    permissionSection(),
-  ];
-}
 
 /* ------------------- 전역 빠른 실행 검색 (v1.12.0) ------------------- */
 
@@ -2199,19 +2314,17 @@ function closeSheet() {
 
 const SHEET_TABS = [
   { id: 'general', label: '일반' },
-  { id: 'notch', label: '노치', mac: true },
-  { id: 'search', label: '검색', mac: true },
-  { id: 'permissions', label: '권한', mac: true },
-  { id: 'modules', label: '모듈' },
+  { id: 'shortcuts', label: '바로가기' },
+  { id: 'menunotch', label: '메뉴·노치', mac: true },
+  { id: 'data', label: '데이터·백업' },
 ];
 
 const TAB_NOTES = {
-  general: '테마와 기본 색, 시작, 앱 업데이트를 정합니다.',
-  generalWeb: '테마와 기본 색, 앱 업데이트, 문의입니다.',
-  notch: '노치의 반원과 전체 보기, 메뉴 막대 아이콘을 정합니다.',
-  search: '전역 검색(⌥Space)의 단축키와 검색 대상, 시스템 명령을 정합니다.',
-  permissions: '마이크 상태와 macOS 개인정보 보호 권한을 확인하고 엽니다.',
-  modules: '모듈별 전역 단축키와 세부 옵션입니다.',
+  general: '테마와 기본 색, 시작, 앱 업데이트, 권한을 정합니다.',
+  generalWeb: '테마와 기본 색, 앱 업데이트를 정합니다.',
+  shortcuts: '전역 검색(⌥Space)과 모듈 단축키, 검색 대상을 정합니다.',
+  menunotch: '원형 퀵 런처와 노치·메뉴 막대를 정합니다.',
+  data: '백업과 복원, 데이터 처리 안내와 초기화입니다.',
   quickbar: "노치 반원과 전체 보기 '켜 둔 모듈'에 모듈이 놓이는 순서입니다.",
 };
 
@@ -2236,27 +2349,101 @@ function sheetSwitch(on, label, onChange, { disabled = false } = {}) {
   return button;
 }
 
-/** 탭 막대 — Mac 앱에서만 보인다(웹은 지금처럼 한 화면). */
+/** 탭 막대 — 왼쪽(좁은 화면에서는 위쪽) 2단 메뉴. Mac 전용 탭은 웹에서 감춘다. */
 function sheetTabs(render) {
   const bar = el('div', { class: 'sheet-tabs', role: 'tablist', 'aria-label': '설정 영역' });
-  SHEET_TABS.forEach(({ id, label }) => {
-    const active = sheetTab === id || (sheetTab === 'quickbar' && id === 'notch');
+  SHEET_TABS.filter((tab) => !tab.mac || TAURI).forEach(({ id, label }) => {
+    const active = sheetTab === id || (sheetTab === 'quickbar' && id === 'menunotch');
     const button = el('button', {
       class: `sheet-tab${active ? ' is-on' : ''}`,
       type: 'button',
       role: 'tab',
       'aria-selected': String(active),
-      text: label,
       'data-tab': id,
-    });
+    }, el('span', { class: 'sheet-tab-label', text: label }));
     button.addEventListener('click', () => {
       sheetTab = id;
       sheetModule = null;
+      sheetQuery = '';
       render();
     });
     bar.append(button);
   });
   return bar;
+}
+
+/** 탭별 검색 낱말 — 다른 탭에 있을 때 어느 탭으로 가야 하는지 알려 준다. */
+const SHEET_TAB_KEYWORDS = {
+  general: ['테마', '화면 모드', '다크', '라이트', '색', '기본 색상', '시작', '자동 실행', '업데이트', '권한', '최근 사용'],
+  shortcuts: ['단축키', '바로가기', '조합', '검색', '검색 대상', '계산기', '웹 검색', '시스템 명령', '모듈'],
+  menunotch: ['원형', '런처', '즐겨찾기', '노치', '메뉴 막대', '위젯', '캘린더', '불투명도', '반원', '모듈 순서'],
+  data: ['백업', '복원', '데이터', '문의', '초기화', '내보내기'],
+};
+
+/** 지금 탭에 없을 때 — 검색어가 맞는 다른 탭을 단추로 보여 준다. */
+function sheetSearchElsewhere() {
+  return el('div', { class: 'sheet-search-empty', hidden: true });
+}
+
+/** 검색 결과가 없을 때 그 자리를 채운다 — 다른 탭에 있으면 그 탭으로 가는 단추. */
+function fillSheetSearchElsewhere(holder, query) {
+  holder.innerHTML = '';
+  const q = String(query || '').trim().toLowerCase();
+  if (!q) return;
+  holder.append(el('p', { class: 'mb-note', text: '이 탭에는 맞는 설정이 없습니다.' }));
+  const hits = SHEET_TABS.filter((tab) => (!tab.mac || TAURI)
+    && tab.id !== sheetTab
+    && (SHEET_TAB_KEYWORDS[tab.id] || []).some((word) => word.toLowerCase().includes(q) || q.includes(word.toLowerCase())));
+  if (!hits.length) return;
+  const row = el('div', { class: 'sheet-chips' });
+  hits.forEach(({ id, label }) => {
+    const button = el('button', { class: 'sheet-chip', type: 'button', text: `${label} 탭에서 보기` });
+    button.addEventListener('click', () => {
+      sheetTab = id;
+      sheetModule = null;
+      sheetQuery = '';
+      if (sheetRender) sheetRender();
+    });
+    row.append(button);
+  });
+  holder.append(row);
+}
+
+/** 검색어로 지금 탭의 줄을 거른다 — 섹션 제목이 맞으면 섹션째, 아니면 맞는 줄만. */
+function applySheetSearch() {
+  if (!sheet) return;
+  const body = sheet.panel.querySelector('.sheet-body');
+  if (!body) return;
+  const q = sheetQuery.trim().toLowerCase();
+  const note = sheet.panel.querySelector('.sheet-tab-note');
+  if (note) note.hidden = !!q;
+  let anyVisible = false;
+  body.querySelectorAll('.sheet-section').forEach((section) => {
+    const title = (section.querySelector('h3')?.textContent || '').toLowerCase();
+    const rows = [...section.querySelectorAll('.mb-row, .sheet-module-row, .cal-filter-row, .qb-row')];
+    if (!q) {
+      section.hidden = false;
+      rows.forEach((row) => { row.hidden = false; });
+      anyVisible = true;
+      return;
+    }
+    const whole = title.includes(q);
+    let hit = whole;
+    rows.forEach((row) => {
+      const match = whole || (row.textContent || '').toLowerCase().includes(q);
+      row.hidden = !match;
+      if (match) hit = true;
+    });
+    section.hidden = !hit;
+    if (hit) anyVisible = true;
+  });
+  const empty = body.querySelector('.sheet-search-empty');
+  if (empty) {
+    const showElsewhere = !!q && !anyVisible;
+    empty.hidden = !showElsewhere;
+    if (showElsewhere) fillSheetSearchElsewhere(empty, sheetQuery);
+    else empty.innerHTML = '';
+  }
 }
 
 /* ------------------------------ 일반 탭 ------------------------------ */
@@ -2312,24 +2499,11 @@ function generalTab(render) {
 
   parts.push(updateSection());
   parts.push(recentSection());
-  parts.push(backupSection());
-  parts.push(dataSection());
 
-  if (hasSectionOrder()) {
-    parts.push(el('div', { class: 'sheet-section' }, [
-      el('h3', { text: '홈 화면' }),
-      el('button', {
-        class: 'sheet-reset',
-        type: 'button',
-        text: '카드 순서 초기화',
-        onclick: () => {
-          resetSectionOrder();
-          rerenderHome();
-          closeSheet();
-          toast('카드 순서를 처음 상태로 되돌렸습니다');
-        },
-      }),
-    ]));
+  // v1.30.0 — macOS 개인정보 보호 권한은 일반 탭에 모은다(예전 '권한' 탭).
+  if (TAURI) {
+    parts.push(microphoneSection());
+    parts.push(permissionSection());
   }
 
   return parts;
@@ -2372,13 +2546,106 @@ function autostartSection() {
   ]);
 }
 
-/* ------------------------------ 노치 탭 ------------------------------ */
+/* ------------------------------ 메뉴·노치 탭 ------------------------------ */
 
-function notchTab(render) {
-  // v1.17.0 — ① 노치 아일랜드 ② 시작 화면 ③ 회전 방식·④ 모듈 순서 ⑤ 닫힌 노치 표시 ⑥ 위젯
-  //           ⑦ 표시할 캘린더 ⑧ 메뉴 막대(반원 배경 불투명도)
-  // v1.17.2 — ①-2 노치 숨기기 단축키
-  const parts = [sheetNote('notch')];
+/** ① 원형 퀵 런처 — 즐겨찾기 8칸과 전용 전역 단축키(v1.30.0).
+ *  마우스 커서 자리에 8조각 원형 메뉴를 띄운다. 값은 이 기기에만 저장하고
+ *  Rust 는 창을 띄우고 숨기는 일만 한다. */
+function radialLauncherSection(render) {
+  const favorites = getRadialFavorites();
+  const mods = listModules();
+  const list = el('div', { class: 'radial-fav-list', role: 'group', 'aria-label': '원형 퀵 런처 즐겨찾기' });
+
+  // 즐겨찾기를 아직 고르지 않았으면 지금 홈에 보이는 모듈로 채워 보여 준다(저장은 안 한다).
+  const suggestions = favorites.some(Boolean) ? favorites : mods.slice(0, 8).map((mod) => mod.id);
+
+  for (let slot = 0; slot < 8; slot += 1) {
+    const select = el('select', {
+      class: 'pt-input sheet-select radial-slot-select',
+      'aria-label': `${slot + 1}번 조각 모듈`,
+      'data-slot': String(slot),
+    });
+    select.append(el('option', { value: '', text: '비움' }));
+    mods.forEach((mod) => {
+      const option = el('option', { value: mod.id, text: mod.name });
+      if (suggestions[slot] === mod.id) option.selected = true;
+      select.append(option);
+    });
+    select.addEventListener('change', () => {
+      setRadialFavorite(slot, select.value || null);
+      toast(select.value ? `${slot + 1}번 조각에 ${getModule(select.value)?.name || '모듈'}을(를) 두었습니다` : `${slot + 1}번 조각을 비웠습니다`);
+    });
+    list.append(el('div', { class: 'radial-slot-row' }, [
+      el('span', { class: 'radial-slot-index', text: String(slot + 1), 'aria-hidden': 'true' }),
+      select,
+    ]));
+  }
+
+  const current = getRadialShortcut();
+  let capturing = false;
+  let onKey = null;
+  const chip = el('kbd', { class: 'shortcut-chip', text: prettyShortcut(current) });
+  const changeBtn = el('button', { class: 'primary-btn ghost radial-shortcut-change', type: 'button', text: '변경' });
+  const stop = () => {
+    capturing = false;
+    if (onKey) document.removeEventListener('keydown', onKey, true);
+    onKey = null;
+    chip.textContent = prettyShortcut(getRadialShortcut());
+    chip.classList.remove('is-capturing');
+    changeBtn.textContent = '변경';
+  };
+  changeBtn.addEventListener('click', () => {
+    if (capturing) { stop(); return; }
+    capturing = true;
+    chip.textContent = '새 단축키를 누르세요';
+    chip.classList.add('is-capturing');
+    changeBtn.textContent = '취소';
+    onKey = async (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        stop();
+        return;
+      }
+      const accelerator = acceleratorOf(event);
+      if (!accelerator) return;
+      event.preventDefault();
+      event.stopPropagation();
+      try {
+        await invokeTauri('set_radial_shortcut', { accelerator });
+        setRadialShortcut(accelerator);
+        toast(`원형 퀵 런처 단축키를 ${prettyShortcut(accelerator)} 로 바꿨습니다`);
+      } catch (error) {
+        console.error('[TIP radial]', error);
+        toast('단축키를 등록하지 못했습니다. 다른 조합을 써 보세요.');
+      }
+      stop();
+      if (render) render();
+    };
+    document.addEventListener('keydown', onKey, true);
+  });
+
+  return el('div', { class: 'sheet-section mb-section radial-launcher-section' }, [
+    el('h3', { text: '원형 퀵 런처' }),
+    el('p', {
+      class: 'mb-note',
+      text: '단축키를 누르면 마우스 커서 자리에 8조각 원형 메뉴가 뜹니다. 조각을 누르면 그 도구가 다른 앱 전체화면 위에서 바로 열리고, 마우스가 원 밖으로 나가거나 Esc 를 누르면 닫힙니다. 어떤 앱을 쓰고 있어도 됩니다.',
+    }),
+    el('div', { class: 'shortcut-row' }, [
+      el('div', { class: 'shortcut-keys' }, [chip]),
+      el('div', { class: 'shortcut-actions' }, [changeBtn]),
+    ]),
+    el('p', { class: 'op-note', text: `기본값은 ${prettyShortcut(RADIAL_SHORTCUT_DEFAULT)} 입니다. 전역 검색(⌥Space)과 모듈 단축키(⌃⇧)와 다른 조합을 쓰세요.` }),
+    el('p', { class: 'mb-note radial-note', text: '아래 8칸이 원의 시계 방향 순서입니다. 지금 고르지 않은 칸에는 홈에 보이는 모듈이 차례로 들어갑니다.' }),
+    list,
+  ]);
+}
+
+function menuNotchTab(render) {
+  // v1.30.0 — ① 원형 퀵 런처 ② 노치 아일랜드 ③ 노치 숨기기 단축키 ④ 시작 화면
+  //           ⑤ 회전 방식·모듈 순서 ⑥ 닫힌 노치 ⑦ 위젯 ⑧ 캘린더 필터 ⑨ 메뉴 막대
+  const parts = [sheetNote('menunotch')];
+  parts.push(radialLauncherSection(render));
   parts.push(notchSection(render));
   parts.push(notchShortcutSection(render));
   parts.push(notchStartViewSection(render));
@@ -2461,11 +2728,14 @@ function calendarFilterSection() {
 
 /* ------------------------------ 검색 탭 ------------------------------ */
 
-function searchTab(render) {
-  const parts = [sheetNote('search')];
+function shortcutsTab(render) {
+  if (sheetModule) return moduleTab(sheetModule, render);
+  const parts = [sheetNote('shortcuts')];
   parts.push(searchSection(render));
   parts.push(searchScopeSection());
   parts.push(systemCommandSection(render));
+  parts.push(shortcutPrefixSection(render));
+  parts.push(moduleListSection(render));
   return parts;
 }
 
@@ -2544,10 +2814,7 @@ function systemCommandSection(render) {
 
 /* ------------------------------ 모듈 탭 ------------------------------ */
 
-function modulesTab(render) {
-  if (sheetModule) return moduleTab(sheetModule, render);
-
-  const parts = [sheetNote('modules'), shortcutPrefixSection(render)];
+function moduleListSection(render) {
   const search = el('input', {
     class: 'pt-input sheet-module-search',
     type: 'search',
@@ -2629,13 +2896,15 @@ function modulesTab(render) {
     paint();
   });
 
-  parts.push(el('div', { class: 'sheet-section' }, [
+  const box = el('div', { class: 'sheet-section sheet-module-section' }, [
+    el('h3', { text: '모듈 단축키' }),
+    el('p', { class: 'mb-note', text: '모듈마다 공통 조합 + 한 글자로 전역 단축키를 걸 수 있습니다. 모듈을 누르면 그 모듈의 단축키와 세부 옵션이 열립니다.' }),
     search,
     el('div', { class: 'sheet-chips' }, filterBtn),
     list,
-  ]));
+  ]);
   paint();
-  return parts;
+  return box;
 }
 
 /** 모듈이 지금 쓰는 단축키들( accelerator ) — 목록의 오른쪽 표시와 정렬에 쓴다. */
@@ -2707,12 +2976,12 @@ function moduleTab(moduleId, render) {
   const mod = getModule(moduleId);
   if (!mod) {
     sheetModule = null;
-    return modulesTab(render);
+    return shortcutsTab(render);
   }
 
   const back = el('button', { class: 'sheet-back', type: 'button', 'aria-label': '모듈 목록으로' }, [
     el('span', { class: 'sheet-back-icon', html: icons.back, 'aria-hidden': 'true' }),
-    el('span', { text: '모듈' }),
+    el('span', { text: '바로가기' }),
   ]);
   back.addEventListener('click', () => {
     sheetModule = null;
@@ -2949,14 +3218,22 @@ function featureValueRow(option, render) {
   return el('div', { class: 'mb-row' }, [label]);
 }
 
+/** v1.30.0 — 탭을 네 개로 합치면서 예전 이름(tab)도 받아 준다(북마크·단축키·다른 모듈의 호출). */
+const SHEET_TAB_ALIASES = { modules: 'shortcuts', notch: 'menunotch', search: 'shortcuts', permissions: 'general' };
+
+function normalizeSheetTab(tab) {
+  const value = SHEET_TAB_ALIASES[tab] || tab || 'general';
+  return SHEET_TABS.some((item) => item.id === value) || value === 'quickbar' ? value : 'general';
+}
+
 function openSheet(tab = 'general', moduleId = null) {
   if (sheet) {
-    sheetTab = tab || 'general';
+    sheetTab = normalizeSheetTab(tab);
     sheetModule = moduleId || sheetModule;
     if (sheetRender) sheetRender();
     return;
   }
-  sheetTab = tab || 'general';
+  sheetTab = normalizeSheetTab(tab);
   sheetModule = moduleId || null;
   const backdrop = el('div', { class: 'sheet-backdrop' });
   backdrop.addEventListener('click', closeSheet);
@@ -2978,43 +3255,65 @@ function openSheet(tab = 'general', moduleId = null) {
     if (sheetTab === 'quickbar') {
       ({ head, parts } = quickbarScreen(render));
     } else {
-      head = el('div', { class: 'sheet-head' }, [
-        el('h2', { text: '환경설정' }),
-        el('button', {
-          class: 'icon-btn',
-          type: 'button',
-          'aria-label': '닫기',
-          html: icons.close,
-          onclick: closeSheet,
-        }),
-      ]);
-      if (!TAURI) {
-        // 웹(PWA)은 지금처럼 한 화면 — Mac 전용 탭은 없다.
-        parts = generalTab(render);
-      } else if (sheetTab === 'general') {
-        parts = generalTab(render);
-      } else if (sheetTab === 'notch') {
-        parts = notchTab(render);
-      } else if (sheetTab === 'search') {
-        parts = searchTab(render);
-      } else if (sheetTab === 'permissions') {
-        parts = permissionsTab();
+      const sub = sheetTab === 'shortcuts' && sheetModule ? moduleTab(sheetModule, render) : null;
+      const view = sub && sub.head ? sub : null;
+
+      if (view) {
+        head = view.head;
+        parts = view.parts;
       } else {
-        const modsView = modulesTab(render);
-        if (modsView.parts) {
-          head = modsView.head;
-          parts = modsView.parts;
-        } else {
-          parts = modsView;
-        }
+        const search = el('input', {
+          class: 'sheet-search-input',
+          type: 'search',
+          placeholder: '설정 검색',
+          'aria-label': '설정 검색',
+          autocomplete: 'off',
+          spellcheck: 'false',
+          value: sheetQuery,
+        });
+        search.addEventListener('input', () => {
+          sheetQuery = search.value;
+          applySheetSearch();
+        });
+        search.addEventListener('keydown', (event) => {
+          if (event.key === 'Escape' && sheetQuery) {
+            event.preventDefault();
+            event.stopPropagation();
+            sheetQuery = '';
+            search.value = '';
+            applySheetSearch();
+          }
+        });
+        head = el('div', { class: 'sheet-head sheet-head-main' }, [
+          el('h2', { text: '환경설정' }),
+          el('div', { class: 'sheet-head-tools' }, [
+            search,
+            el('button', {
+              class: 'icon-btn',
+              type: 'button',
+              'aria-label': '닫기',
+              html: icons.close,
+              onclick: closeSheet,
+            }),
+          ]),
+        ]);
+
+        if (sheetTab === 'shortcuts') parts = shortcutsTab(render);
+        else if (sheetTab === 'menunotch') parts = menuNotchTab(render);
+        else if (sheetTab === 'data') parts = dataTab(render);
+        else parts = generalTab(render);
       }
     }
 
     panel.append(head);
-    if (TAURI) panel.append(sheetTabs(render));
+    const pane = el('div', { class: 'sheet-pane' });
+    pane.append(sheetTabs(render));
     const body = el('div', { class: 'sheet-body' });
     parts.forEach((node) => body.append(node));
-    panel.append(body);
+    body.append(sheetSearchElsewhere());
+    pane.append(body);
+    panel.append(pane);
+    applySheetSearch();
   };
 
   sheetRender = render;
@@ -3254,6 +3553,53 @@ function backupSection() {
 }
 
 /** 일반 탭 맨 아래 — 데이터 처리 안내(이 문장이 앱에서 유일한 '기기 안' 안내다)와 문의. */
+/* ------------------------------ 데이터·백업 탭 (v1.30.0) ------------------------------ */
+
+function dataTab(render) {
+  const parts = [sheetNote('data')];
+  parts.push(backupSection());
+  parts.push(dataSection());
+
+  const home = el('div', { class: 'sheet-section mb-section' }, [
+    el('h3', { text: '홈 화면 초기화' }),
+    el('p', { class: 'mb-note', text: '편집에서 바꾼 카드 순서, 분류 순서와 접힘·보기 방식을 처음 상태로 되돌립니다.' }),
+  ]);
+  if (hasSectionOrder()) {
+    home.append(el('div', { class: 'mb-row' }, [
+      el('span', { class: 'mb-label' }, el('i', { class: 'notch-hint', text: '카드를 끌어 정한 순서' })),
+      el('button', {
+        class: 'sheet-reset',
+        type: 'button',
+        text: '카드 순서 초기화',
+        onclick: () => {
+          resetSectionOrder();
+          rerenderHome();
+          toast('카드 순서를 처음 상태로 되돌렸습니다');
+          render();
+        },
+      }),
+    ]));
+  }
+  if (hasCategoryOrder()) {
+    home.append(el('div', { class: 'mb-row' }, [
+      el('span', { class: 'mb-label' }, el('i', { class: 'notch-hint', text: '편집에서 ↑↓ 로 옮긴 분류 차례' })),
+      el('button', {
+        class: 'sheet-reset',
+        type: 'button',
+        text: '분류 순서 초기화',
+        onclick: () => {
+          resetCategoryOrder();
+          rerenderHome();
+          toast('분류 순서를 처음 상태로 되돌렸습니다');
+          render();
+        },
+      }),
+    ]));
+  }
+  parts.push(home);
+  return parts;
+}
+
 function dataSection() {
   const btn = el('button', { class: 'primary-btn ghost inquiry-btn', type: 'button', text: '메일 보내기' });
   btn.addEventListener('click', () => { openInquiry(); });
@@ -3393,6 +3739,9 @@ if (TAURI && window.__TAURI__.event) {
       .catch((error) => console.warn('[TIP] notch hover:', error));
     window.__TAURI__.core.invoke('set_search_shortcut', { accelerator: getSearchShortcut() })
       .catch((error) => console.warn('[TIP] search shortcut:', error));
+    // v1.30.0 — 원형 퀵 런처 단축키도 저장값으로 등록한다(기본 ⌃⇧Space).
+    window.__TAURI__.core.invoke('set_radial_shortcut', { accelerator: getRadialShortcut() })
+      .catch((error) => console.warn('[TIP] radial shortcut:', error));
 
     // v1.14.0 — 기능별 전역 단축키도 저장값 그대로 등록한다. 실패한 조합은 조용히 알린다.
     syncShortcuts().then((failures) => {

@@ -47,6 +47,15 @@ const SEARCH: &str = "search";
 const PARCEL: &str = "parcel";
 /// v1.23.0 — 클립보드 히스토리 전용 패널 창(Spotlight형). 예전에는 모듈 창을 420×680 으로 열었다.
 const CLIP: &str = "clip";
+/// v1.30.0 — 마우스 커서 자리에 뜨는 원형 퀵 런처 패널(8조각).
+const RADIAL: &str = "radial";
+const RADIAL_W: f64 = 380.0;
+const RADIAL_H: f64 = 380.0;
+/// 원형 런처의 조각 바깥 반지름(논리 pt) — 창(380) 안에 여백을 두고 들어간다.
+const RADIAL_RADIUS: f64 = 170.0;
+/// 전역 단축키 표에서 원형 런처를 가리키는 키. 화면(store.js)과 같은 이름이다.
+const RADIAL_KEY: &str = "radial:launcher";
+const DEFAULT_RADIAL_SHORTCUT: &str = "Control+Shift+Space";
 /// 우편번호 검색 전용 창(v1.15.1) — capabilities/default.json 의 windows 목록에 없으므로
 /// Tauri IPC 권한이 전혀 없다.
 const POSTCODE: &str = "postcode";
@@ -171,6 +180,14 @@ static NOTCH_OPENED_AT: Mutex<Option<Instant>> = Mutex::new(None);
 /// 지금 등록된 전역 빠른 실행 단축키.
 static SEARCH_SHORTCUT: Mutex<Option<String>> = Mutex::new(None);
 
+/// 지금 등록된 원형 퀵 런처 단축키. (v1.30.0)
+static RADIAL_SHORTCUT: Mutex<Option<String>> = Mutex::new(None);
+/// 원형 런처 창이 떠 있는지 — 커서 감시 스레드가 본다.
+static RADIAL_VISIBLE: AtomicBool = AtomicBool::new(false);
+static RADIAL_WATCH: AtomicBool = AtomicBool::new(false);
+/// 런처를 띄운 순간 앞에 있던 앱 — 다른 앱을 눌렀는지 판단한다.
+static RADIAL_FRONTMOST: Mutex<Option<i32>> = Mutex::new(None);
+
 /// 전역 단축키 표 — (키, accelerator). 키는 "search" 또는 기능 id(모듈 id·"snap:left" 등).
 /// 값의 진짜 주인은 화면(localStorage)이고, 앱이 켜질 때 set_module_shortcuts 로 밀어 준다.
 /// v1.14.0 — 검색 단축키 하나만 있던 것을 기능별 단축키까지 함께 등록하는 표로 넓혔다.
@@ -250,6 +267,162 @@ fn tray_toggle_notch(app: &AppHandle) {
         let _ = notch::order_front(&win);
         let _ = win.emit("tip://notch-tray", ());
     }
+}
+
+
+/* ---------------------- 원형 퀵 런처 창 (v1.30.0) ---------------------- */
+//
+// 단축키를 누르면 마우스 커서 자리에 8조각 원형 메뉴가 뜬다. 조각을 누르면 그 모듈 창이
+// 다른 앱의 전체화면 위에서 열린다. 이 창은 **절대 닫지 않는다** — CloseRequested 를 막고
+// hide() 만 써서, NSPanel 클래스를 바꾼 창을 dealloc 하다 앱이 강제종료되던 길을 아예 없앤다.
+
+fn radial_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
+    if let Some(win) = app.get_webview_window(RADIAL) {
+        return Ok(win);
+    }
+
+    let mut builder = WebviewWindowBuilder::new(app, RADIAL, WebviewUrl::App("radial.html".into()))
+        .title("TIP 원형 퀵 런처")
+        .inner_size(RADIAL_W, RADIAL_H)
+        .resizable(false)
+        .maximizable(false)
+        .minimizable(false)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(true)
+        .visible_on_all_workspaces(true)
+        .skip_taskbar(true)
+        .focused(false)
+        .visible(false);
+
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder.accept_first_mouse(true);
+    }
+
+    let win = builder.build()?;
+
+    if !notch::pin_radial(&win) {
+        eprintln!("[TIP] 원형 런처 창을 패널로 바꾸지 못했습니다 — 일반 창 배치로 물러섭니다");
+    }
+
+    // 닫기(X·⌘W)는 숨기기로 — 창을 해제(dealloc)하지 않는다.
+    let handle = win.clone();
+    win.on_window_event(move |event| {
+        if let WindowEvent::CloseRequested { api, .. } = event {
+            api.prevent_close();
+            let _ = handle.hide();
+            RADIAL_VISIBLE.store(false, Ordering::Relaxed);
+        }
+    });
+    Ok(win)
+}
+
+/// 커서 자리에 창을 놓는다 — 화면 가장자리에서 잘리지 않게 안쪽으로 민다.
+fn place_radial_at_cursor(win: &WebviewWindow) {
+    let Some((cx, cy)) = notch::cursor_position() else { return };
+    let Some((fx, fy, fw, fh)) = notch::main_screen_frame() else {
+        // 화면 크기를 읽지 못하면 커서 근처에 두는 일반 배치로 물러선다.
+        let _ = win.set_size(Size::Logical(LogicalSize::new(RADIAL_W, RADIAL_H)));
+        let _ = win.set_position(Position::Logical(LogicalPosition::new(cx - RADIAL_W / 2.0, cy - RADIAL_H / 2.0)));
+        return;
+    };
+    // AppKit 은 화면 왼쪽 아래가 원점 — 화면 위에서부터의 거리로 바꿔 계산한다.
+    let from_top = fy + fh - cy;
+    let x = (cx - RADIAL_W / 2.0).clamp(fx + 6.0, fx + fw - RADIAL_W - 6.0);
+    let top = (from_top - RADIAL_H / 2.0).clamp(6.0, fh - RADIAL_H - 6.0);
+    if !notch::place_rect(win, x, top, RADIAL_W, RADIAL_H) {
+        let _ = win.set_size(Size::Logical(LogicalSize::new(RADIAL_W, RADIAL_H)));
+        let _ = win.set_position(Position::Logical(LogicalPosition::new(x, (from_top - RADIAL_H / 2.0).max(6.0))));
+    }
+}
+
+fn show_radial(app: &AppHandle) {
+    let win = match radial_window(app) {
+        Ok(win) => win,
+        Err(error) => {
+            eprintln!("[TIP] 원형 런처 창을 만들지 못했습니다: {error}");
+            emit_toast(app, "원형 퀵 런처를 열지 못했습니다");
+            return;
+        }
+    };
+    place_radial_at_cursor(&win);
+    let _ = win.show();
+    if !notch::order_front_radial(&win) {
+        let _ = win.set_focus();
+    }
+    place_radial_at_cursor(&win);
+    RADIAL_VISIBLE.store(true, Ordering::Relaxed);
+    if let Ok(mut slot) = RADIAL_FRONTMOST.lock() {
+        *slot = frontmost_pid();
+    }
+    let _ = win.emit("tip://radial-show", ());
+    start_radial_watch(app.clone());
+}
+
+fn hide_radial_window(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window(RADIAL) {
+        let _ = win.hide();
+    }
+    RADIAL_VISIBLE.store(false, Ordering::Relaxed);
+    if let Ok(mut slot) = RADIAL_FRONTMOST.lock() {
+        *slot = None;
+    }
+}
+
+/// 화면(radial.html)이 Esc·클릭 뒤 부르는 숨기기. 창은 그대로 살려 두고 hide 만 한다.
+#[tauri::command]
+fn hide_radial(app: AppHandle) {
+    hide_radial_window(&app);
+}
+
+fn toggle_radial(app: &AppHandle) {
+    if RADIAL_VISIBLE.load(Ordering::Relaxed) {
+        hide_radial_window(app);
+    } else {
+        show_radial(app);
+    }
+}
+
+/// 지금 앞에 있는 앱의 pid — capture::frontmost_pid 가 NSWorkspace 로 알려 준다.
+fn radial_frontmost() -> Option<i32> {
+    capture::frontmost_pid()
+}
+
+/// 커서가 원 밖으로 나가거나 다른 앱을 눌렀는지 70ms 마다 본다 — 맞으면 숨긴다.
+/// NonactivatingPanel 은 클릭해도 Focused(false) 가 오지 않아, 이 감시가 유일한 단서다.
+fn start_radial_watch(app: AppHandle) {
+    if RADIAL_WATCH.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_millis(70));
+        if !RADIAL_VISIBLE.load(Ordering::Relaxed) {
+            continue;
+        }
+        let Some(win) = app.get_webview_window(RADIAL) else {
+            RADIAL_VISIBLE.store(false, Ordering::Relaxed);
+            continue;
+        };
+        let Some((cx, cy)) = notch::cursor_position() else { continue };
+        let Some((wx, wy, ww, wh)) = notch::window_frame(&win) else { continue };
+        let dx = cx - (wx + ww / 2.0);
+        let dy = cy - (wy + wh / 2.0);
+        // 원(반지름 170)보다 조금 밖으로 나가면 숨긴다 — 가장자리에서 손이 떨려도 닫힌다.
+        let outside = dx * dx + dy * dy > (RADIAL_RADIUS + 8.0) * (RADIAL_RADIUS + 8.0);
+        let moved_app = {
+            let before = RADIAL_FRONTMOST.lock().ok().and_then(|slot| *slot);
+            let now = radial_frontmost();
+            match (before, now) {
+                (Some(before), Some(now)) => now != before && now != std::process::id() as i32,
+                _ => false,
+            }
+        };
+        if outside || moved_app {
+            hide_radial_window(&app);
+        }
+    });
 }
 
 /* --------------------------- 노치 아일랜드 창 (v1.12.0) --------------------------- */
@@ -797,6 +970,8 @@ fn shortcut_pressed(app: &AppHandle, shortcut: &tauri_plugin_global_shortcut::Sh
 
     match key.as_str() {
         SEARCH_KEY => toggle_search(app),
+        // v1.30.0 — 원형 퀵 런처: 커서 자리에 8조각 메뉴를 띄우고, 다시 누르면 닫는다.
+        RADIAL_KEY => toggle_radial(app),
         // v1.23.0 — 클립보드 히스토리는 Spotlight형 패널로 열고 닫는다(모듈 창이 아니라).
         "clipboard-history" => toggle_clipboard(app),
         // v1.17.2 — 노치 숨기기/보이기(환경설정 → 노치 → 노치 숨기기 단축키, 기본 ⌃⇧H).
@@ -1177,7 +1352,7 @@ fn action_table() -> Vec<(String, String)> {
         .map(|table| {
             table
                 .iter()
-                .filter(|(key, _)| key != SEARCH_KEY)
+                .filter(|(key, _)| key != SEARCH_KEY && key != RADIAL_KEY)
                 .cloned()
                 .collect()
         })
@@ -1210,6 +1385,51 @@ fn set_search_shortcut(app: AppHandle, accelerator: String) -> Result<(), String
     apply_search_shortcut(&app, &value)
 }
 
+/// 원형 퀵 런처 단축키를 표에 넣는다(이전 값은 지운다). (v1.30.0)
+fn set_radial_binding(accelerator: &str) {
+    if let Ok(mut table) = SHORTCUT_TABLE.lock() {
+        table.retain(|(key, _)| key != RADIAL_KEY);
+        table.insert(0, (RADIAL_KEY.to_string(), accelerator.to_string()));
+    }
+    if let Ok(mut slot) = RADIAL_SHORTCUT.lock() {
+        *slot = Some(accelerator.to_string());
+    }
+}
+
+/// 원형 퀵 런처 단축키를 바꾼다. 등록하지 못하면 이전 값으로 되돌린다.
+fn apply_radial_shortcut(app: &AppHandle, accelerator: &str) -> Result<(), String> {
+    let previous = RADIAL_SHORTCUT.lock().ok().and_then(|slot| slot.clone());
+    set_radial_binding(accelerator);
+    let failures = sync_shortcuts(app);
+    let mine = failures.iter().find(|line| line.starts_with(&format!("{RADIAL_KEY}|"))).cloned();
+    if let Some(failure) = mine {
+        let reason = failure.rsplit('|').next().unwrap_or("").to_string();
+        let fallback = previous.unwrap_or_else(|| DEFAULT_RADIAL_SHORTCUT.to_string());
+        set_radial_binding(&fallback);
+        let _ = sync_shortcuts(app);
+        return Err(format!("{accelerator} 를 등록하지 못했습니다 ({reason}). {fallback} 로 두었습니다"));
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn set_radial_shortcut(app: AppHandle, accelerator: String) -> Result<(), String> {
+    let value = accelerator.trim().to_string();
+    if value.is_empty() {
+        return Err("단축키가 비어 있습니다".into());
+    }
+    apply_radial_shortcut(&app, &value)
+}
+
+#[tauri::command]
+fn get_radial_shortcut() -> String {
+    RADIAL_SHORTCUT
+        .lock()
+        .map(|slot| slot.clone())
+        .unwrap_or(None)
+        .unwrap_or_else(|| DEFAULT_RADIAL_SHORTCUT.to_string())
+}
+
 #[tauri::command]
 fn get_search_shortcut() -> String {
     SEARCH_SHORTCUT
@@ -1232,11 +1452,11 @@ struct ShortcutFailure {
 #[tauri::command]
 fn set_module_shortcuts(app: AppHandle, items: Vec<(String, String)>) -> Vec<ShortcutFailure> {
     if let Ok(mut table) = SHORTCUT_TABLE.lock() {
-        table.retain(|(key, _)| key == SEARCH_KEY);
+        table.retain(|(key, _)| key == SEARCH_KEY || key == RADIAL_KEY);
         for (key, accelerator) in items {
             let key = key.trim().to_string();
             let accelerator = accelerator.trim().to_string();
-            if key.is_empty() || accelerator.is_empty() || key == SEARCH_KEY {
+            if key.is_empty() || accelerator.is_empty() || key == SEARCH_KEY || key == RADIAL_KEY {
                 continue;
             }
             table.push((key, accelerator));
@@ -1249,7 +1469,7 @@ fn set_module_shortcuts(app: AppHandle, items: Vec<(String, String)>) -> Vec<Sho
             let key = parts.next()?.to_string();
             let accelerator = parts.next().unwrap_or("").to_string();
             let reason = parts.next().unwrap_or("").to_string();
-            if key == SEARCH_KEY {
+            if key == SEARCH_KEY || key == RADIAL_KEY {
                 return None;
             }
             Some(ShortcutFailure { key, accelerator, reason })
@@ -2092,6 +2312,9 @@ pub fn run() {
             hide_clipboard,
             set_search_shortcut,
             get_search_shortcut,
+            set_radial_shortcut,
+            get_radial_shortcut,
+            hide_radial,
             set_module_shortcuts,
             get_module_shortcuts,
             copy_text,
@@ -2161,6 +2384,8 @@ pub fn run() {
             start_hover_watch(handle.clone());
             // v1.14.0 — 검색 단축키는 표의 기본값으로 두고, 기능 단축키는 화면이 켜지면서 밀어 준다.
             set_search_binding(DEFAULT_SEARCH_SHORTCUT);
+            // v1.30.0 — 원형 퀵 런처의 기본 단축키(⌃⇧Space). 화면이 켜지면 저장값으로 다시 민다.
+            set_radial_binding(DEFAULT_RADIAL_SHORTCUT);
             let _ = sync_shortcuts(&handle);
 
             // 열려 있던 스티커 메모를 그 자리·그 크기로 되살린다.

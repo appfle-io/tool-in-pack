@@ -411,7 +411,7 @@ const module = {
       const asFiles = () => results.map((r) => new File([r.blob], r.name, { type: r.blob.type || 'image/png' }));
       appendContinueBar(wrap, ctx, [
         { id: 'file-compress', label: '용량 줄이기', payload: { files: asFiles() } },
-        { id: 'photo-privacy', label: '사진 모자이크', payload: { files: asFiles().slice(0, 1) } },
+        { id: 'image-editor', label: '이미지 편집', payload: { files: asFiles().slice(0, 1) } },
       ]);
       resultsEl.append(wrap);
     }

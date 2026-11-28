@@ -108,9 +108,12 @@ const E2E_SPEED = Number(process.env.TIP_E2E_SPEED || 1);
 function speedUpPage(target) {
   if (!(E2E_SPEED > 0) || E2E_SPEED === 1) return target;
   const native = target.waitForTimeout.bind(target);
+  // '2초 동안 안내가 남아 있는지' 같은 실제 시간 검사는 배속하지 않는다.
+  target.__realWait = (ms) => native(ms);
   target.waitForTimeout = (ms) => native(Math.max(30, Math.round(ms / E2E_SPEED)));
   return target;
 }
+const realWait = (target, ms) => (target.__realWait ? target.__realWait(ms) : target.waitForTimeout(ms));
 {
   const nativeNewContext = browser.newContext.bind(browser);
   browser.newContext = async (...args) => {
@@ -395,19 +398,28 @@ const lastCall = async (command) => {
 };
 const stored = (key) => page.evaluate((k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return localStorage.getItem(k); } }, key);
 const toastText = () => page.evaluate(() => (document.getElementById('toast')?.classList.contains('show') ? document.getElementById('toast').textContent : ''));
-const sheetOpen = () => page.evaluate(() => !!document.querySelector('.sheet'));
+// 닫힘 애니메이션(220ms) 중인 시트는 '열림'으로 보지 않는다 — .show 가 즉시 빠진다.
+const sheetOpen = () => page.evaluate(() => !!document.querySelector('.sheet.show'));
+
+// v1.30.0 — 설정이 네 탭(일반·바로가기·메뉴·노치·데이터·백업)으로 바뀌었다. 예전 이름은 새 탭으로 보낸다.
+const TAB_ALIAS = { permissions: 'general', notch: 'menunotch', search: 'shortcuts', modules: 'shortcuts', quickbar: 'menunotch' };
+const tabId = (tab) => TAB_ALIAS[tab] || tab;
 
 async function openSettings(tab = null) {
-  if (!(await sheetOpen())) await page.click('#settings-btn');
+  if (!(await sheetOpen())) {
+    // 닫히는 중인 시트가 남아 있으면 사라질 때까지 기다린다 — 그 위를 누르면 설정이 안 열린다.
+    await page.waitForFunction(() => !document.querySelector('.sheet'), { timeout: 1200 }).catch(() => {});
+    await page.click('#settings-btn');
+  }
   await page.waitForSelector('.sheet .sheet-tabs', { timeout: 3000 });
   if (tab) {
-    await page.click(`.sheet-tab[data-tab="${tab}"]`);
-    await page.waitForTimeout(120);
+    await page.click(`.sheet-tab[data-tab="${tabId(tab)}"]`);
+    await page.waitForTimeout(140);
   }
 }
 
 async function tabButton(tab) {
-  return page.locator(`.sheet-tab[data-tab="${tab}"]`);
+  return page.locator(`.sheet-tab[data-tab="${tabId(tab)}"]`);
 }
 
 /* ------------------------- 공통: 시작 ------------------------- */
@@ -421,7 +433,9 @@ check('Mac 환경에서 설정 버튼 있음', await page.locator('#settings-btn
 
 await openSettings();
 const tabs = await page.locator('.sheet-tab').allTextContents();
-check('설정 탭 5개(일반·노치·검색·권한·모듈)', tabs.join(',') === '일반,노치,검색,권한,모듈', tabs.join(','));
+check('설정 탭 4개(일반·바로가기·메뉴·노치·데이터·백업)', tabs.join(',') === '일반,바로가기,메뉴·노치,데이터·백업', tabs.join(','));
+check('v1.30.0 — 설정 검색창', await page.locator('.sheet-search-input').count() === 1);
+check('v1.30.0 — 2단 탭 옆 본문', await page.locator('.sheet-pane .sheet-tabs').count() === 1 && await page.locator('.sheet-pane .sheet-body').count() === 1);
 
 /* ------------------------------ 일반 탭 ------------------------------ */
 
@@ -466,7 +480,7 @@ check('일반 — 스크롤해도 탭 줄 고정', Math.abs((tabsY || 0) - (tabs
 await page.evaluate(() => { const body = document.querySelector('.sheet-body'); if (body) body.scrollTop = 0; });
 
 // v1.22.0 — macOS 권한 항목은 '권한' 탭으로 옮겼다(일반 탭에는 없다).
-check('일반 — 권한 묶음은 권한 탭으로 이동', (await page.locator('.perm-section').count()) === 0);
+check('v1.30.0 — 일반 탭에 권한 묶음', (await page.locator('.perm-section').count()) >= 1);
 
 // 업데이트 확인
 await page.click('.upd-check');
@@ -498,7 +512,7 @@ check('권한 — 자동화 항목 열기', (await lastCall('open_privacy_settin
 
 await openSettings('notch');
 check('노치 — 탭 설명', (await page.locator('.sheet-tab-note').first().textContent()).includes('노치'));
-check('v1.17.0 — 노치 탭 묶음 순서', (await page.locator('.sheet-body .sheet-section h3').allTextContents()).join(',').startsWith('노치 아일랜드,노치 숨기기 단축키,시작 화면,모듈 회전 방식,닫힌 노치 표시,위젯'),
+check('v1.17.0 — 노치 탭 묶음 순서(v1.30.0 원형 런처가 맨 위)', (await page.locator('.sheet-body .sheet-section h3').allTextContents()).join(',').startsWith('원형 퀵 런처,노치 아일랜드,노치 숨기기 단축키,시작 화면,모듈 회전 방식,닫힌 노치 표시,위젯'),
   (await page.locator('.sheet-body .sheet-section h3').allTextContents()).join(','));
 check('v1.17.0 — 메뉴 막대 묶음(퀵바 이름 없음)', (await page.locator('.sheet-section h3', { hasText: '메뉴 막대' }).count()) === 1
   && (await page.locator('.sheet-section h3', { hasText: '퀵바' }).count()) === 0);
@@ -619,7 +633,7 @@ await page.waitForTimeout(120);
 check('노치 — 오름차순 저장', (await page.evaluate(() => localStorage.getItem('tip.radialOrderMode.v1'))) === 'asc');
 await page.click('.sheet-head .sheet-back');
 await page.waitForTimeout(120);
-check('노치 — 모듈 순서 화면에서 돌아오기', await page.locator('.sheet-tab[data-tab="notch"]').count() === 1);
+check('노치 — 모듈 순서 화면에서 돌아오기', await page.locator('.sheet-tab[data-tab="menunotch"]').count() === 1);
 
 /* ------------------------------ 검색 탭 ------------------------------ */
 
@@ -888,7 +902,7 @@ check('설정 — 바깥 클릭으로 닫힘', !(await sheetOpen()));
 
 await openSettings();
 await page.keyboard.press('Escape');
-await page.waitForTimeout(300);
+await page.waitForFunction(() => !document.querySelector('.sheet.show'), { timeout: 3000 }).catch(() => {});
 check('설정 — Esc 로 닫힘', !(await sheetOpen()));
 
 /* ------------------------- 모듈 화면 ⚙ → 설정 ------------------------- */
@@ -1022,7 +1036,7 @@ await notch.evaluate(async () => {
   const store = await import('./js/timer-store.js');
   store.startTimer(1);
 });
-await notch.waitForTimeout(2200);
+await realWait(notch, 2200);
 const alertCall = await notch.evaluate(() => window.__TIP_CALLS__.filter((call) => call.command === 'timer_alert').pop());
 check('알약 — 타이머 종료 알림 호출', !!alertCall, JSON.stringify(alertCall && alertCall.args));
 
@@ -1351,7 +1365,7 @@ check('v1.15.3 — 편집을 마치면 다시 실행만', await mobile.evaluate(
 /* 모듈 화면 전수 — 이름·보조 글자 12px·버튼 44px */
 const MODULE_IDS = [
   'doc-reader', 'clipboard-history', 'address-search', 'parcel-tracker', 'img-converter', 'pdf-tools',
-  'md-editor', 'photo-privacy', 'qr-gen', 'video-gif', 'video-mosaic', 'dev-tools', 'text-diff',
+  'md-editor', 'image-editor', 'qr-gen', 'video-gif', 'video-mosaic', 'dev-tools', 'text-diff',
   'regex-tester', 'color-tools', 'icon-gen', 'ocr-reader', 'file-compress', 'unit-converter',
   'currency-calc', 'sticky-notes', 'snippets', 'screen-picker', 'drag-ocr', 'window-snap',
   'bulk-rename', 'timer',
@@ -1721,7 +1735,7 @@ check('v1.16.0 — 모르는 형식 거부', broken.wrong === false);
 check('v1.16.0 — 깨진 파일은 아무것도 안 바꿈', broken.accent === 'slate' && broken.applied === null, broken.accent);
 
 /* ---------- 설정 UI — 백업과 복원 ---------- */
-await openSettings('general');
+await openSettings('data');
 check('v1.16.0 — 설정에 백업과 복원', await tauriPage.locator('.backup-section').count() === 1);
 await tauriPage.locator('.backup-section .primary-btn').first().click();
 await tauriPage.waitForTimeout(500);
@@ -1805,7 +1819,7 @@ await tauriPage.waitForTimeout(300);
 const xlsxNames = await tauriPage.locator('.drop-panel .drop-item b').allTextContents();
 check('v1.26.0 — xlsx 추천에 문서 리더가 먼저', xlsxNames[0] === '문서 리더', xlsxNames.join(','));
 await tauriPage.locator('.drop-panel .drop-item', { hasText: '문서 리더' }).first().click({ force: true });
-await tauriPage.waitForTimeout(2600);
+await realWait(tauriPage, 2600);
 const sheetView = await tauriPage.evaluate(() => ({
   hash: location.hash,
   tabs: [...document.querySelectorAll('.dr-sheet-tab')].map((node) => node.textContent.trim()),
@@ -2281,7 +2295,7 @@ const dropPill = await dial.evaluate(() => ({
 }));
 check('v1.17.0 — 접힌 채로 담고 보관함 +1', dropPill.note === '보관함 +1' && !dropPill.expanded, JSON.stringify(dropPill));
 check('v1.17.0 — 안내 동안 알약 양쪽 넓힘', !!dropPill.pillCall && dropPill.pillCall.args.media && dropPill.pillCall.args.timer, JSON.stringify(dropPill.pillCall));
-await dial.waitForTimeout(2200);
+await realWait(dial, 2200);
 check('v1.17.0 — 2초 뒤 안내 사라짐', await dial.evaluate(() => document.getElementById('pill-note').hidden));
 
 // 보관함 위젯이 꺼져 있으면 담지 않는다
@@ -2327,10 +2341,10 @@ await dial.evaluate(async () => {
   const store = await import('./js/timer-store.js');
   store.startTimer(1);
 });
-await dial.waitForTimeout(2300);
+await realWait(dial, 2300);
 const doneState = await dial.evaluate(() => ({ clock: document.getElementById('pill-clock').textContent, shown: !document.getElementById('pill-timer').hidden }));
 check('v1.17.0 — 타이머 끝나면 알약에 완료', doneState.shown && doneState.clock === '완료', JSON.stringify(doneState));
-await dial.waitForTimeout(5400);
+await realWait(dial, 5400);
 check('v1.17.0 — 5초 뒤 완료 숨김', await dial.evaluate(() => document.getElementById('pill-timer').hidden));
 
 // 닫힌 노치 표시 끄기 — 늘 TIP 로고만
@@ -2526,7 +2540,7 @@ await leavePage.evaluate(() => {
   window.__TIP_CURSOR_INSIDE__ = true;
   document.getElementById('notch').dispatchEvent(new MouseEvent('mouseleave'));
 });
-await leavePage.waitForTimeout(900);
+await realWait(leavePage, 900);
 const stayed = await leavePage.evaluate(() => ({
   expanded: document.getElementById('notch').classList.contains('is-expanded'),
   asked: window.__TIP_CALLS__.some((call) => call.command === 'notch_cursor_inside'),
@@ -2537,7 +2551,7 @@ await leavePage.evaluate(() => {
   window.__TIP_CURSOR_INSIDE__ = false;
   document.getElementById('notch').dispatchEvent(new MouseEvent('mouseleave'));
 });
-await leavePage.waitForTimeout(900);
+await realWait(leavePage, 900);
 check('v1.17.1 — 커서가 창 밖으로 나가면 접힘', !(await leavePage.evaluate(() => document.getElementById('notch').classList.contains('is-expanded'))));
 // Rust 커서 감시가 알리는 '밖으로 나감'도 그대로 접는다.
 await openByHover();
@@ -2688,7 +2702,7 @@ await notchShortcutPage.evaluate(() => { localStorage.clear(); });
 await notchShortcutPage.reload({ waitUntil: 'networkidle' });
 await notchShortcutPage.click('#settings-btn');
 await notchShortcutPage.waitForTimeout(400);
-await notchShortcutPage.click('.sheet-tab[data-tab="notch"]');
+await notchShortcutPage.click('.sheet-tab[data-tab="menunotch"]');
 await notchShortcutPage.waitForTimeout(500);
 const notchShortcut = await notchShortcutPage.evaluate(() => {
   const section = document.querySelector('.notch-shortcut-section');
@@ -2715,7 +2729,7 @@ await notchShortcutPage.evaluate(() => {
 await notchShortcutPage.reload({ waitUntil: 'networkidle' });
 await notchShortcutPage.click('#settings-btn');
 await notchShortcutPage.waitForTimeout(400);
-await notchShortcutPage.click('.sheet-tab[data-tab="notch"]');
+await notchShortcutPage.click('.sheet-tab[data-tab="menunotch"]');
 await notchShortcutPage.waitForTimeout(450);
 const duplicateStart = await notchShortcutPage.evaluate(() => document.querySelector('.notch-shortcut-section .shortcut-letter').value);
 check('v1.17.2 — H 가 이미 쓰이면 비워 두고 직접 고르게', duplicateStart === '', duplicateStart);
@@ -2855,13 +2869,13 @@ check('v1.21.0 — 시작은 순서를 다시 섞지 않음',
   (await page.locator('.ld').getAttribute('data-order')) === orderBeforeStart
   && (await page.locator('.ld').getAttribute('data-shuffles')) === shufflesBeforeStart,
   `${orderBeforeStart} → ${await page.locator('.ld').getAttribute('data-order')}`);
-await page.waitForTimeout(3200);
+await realWait(page, 3200);
 check('v1.18.0 — 사다리타기 모두 내려감', (await page.locator('.ld-out.is-open').count()) === 4 && (await page.locator('#ld-summary').count()) === 1,
   `${await page.locator('.ld-out.is-open').count()}/${await page.locator('#ld-summary').count()}`);
 const firstOut = (await page.locator('.ld-out.is-open').first().textContent()).trim();
 check('v1.18.0 — 사다리타기 결과 표시', ['당첨', '꽝', 'O', 'X'].includes(firstOut), firstOut);
 await page.click('.ld-name >> nth=0');
-await page.waitForTimeout(2200);
+await realWait(page, 2200);
 check('v1.21.0 — 이름을 누르면 그 사람이 다시 내려감', (await page.locator('.ld-out.is-open').count()) === 4,
   String(await page.locator('.ld-out.is-open').count()));
 await page.click('#ld-toggle');
@@ -2904,7 +2918,7 @@ for (const [id, label] of [['sprint', '질주 트랙'], ['circuit', '장애물 �
   await page.waitForTimeout(300);
   await page.click(`.gm-map[data-map="${id}"]`);
   await page.click('#gm-start');
-  await page.waitForTimeout(1600);
+  await realWait(page, 1600);
   check(`v1.18.0 — ${label} 진행`, (await page.locator('.rc-mapname').textContent()) === label && (await page.locator('.rc-rank-row').count()) === 4,
     `${await page.locator('.rc-mapname').textContent()}/${await page.locator('.rc-rank-row').count()}`);
 }
@@ -3000,7 +3014,7 @@ await page.waitForTimeout(500);
 check('v1.19.0 — 사다리 위 캐릭터 배지', (await page.locator('#ld-canvas').count()) === 1
   && (await page.locator('.ld-name').count()) >= 2);
 await page.click('#ld-start');
-await page.waitForTimeout(3600);
+await realWait(page, 3600);
 check('v1.19.0 — 사다리 도착 결과 공개', (await page.locator('.ld-out.is-open').count()) >= 1,
   String(await page.locator('.ld-out.is-open').count()));
 await page.click('.gm-actions [data-act="setup"]');
@@ -3308,7 +3322,7 @@ await page.click('#ld-start');
 await page.waitForTimeout(700);
 check('v1.21.0 — 30명 시작은 순서를 그대로 둠', (await playOrder()) === orderAtStart && (await playShuffles()) === shufflesAtStart);
 await page.screenshot({ path: join(ROOT, 'screenshots', 'game-30-ladder-open.png') }).catch(() => {});
-await page.waitForTimeout(5200);
+await realWait(page, 5200);
 check('v1.21.0 — 30명 사다리 모두 내려감', (await page.locator('.ld-out.is-open').count()) === 30 && (await page.locator('#ld-summary').count()) === 1,
   `${await page.locator('.ld-out.is-open').count()}/${await page.locator('#ld-summary').count()}`);
 check('v1.21.0 — 30명 결과에 이름 30개', (await page.locator('#ld-summary .gm-chip').count()) === 30,
@@ -3334,7 +3348,7 @@ check('v1.21.0 — 30명 제비뽑기가 넘치지 않음',
   }));
 await page.screenshot({ path: join(ROOT, 'screenshots', 'game-30-draw.png') }).catch(() => {});
 await page.click('#dl-open-all');
-await page.waitForTimeout(4200);
+await realWait(page, 4200);
 check('v1.21.0 — 30장 모두 열기', (await page.locator('.dl-card.is-open').count()) === 30,
   String(await page.locator('.dl-card.is-open').count()));
 check('v1.21.0 — 30명 결과 요약', (await page.locator('#dl-summary .gm-chip').count()) === 30,
@@ -3470,15 +3484,16 @@ check('v1.17.0 — 규칙: 멈춤 자르기·찾기', dialRules.clamp === 17 && 
 const libRs = readFileSync(join(ROOT, 'mac/src-tauri/src/lib.rs'), 'utf8');
 const buildRs = readFileSync(join(ROOT, 'mac/src-tauri/build.rs'), 'utf8');
 const caps = JSON.parse(readFileSync(join(ROOT, 'mac/src-tauri/capabilities/default.json'), 'utf8'));
-check('v1.17.0 — radial 파일 없음', !existsSync(join(ROOT, 'radial.html')) && !existsSync(join(ROOT, 'js/radial.js')) && !existsSync(join(ROOT, 'css/radial.css')));
-check('v1.17.0 — 퀵바 창·hide_radial 없음', !/QUICKBAR|hide_radial|show_quickbar/.test(libRs) && !caps.windows.includes('quickbar'));
+// v1.30.0 — radial 은 원형 퀵 런처로 다시 들어왔다(반원 퀵바 창과는 다른 창이다).
+check('v1.30.0 — radial 화면 파일 있음', existsSync(join(ROOT, 'radial.html')) && existsSync(join(ROOT, 'js/radial.js')));
+check('v1.30.0 — 반원 퀵바 창은 없고 원형 패널만', !/QUICKBAR|show_quickbar/.test(libRs) && !caps.windows.includes('quickbar') && caps.windows.includes('radial'));
 const handlerCmds = ((libRs.match(/generate_handler!\[([\s\S]*?)\]/) || [])[1] || '').split(',').map((item) => item.trim().split('::').pop()).filter(Boolean).sort();
 const buildCmds = [...(buildRs.match(/APP_COMMANDS[^=]*=\s*&\[([\s\S]*?)\];/) || ['', ''])[1].matchAll(/"([a-z_]+)"/g)].map((match) => match[1]).sort();
 const capCmds = caps.permissions.filter((item) => typeof item === 'string' && item.startsWith('allow-')).map((item) => item.slice(6).replace(/-/g, '_')).sort();
 check('v1.17.0 — 커맨드 목록 세 곳 일치', handlerCmds.length > 60 && handlerCmds.join() === buildCmds.join() && buildCmds.join() === capCmds.join(),
   `${handlerCmds.length}/${buildCmds.length}/${capCmds.length}`);
 const sw = readFileSync(join(ROOT, 'sw.js'), 'utf8');
-check('v1.17.0 — 캐시 목록에 radial 없음·dial.js 있음', !sw.includes('radial') && sw.includes("'./js/dial.js'"));
+check('v1.30.0 — 캐시 목록에 radial·dial.js 있음', sw.includes("'./radial.html'") && sw.includes("'./js/radial.js'") && sw.includes("'./js/dial.js'"));
 }
 
 /* ================================================================

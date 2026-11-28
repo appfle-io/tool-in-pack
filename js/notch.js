@@ -1502,7 +1502,7 @@ function shelfCard() {
 const CONVERTERS = [
   { id: 'img-converter', label: '변환', test: (file) => /^image\//.test(file.type) },
   { id: 'file-compress', label: '압축', test: (file) => /^image\//.test(file.type) || /\.(jpe?g|png|webp|gif|bmp|avif)$/i.test(file.name) },
-  { id: 'photo-privacy', label: '모자이크', test: (file) => /^image\//.test(file.type) },
+  { id: 'image-editor', label: '이미지 편집', test: (file) => /^image\//.test(file.type) },
   { id: 'pdf-tools', label: 'PDF', test: (file) => /pdf$/i.test(file.type) || /\.pdf$/i.test(file.name) },
   { id: 'video-gif', label: 'GIF', test: (file) => /^video\//.test(file.type) },
 ];

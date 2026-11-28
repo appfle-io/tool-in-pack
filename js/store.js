@@ -46,7 +46,9 @@ function write() {
 }
 
 export function moduleState(module) {
-  const saved = read().modules[module.id] || {};
+  // v1.30.0 — 사진 모자이크가 이미지 편집으로 합쳐졌다. 예전에 끄거나 고정해 둔 값은 새 모듈이 이어받는다.
+  const settings = read().modules;
+  const saved = settings[module.id] || (module.id === 'image-editor' && settings['photo-privacy']) || {};
   return {
     enabled: typeof saved.enabled === 'boolean' ? saved.enabled : module.defaultEnabled !== false,
     pinned: typeof saved.pinned === 'boolean' ? saved.pinned : module.defaultPinned === true,
@@ -178,6 +180,45 @@ function writeOrder(order) {
     /* private mode / quota — 순서는 저장되지 않는다 */
   }
   notifyWindows();
+}
+
+/* 홈 분류(섹션) 순서 — 편집 모드에서 위/아래로 옮긴 순서. (v1.30.0)
+   값: 분류 id 배열(예: ['media', 'docs', ...]). 배열에 없는 분류는 원래 순서대로 뒤에 붙는다.
+   '고정됨'·'최근 사용'·'꺼진 모듈' 은 분류가 아니므로 여기에 넣지 않는다. */
+
+const CATEGORY_ORDER_KEY = 'tip.categoryOrder.v1';
+
+/** 이 기기에 저장된 분류 순서 — 모르는 값은 버린다. */
+export function getCategoryOrder() {
+  let parsed = null;
+  try {
+    parsed = JSON.parse(localStorage.getItem(CATEGORY_ORDER_KEY) || 'null');
+  } catch {
+    parsed = null;
+  }
+  if (!Array.isArray(parsed)) return [];
+  return [...new Set(parsed.filter((id) => typeof id === 'string' && id.length < 24))];
+}
+
+export function setCategoryOrder(ids) {
+  if (!Array.isArray(ids)) return;
+  const next = [...new Set(ids.filter((id) => typeof id === 'string' && id.length < 24))];
+  try {
+    localStorage.setItem(CATEGORY_ORDER_KEY, JSON.stringify(next));
+  } catch { /* 저장하지 못하면 이번에만 적용된다 */ }
+  notifyWindows();
+}
+
+/** 저장된 분류 순서를 지운다 — registry 의 원래 순서로. */
+export function resetCategoryOrder() {
+  try {
+    localStorage.removeItem(CATEGORY_ORDER_KEY);
+  } catch { /* 지울 것이 없을 수도 있다 */ }
+  notifyWindows();
+}
+
+export function hasCategoryOrder() {
+  return getCategoryOrder().length > 0;
 }
 
 /* 반원 퀵바(메뉴 막대) 순서 — 카테고리와 무관한 module id 배열. (v1.9.0)
@@ -442,13 +483,85 @@ export function setSearchShortcut(accelerator) {
 /* 다른 탭·창에서 설정을 바꾸면 이 창도 새 값을 읽는다. */
 try {
   window.addEventListener('storage', (event) => {
-    if (!event.key || event.key === KEY || event.key === ORDER_KEY || event.key === RADIAL_ORDER_KEY || event.key === MENUBAR_KEY || event.key === RADIAL_MODE_KEY || event.key === QUICKBAR_OPACITY_KEY || event.key === NOTCH_KEY) {
+    if (!event.key || event.key === KEY || event.key === ORDER_KEY || event.key === CATEGORY_ORDER_KEY || event.key === RADIAL_ORDER_KEY || event.key === MENUBAR_KEY || event.key === RADIAL_MODE_KEY || event.key === QUICKBAR_OPACITY_KEY || event.key === NOTCH_KEY) {
       cache = null;
       orderCache = null;
       notchCache = null;
     }
   });
 } catch { /* window 가 없는 환경 */ }
+
+/* ---------------------- 원형 퀵 런처 (v1.30.0) ---------------------- */
+// 맥 앱 전용. 마우스 커서 자리에 8조각 원형 메뉴를 띄워 즐겨찾기 모듈을 바로 연다.
+//   favorites : module id 8칸(빈 칸은 null). 값의 주인은 화면이고 Rust 는 창만 띄운다.
+//   shortcut  : 전역 단축키(기본 Control+Shift+Space). 검색 단축키와 같은 accelerator 표기.
+
+export const RADIAL_SLOTS = 8;
+export const RADIAL_SHORTCUT_DEFAULT = 'Control+Shift+Space';
+const RADIAL_FAVORITES_KEY = 'tip.radialFavorites.v1';
+const RADIAL_SHORTCUT_KEY = 'tip.radialShortcut.v1';
+
+/** 저장된 즐겨찾기 — 길이 8, 각 칸은 문자열 id 또는 null. */
+export function getRadialFavorites() {
+  let parsed = null;
+  try {
+    parsed = JSON.parse(localStorage.getItem(RADIAL_FAVORITES_KEY) || 'null');
+  } catch {
+    parsed = null;
+  }
+  const list = Array.isArray(parsed) ? parsed : [];
+  const out = [];
+  for (let index = 0; index < RADIAL_SLOTS; index += 1) {
+    const value = list[index];
+    out.push(typeof value === 'string' && value && value.length < 40 ? value : null);
+  }
+  return out;
+}
+
+/** 즐겨찾기 한 칸을 바꾼다. 같은 모듈이 다른 칸에 있으면 그 칸은 비운다. */
+export function setRadialFavorite(slot, moduleId) {
+  const index = Number(slot);
+  if (!Number.isInteger(index) || index < 0 || index >= RADIAL_SLOTS) return getRadialFavorites();
+  const next = getRadialFavorites().map((id) => (id === moduleId ? null : id));
+  next[index] = moduleId || null;
+  try {
+    localStorage.setItem(RADIAL_FAVORITES_KEY, JSON.stringify(next));
+  } catch { /* 저장하지 못하면 이번에만 */ }
+  notifyWindows();
+  return next;
+}
+
+/** 즐겨찾기를 통째로 바꾼다(백업 되돌리기 등). */
+export function setRadialFavorites(list) {
+  const next = [];
+  for (let index = 0; index < RADIAL_SLOTS; index += 1) {
+    const value = Array.isArray(list) ? list[index] : null;
+    next.push(typeof value === 'string' && value && value.length < 40 ? value : null);
+  }
+  try {
+    localStorage.setItem(RADIAL_FAVORITES_KEY, JSON.stringify(next));
+  } catch { /* 저장하지 못하면 이번에만 */ }
+  notifyWindows();
+  return next;
+}
+
+export function getRadialShortcut() {
+  try {
+    const saved = localStorage.getItem(RADIAL_SHORTCUT_KEY);
+    return saved && saved.trim() ? saved.trim() : RADIAL_SHORTCUT_DEFAULT;
+  } catch {
+    return RADIAL_SHORTCUT_DEFAULT;
+  }
+}
+
+export function setRadialShortcut(accelerator) {
+  const value = String(accelerator || '').trim();
+  if (!value) return;
+  try {
+    localStorage.setItem(RADIAL_SHORTCUT_KEY, value);
+  } catch { /* 저장하지 못하면 이번에만 */ }
+  notifyWindows();
+}
 
 /* theme: 'light' | 'dark' | null (= follow system) */
 

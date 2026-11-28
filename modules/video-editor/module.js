@@ -131,6 +131,7 @@ const module = {
     const scratchCtx = scratch.getContext('2d');
     let rafId = 0;
     let lastTick = 0;
+    let tapGuardUntil = 0;   // v1.30.0 — 캔버스를 끌어 편집한 직후의 click 은 재생 토글로 보지 않는다
     let audioCtx = null;
     let recordDest = null;
     let elementSources = new Map();
@@ -594,14 +595,29 @@ const module = {
       sharpenReady = probe.filter.includes('ve-sharpen');
     } catch { sharpenReady = false; }
     const stage = el('div', { class: 've-stage' }, [canvas]);
+    // v1.30.0 — 미리보기를 누르면 재생/일시정지. 가운데에 잠깐 ▶/⏸ 를 보여 준다.
+    const tapIcon = el('div', { class: 've-tap-icon', hidden: true, 'aria-hidden': 'true', html: ICON_PLAY });
+    stage.append(tapIcon);
     const timeNow = el('span', { class: 've-time', text: '00:00.0' });
     const timeTotal = el('span', { class: 've-time-total', text: '00:00.0' });
     const playBtn = el('button', { class: 've-play', type: 'button', 'aria-label': '재생', html: ICON_PLAY });
     const aspectBar = el('div', { class: 've-aspects', role: 'group', 'aria-label': '화면 비율' });
+    // v1.30.0 — 미리보기 바로 아래 스크러버(재생바) + 재생 버튼 + 시간코드.
+    const scrubRange = el('input', {
+      class: 've-scrub-range',
+      type: 'range',
+      min: '0',
+      max: '0',
+      step: '0.01',
+      value: '0',
+      'aria-label': '재생 위치',
+    });
+    const scrubTime = el('span', { class: 've-scrub-time', text: '00:00.0' });
+    const scrubber = el('div', { class: 've-scrubber' }, [playBtn, scrubRange, scrubTime]);
     const centerPanel = el('section', { class: 've-center' }, [
       stage,
+      scrubber,
       el('div', { class: 've-transport' }, [
-        playBtn,
         el('div', { class: 've-clock' }, [timeNow, el('span', { class: 've-clock-sep', text: '/' }), timeTotal]),
         aspectBar,
         el('button', {
@@ -616,6 +632,26 @@ const module = {
       propsBody,
     ]);
 
+    // v1.30.0 — 모바일에서는 왼쪽 도구·오른쪽 속성을 한 장의 하단 시트로 묶는다.
+    // 데스크톱에서는 .ve-sheet 가 display:contents 라 두 패널이 .ve-top 의 칸으로 그대로 놓인다.
+    const sheetClose = el('button', { class: 've-sheet-close', type: 'button', 'aria-label': '편집 패널 닫기', html: icons.close });
+    const sheetTitle = el('span', { class: 've-sheet-title', text: '편집' });
+    const sheetHead = el('div', { class: 've-sheet-head' }, [sheetTitle, sheetClose]);
+    const sheetPanel = el('div', { class: 've-sheet' }, [sheetHead, leftPanel, rightPanel]);
+    const sheetBackdrop = el('div', { class: 've-sheet-backdrop', hidden: true });
+    const sheet = { el: sheetPanel, backdrop: sheetBackdrop };
+    function openSheet(title) {
+      if (title) sheetTitle.textContent = title;
+      sheetPanel.classList.add('is-open');
+      sheetBackdrop.hidden = false;
+    }
+    function closeSheet() {
+      sheetPanel.classList.remove('is-open');
+      sheetBackdrop.hidden = true;
+    }
+    sheetClose.addEventListener('click', closeSheet);
+    sheetBackdrop.addEventListener('click', closeSheet);
+
     const timelineToolbar = el('div', { class: 've-tl-toolbar' });
     const ruler = el('div', { class: 've-ruler' });
     const trackArea = el('div', { class: 've-tracks' });
@@ -625,7 +661,10 @@ const module = {
     const timelineScroll = el('div', { class: 've-tl-scroll' }, [timelineInner]);
     const timeline = el('section', { class: 've-timeline' }, [timelineToolbar, timelineScroll]);
 
-    shell.append(noticeHost, el('div', { class: 've-top' }, [leftPanel, centerPanel, rightPanel]), timeline);
+    // v1.30.0 — 모바일 하단 1줄 툴바(분할·자막·필터·모자이크·오디오·내보내기).
+    const mobileTools = el('div', { class: 've-mobile-tools', role: 'toolbar', 'aria-label': '편집 도구' });
+
+    shell.append(noticeHost, el('div', { class: 've-top' }, [sheetPanel, centerPanel]), timeline, mobileTools, sheetBackdrop);
     root.append(shell);
 
     /* ------------------------------ 미디어 ------------------------------ */
@@ -1315,6 +1354,9 @@ const module = {
         node.addEventListener('loadedmetadata', () => {
           if (!item.duration) item.duration = Number(node.duration) || 0;
         });
+        // v1.30.0 — 첫 프레임이 준비되면 미리보기를 다시 그린다(검은 화면으로 남지 않게).
+        node.addEventListener('loadeddata', () => { if (activeCtx) drawPreview(); });
+        node.addEventListener('seeked', () => { if (activeCtx && !state.playing) drawPreview(); });
         node.style.display = 'none';
         document.body.append(node);
       } else {
@@ -2283,7 +2325,36 @@ const module = {
       const delta = Math.min(0.25, (now - lastTick) / 1000 || 0);
       lastTick = now;
       const end = totalDuration(project.clips);
-      state.playhead += delta;
+
+      // v1.30.0 — 0.1초 끊김 수정.
+      // 예전에는 requestAnimationFrame 의 시간으로 playhead 를 밀고, <video> 의 시계와 어긋나면
+      // 매번 currentTime 을 다시 잡았다. iOS Safari 는 재생 중 currentTime 탐색마다 화면을
+      // 0.1초 단위로 끊어 보여 주는 탓에 미리보기가 덜컥거렸다. 이제 단일 영상 클립을 재생할 때는
+      // <video> 스스로 흐르는 시계를 playhead 로 삼고, 0.35초 넘게 벌어졌거나 전환 구간일 때만
+      // currentTime 으로 보정한다(syncMedia 쪽도 같은 기준).
+      let followed = false;
+      const frame = frameAt(project.clips, state.playhead);
+      if (frame && frame.kind === 'single') {
+        const clip = project.clips[frame.index];
+        if (clip && clip.kind === 'video' && !clip.reverse) {
+          const item = mediaOf(clip.mediaId);
+          const entry = item ? elementFor(item) : null;
+          const node = entry && entry.node;
+          const items = layout(project.clips);
+          const layoutItem = items[frame.index];
+          if (node && layoutItem && !node.paused && node.readyState >= 2 && Number.isFinite(node.currentTime)) {
+            const speed = Math.max(SPEED_MIN, Number(clip.speed) || 1);
+            const trimStart = Number(clip.trimStart) || 0;
+            const next = layoutItem.start + (node.currentTime - trimStart) / speed;
+            if (next >= layoutItem.start - 0.08 && next <= layoutItem.end + 0.08
+              && Math.abs(next - state.playhead) <= 0.35) {
+              state.playhead = Math.max(layoutItem.start, Math.min(next, layoutItem.end));
+              followed = true;
+            }
+          }
+        }
+      }
+      if (!followed) state.playhead += delta;
       if (state.playhead >= end) {
         state.playhead = end;
         pause();
@@ -2313,6 +2384,7 @@ const module = {
       playBtn.setAttribute('aria-label', '재생');
       cancelAnimationFrame(rafId);
       syncMedia(state.playhead);
+      updatePlayhead();
     }
 
     function togglePlay() {
@@ -2364,6 +2436,8 @@ const module = {
           commit();
           added.forEach((item) => pushClip(item));
           say(`${added.length}개를 타임라인에 넣었습니다`);
+          // v1.30.0 — 모바일 하단 시트를 닫아 타임라인과 미리보기가 보이게 한다.
+          closeSheet();
         }
       });
       addRow.append(addButton);
@@ -3521,7 +3595,18 @@ const module = {
       playheadEl.dataset.time = rulerTime;
       // 화면에는 0.1초까지 보이지만, 자동 검사는 정밀한 위치를 읽는다.
       playheadEl.dataset.seconds = Number(state.playhead).toFixed(3);
+      updateScrubber();
       renderTimelineMeta();
+    }
+
+    /** v1.30.0 — 스크러버 재생바·시간코드·재생 버튼 상태를 playhead 와 맞춘다. */
+    function updateScrubber() {
+      const total = totalDuration(project.clips);
+      scrubRange.max = String(Math.max(0.01, total));
+      if (document.activeElement !== scrubRange) scrubRange.value = String(Math.min(state.playhead, total));
+      scrubRange.disabled = !project.clips.length;
+      scrubTime.textContent = `${timecode(state.playhead)} / ${timecode(total)}`;
+      scrubRange.dataset.seconds = Number(state.playhead).toFixed(3);
     }
 
     function renderRuler(width) {
@@ -3706,7 +3791,13 @@ const module = {
       const width = timelineWidth();
       renderRuler(width);
       trackArea.innerHTML = '';
-      ['video', 'overlay', 'mask', 'shape', 'subtitle', 'audio'].forEach((kind) => trackArea.append(renderTrack(kind, width)));
+      ['video', 'overlay', 'mask', 'shape', 'subtitle', 'audio'].forEach((kind) => {
+        const track = renderTrack(kind, width);
+        // v1.30.0 — 비어 있는 트랙은 모바일에서 숨긴다(손가락 드래그가 편하게).
+        const filled = track.querySelector('.ve-clip, .ve-overlay-block, .ve-mask-block, .ve-shape-block, .ve-sub-block, .ve-audio-block');
+        track.classList.toggle('is-empty', !filled);
+        trackArea.append(track);
+      });
       timelineInner.style.width = `${width}px`;
       updatePlayhead();
     }
@@ -4854,6 +4945,59 @@ const module = {
     /* ------------------------------ 입력 ------------------------------ */
 
     playBtn.addEventListener('click', togglePlay);
+
+    // v1.30.0 — 스크러버(재생바): 끌면 그 자리로 옮긴다. 재생 중이면 잠깐 멈췄다가 이어 간다.
+    let scrubWasPlaying = false;
+    scrubRange.addEventListener('pointerdown', () => {
+      scrubWasPlaying = state.playing;
+      if (state.playing) pause();
+    }, { signal: controller.signal });
+    scrubRange.addEventListener('input', () => {
+      seek(Number(scrubRange.value));
+      scrubTime.textContent = `${timecode(state.playhead)} / ${timecode(totalDuration(project.clips))}`;
+    }, { signal: controller.signal });
+    scrubRange.addEventListener('pointerup', () => {
+      if (scrubWasPlaying) play();
+      scrubWasPlaying = false;
+    }, { signal: controller.signal });
+
+    // 미리보기를 누르면 재생/일시정지 — 가운데에 잠깐 아이콘을 보여 준다.
+    let tapTimer = 0;
+    canvas.addEventListener('click', () => {
+      if (state.tab === 'draw' || state.tab === 'mask') return;
+      if (Date.now() < tapGuardUntil) return;
+      togglePlay();
+      tapIcon.hidden = false;
+      tapIcon.innerHTML = state.playing ? ICON_PAUSE : ICON_PLAY;
+      clearTimeout(tapTimer);
+      tapTimer = setTimeout(() => { tapIcon.hidden = true; }, 620);
+    }, { signal: controller.signal });
+
+    // 모바일 하단 1줄 툴바 — 분할·자막·필터·모자이크·오디오·내보내기.
+    const MOBILE_TOOLS = [
+      { id: 'split', label: '분할' },
+      { id: 'subtitle', label: '자막' },
+      { id: 'filter', label: '필터' },
+      { id: 'mask', label: '모자이크' },
+      { id: 'audio', label: '오디오' },
+      { id: 'media', label: '미디어' },
+      { id: 'export', label: '내보내기' },
+    ];
+    MOBILE_TOOLS.forEach(({ id, label }) => {
+      const button = el('button', { class: 've-mobile-btn', type: 'button', text: label, 'data-mobile-tool': id });
+      button.addEventListener('click', () => {
+        if (id === 'split') { splitAtPlayhead(); return; }
+        if (id === 'export') {
+          if (state.exporting) { say('내보내는 중입니다'); return; }
+          exportDialog();
+          return;
+        }
+        state.tab = id;
+        renderLeft();
+        openSheet(label);
+      });
+      mobileTools.append(button);
+    });
 
     shell.querySelector('.ve-export-btn').addEventListener('click', () => {
       if (state.exporting) { say('내보내는 중입니다'); return; }

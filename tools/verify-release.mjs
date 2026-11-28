@@ -182,7 +182,9 @@ CATS.forEach(([id, label]) => {
 check('CATEGORIES 정확히 7개', (registry.match(/\{ id: '[a-z]+', label: '/g) || []).length === 7);
 check('Mac 분류는 mac 플래그', /\{ id: 'mac', label: 'Mac 화면 도구', mac: true \}/.test(registry));
 check('웹에서 Mac 분류를 숨기는 visibleCategories', /export function visibleCategories\(\)[\s\S]{0,160}category\.mac \|\| TAURI/.test(registry));
-check('홈이 visibleCategories 를 쓴다', /visibleCategories\(\)\.forEach/.test(read('js/app.js')));
+// v1.30.0 — 분류 순서를 저장값으로 정렬하는 orderedCategories() 를 거친다(안에서 visibleCategories 사용).
+check('홈이 visibleCategories 를 쓴다', /(visibleCategories|orderedCategories)\(\)\.forEach/.test(read('js/app.js'))
+  && /function orderedCategories\(\)[\s\S]{0,200}visibleCategories\(\)/.test(read('js/app.js')));
 
 const ORDER = ['pinned', 'docs', 'media', 'file', 'calc', 'dev', 'game', 'mac'];
 const orderLine = (store.match(/ORDER_SECTIONS = \[([^\]]+)\]/) || [, ''])[1];
@@ -194,7 +196,7 @@ check('categoryOf 옛 이름 호환', /CATEGORY_ALIASES = \{[\s\S]{0,160}documen
 
 const EXPECTED = {
   docs: ['doc-reader', 'pdf-tools', 'md-editor', 'text-diff', 'ocr-reader', 'text-counter', 'typing-converter'],
-  media: ['img-converter', 'photo-privacy', 'video-gif', 'video-mosaic', 'video-editor', 'icon-gen', 'qr-gen', 'voice-recorder'],
+  media: ['img-converter', 'image-editor', 'video-gif', 'video-mosaic', 'video-editor', 'icon-gen', 'qr-gen', 'voice-recorder'],
   file: ['file-compress', 'bulk-rename'],
   calc: ['unit-converter', 'currency-calc', 'address-search', 'parcel-tracker', 'timer', 'date-calc'],
   dev: ['dev-tools', 'regex-tester', 'color-tools', 'snippets'],
@@ -482,8 +484,9 @@ check('자동 실행 LaunchAgent', exists('mac/src-tauri/src/autostart.rs') && r
 check('자동 실행 자기 실행 파일만', /fn own_executable\(/.test(read('mac/src-tauri/src/autostart.rs')));
 
 // 5. 설정 4탭 · 문의 메일 · 주소 영문
-check('설정 탭 4개', ['general', 'notch', 'search', 'modules'].every((id) => new RegExp(`\\{ id: '${id}', label:`).test(appJs)));
-check('탭 설명 문구', /TAB_NOTES = \{/.test(appJs) && /노치의 반원과 전체 보기, 메뉴 막대 아이콘/.test(appJs));
+check('설정 탭 4개', /\{ id: 'general', label: '일반' \}/.test(appJs) && /\{ id: 'shortcuts', label: '바로가기' \}/.test(appJs)
+  && /\{ id: 'menunotch', label: '메뉴·노치', mac: true \}/.test(appJs) && /\{ id: 'data', label: '데이터·백업' \}/.test(appJs));
+check('탭 설명 문구', /TAB_NOTES = \{/.test(appJs) && /테마와 기본 색, 시작, 앱 업데이트, 권한을 정합니다/.test(appJs));
 check('탭 안내에서 다른 탭 안내 문장 제거(v1.15.1)', !/탭에 있습니다/.test(appJs));
 check('웹 안내에 Mac 전용 항목 없음(v1.15.1)', /generalWeb:/.test(appJs) && !/generalWeb: '[^']*메뉴 막대/.test(appJs));
 check('모듈 화면 ⚙', /screen-gear/.test(appJs) && /openSheet\('modules', mod\.id\)/.test(appJs));
@@ -640,7 +643,7 @@ check('시트 본문 컨테이너', /class: 'sheet-body'/.test(appJs));
 // v1.17.0 — '메뉴 막대와 퀵바' 묶음은 '메뉴 막대'(표시 + 반원 배경 불투명도)가 되고, 모듈 순서는 회전 방식 묶음으로 옮겼다.
 check('메뉴 막대 묶음(퀵바 이름 없음)', /text: '메뉴 막대' \}/.test(appJs) && /function menuBarSection\(\)/.test(appJs) && !/메뉴 막대와 퀵바/.test(appJs));
 check('메뉴 막대 묶음은 노치 탭에만', (appJs.match(/parts\.push\(menuBarSection\(\)\)/g) || []).length === 1
-  && /function notchTab\([\s\S]{0,700}parts\.push\(menuBarSection\(\)\)/.test(appJs));
+  && /function menuNotchTab\([\s\S]{0,900}parts\.push\(menuBarSection\(\)\)/.test(appJs));
 check('메뉴 막대에 불투명도, 모듈 순서는 회전 방식 묶음에', /toggle,\s*\n\s*\]\),\s*\n\s*quickbarOpacityRow\(\),\s*\n\s*\]\);/.test(appJs)
   && /function notchRotationSection\([\s\S]{0,2400}orderRow,/.test(appJs));
 check('모듈 탭 검색 칸', /class: 'pt-input sheet-module-search'/.test(appJs) && /moduleQuery = search\.value/.test(appJs));
@@ -685,8 +688,8 @@ check('capabilities allow- 권한 수가 커맨드 수와 같다', capabilityPer
   `${capabilityPerms.filter((p) => p.startsWith('allow-')).length}/${manifestCommands.length}`);
 check('capabilities 에 deny- 권한 없음', !capabilityPerms.some((permission) => permission.startsWith('deny-')));
 // v1.17.0 — quickbar 창이 빠져 앱 창은 5종.
-check('capabilities 창 목록 그대로(앱 창만)', ['"main"', '"tool"', '"notch"', '"search"', '"clip"', '"sticky-*"', '"recorder"']
-  .every((window) => capability.includes(window)) && capabilityJson.windows.length === 7, String(capabilityJson.windows.length));
+check('capabilities 창 목록 그대로(앱 창만)', ['"main"', '"tool"', '"notch"', '"search"', '"clip"', '"sticky-*"', '"recorder"', '"radial"']
+  .every((window) => capability.includes(window)) && capabilityJson.windows.length === 8, String(capabilityJson.windows.length));
 check('postcode·parcel 창은 어떤 권한도 없다', !capabilityJson.windows.includes('postcode') && !capabilityJson.windows.includes('parcel'));
 
 // 2. 우편번호 창 저장소 분리 — incognito + localStorage 미사용
@@ -857,7 +860,8 @@ check('네트워크 모듈에만 인터넷 안내', ['address-search', 'parcel-t
 
 /* ---------- 15.6 상단 바 ---------- */
 const topbar = (indexHtml.match(/<header class="topbar">[\s\S]*?<\/header>/) || [''])[0];
-check('상단 바 TOOL-IN-PACK 부제 제거', !topbar.includes('TOOL-IN-PACK'));
+// v1.30.0 — 상단 로고 옆 글자를 이제 TOOL-IN-PACK 으로 보여 준다.
+check('상단 바 글자 TOOL-IN-PACK', topbar.includes('<b>TOOL-IN-PACK</b>'));
 check('상단 바에 문의 버튼 없음', !topbar.includes('inquiry-btn'));
 check('문의는 환경설정 안에', /function dataSection\(\)/.test(appJs) && /text: '메일 보내기'/.test(appJs));
 
@@ -1044,7 +1048,8 @@ check('검색 창은 만들어질 때 초점을 잡지 않음', /\.visible\(fals
 const trayNotchBlock = (lib.match(/fn tray_toggle_notch\(app: &AppHandle\) \{[\s\S]*?\n\}/) || [''])[0];
 check('메뉴 막대 아이콘은 노치를 연다(앱 활성화 없이)', /notch::order_front\(&win\)/.test(trayNotchBlock)
   && /tip:\/\/notch-tray/.test(trayNotchBlock) && !/set_focus\(\)/.test(trayNotchBlock));
-check('반원 퀵바 창·hide_radial 없음', !/QUICKBAR|hide_radial|show_quickbar/.test(lib) && !exists('radial.html'));
+// v1.30.0 — radial 은 원형 퀵 런처 창으로 돌아왔다(반원 퀵바 창과 다른 것).
+check('반원 퀵바 창 없음(원형 런처만)', !/QUICKBAR|show_quickbar/.test(lib) && !capability.includes('"quickbar"') && exists('radial.html'));
 check('노치는 바깥 클릭(키 창 잃음)이면 접힌다', /window\.addEventListener\('blur'/.test(read('js/notch.js')));
 
 /* ---------- 17.3 백업과 복원 ---------- */
@@ -1088,7 +1093,9 @@ check('accepts 를 선언한 모듈 15개 이상', acceptsCount >= 15, String(ac
 check('여러 파일만 받는 도구 표시', /acceptsMultiOnly: true/.test(read('modules/bulk-rename/module.js')));
 check('파일 종류별 추천 차례', /const DROP_PRIORITY = \[/.test(appJs) && /'pdf-tools', 'doc-reader'/.test(appJs));
 check('받을 도구가 없으면 안내', /이 파일을 열 수 있는 도구가 없어요/.test(appJs));
-check('고르면 파일을 얹어 연다', /function handoffFiles\(moduleId, files\)/.test(appJs) && /localStorage\.setItem\('tip\.handoff\.v1'/.test(appJs));
+// v1.30.0 — localStorage(5MB) 대신 메모리로 넘기고, 예전 길은 새로고침 fallback 으로만 남긴다.
+check('고르면 파일을 얹어 연다', /function handoffFiles\(moduleId, files\)/.test(appJs) && /window\.__tipHandoff = \{ moduleId, files/.test(appJs)
+  && /location\.hash = `#\/\$\{moduleId\}`/.test(appJs));
 check('여러 파일 핸드오프', /Array\.isArray\(handoff\.files\)/.test(appJs) && /files\.forEach\(\(file\) => transfer\.items\.add\(file\)\)/.test(appJs));
 check('홈 [파일로 시작하기]', /text: '파일로 시작하기'/.test(appJs) && /id: 'home-file-input'/.test(appJs) && /readFile|input\.click\(\)/.test(appJs));
 check('스크린 리더 안내', /id=\"drop-live\"/.test(indexHtml) && /aria-live=\"assertive\"/.test(indexHtml));
@@ -1099,10 +1106,10 @@ check('저장소에 남기지 않음', !/localStorage/.test(continueJs) && /let 
 check('한 번 꺼내면 지운다', /export function takeContinue\(moduleId\)[\s\S]{0,160}pending = null;/.test(continueJs));
 check('OCR 결과 → 텍스트 비교·마크다운', /id: 'text-diff', label: '텍스트 비교'/.test(read('modules/ocr-reader/module.js'))
   && /id: 'md-editor', label: '마크다운으로 쓰기'/.test(read('modules/ocr-reader/module.js')));
-check('이미지 컨버터 → 압축·모자이크', /id: 'file-compress', label: '용량 줄이기'/.test(read('modules/img-converter/module.js'))
-  && /id: 'photo-privacy', label: '사진 모자이크'/.test(read('modules/img-converter/module.js')));
+check('이미지 컨버터 → 압축·이미지 편집', /id: 'file-compress', label: '용량 줄이기'/.test(read('modules/img-converter/module.js'))
+  && /id: 'image-editor', label: '이미지 편집'/.test(read('modules/img-converter/module.js')));
 check('PDF 결과 → 파일 압축', /id: 'file-compress', label: '파일 압축으로'/.test(read('modules/pdf-tools/module.js')));
-['text-diff', 'md-editor', 'file-compress', 'photo-privacy']
+['text-diff', 'md-editor', 'file-compress', 'image-editor']
   .forEach((id) => check(`${id} 가 넘어온 값 적용`, /takeContinue\(\)/.test(read(`modules/${id}/module.js`))));
 
 /* ---------- 17.7 새 도구 — 글자 수 세기 ---------- */
@@ -1181,8 +1188,8 @@ const notchHtml17 = read('notch.html');
 const store17 = read('js/store.js');
 const dial17 = read('js/dial.js');
 check('버전 1.17.0 이상', (([major, minor]) => major > 1 || (major === 1 && minor >= 17))(VERSION.split('.').map(Number)), VERSION);
-check('반원 파일 정리(radial.*)', !exists('radial.html') && !exists('js/radial.js') && !exists('css/radial.css')
-  && !read('sw.js').includes('radial') && !read('mac/scripts/collect-web.sh').includes('radial'));
+check('원형 런처 파일(r1.30.0) 준비', exists('radial.html') && exists('js/radial.js') && read('sw.js').includes('radial')
+  && read('mac/scripts/collect-web.sh').includes('radial'));
 check('js/dial.js 회전 규칙', /export function rowPositionLabel\(/.test(dial17) && /export function clampPos\(/.test(dial17)
   && read('sw.js').includes("'./js/dial.js'"));
 check('노치 판은 .notch-sheet(설정 시트 .sheet 와 이름이 겹치지 않게)', notchHtml17.includes('class="notch-sheet" id="sheet"')
@@ -1588,8 +1595,9 @@ check('Info.plist 마이크 사용 설명', read('mac/src-tauri/Info.plist').inc
 check('Rust 가 AVCaptureDevice 로 권한 확인', /authorizationStatusForMediaType/.test(voiceRs)
   && /requestAccessForMediaType/.test(voiceRs)
   && /#\[link\(name = "AVFoundation", kind = "framework"\)\]/.test(voiceRs));
-check('설정 → 권한 탭', /\{ id: 'permissions', label: '권한', mac: true \}/.test(read('js/app.js'))
-  && /function permissionsTab\(\)/.test(read('js/app.js')) && /microphoneSection\(\)/.test(read('js/app.js')));
+// v1.30.0 — 권한은 일반 탭에 모았다.
+check('설정 → 일반 탭에 권한', /parts\.push\(microphoneSection\(\)\)/.test(read('js/app.js'))
+  && /function microphoneSection\(\)/.test(read('js/app.js')) && /function permissionSection\(\)/.test(read('js/app.js')));
 check('마이크 상태·요청·설정 열기 버튼', /perm-mic-chip/.test(read('js/app.js')) && /perm-mic-ask/.test(read('js/app.js'))
   && /voiceMicRequest\(\)/.test(read('js/app.js')) && /kind: 'microphone'/.test(read('js/app.js')));
 check('Rust 가 마이크 설정 화면을 연다', /"microphone" => "x-apple\.systempreferences:com\.apple\.preference\.security\?Privacy_Microphone"/.test(voiceLib));
@@ -2269,7 +2277,7 @@ check('v1.28.0 — localStorage·쿠키 모두 try/catch', /function writeStorag
   && /function writeCookie[\s\S]{0,400}catch/.test(homeViewJs) && /function readCookie[\s\S]{0,400}catch/.test(homeViewJs));
 check('v1.28.0 — 한쪽이 비면 다른 쪽에서 채운다', /if \(parsed\) writeStorage\(normalize\(parsed\)\)/.test(homeViewJs)
   && /writeCookie\(normalize\(parsed\)\)/.test(homeViewJs));
-check('v1.28.0 — 저장 값은 필터와 접힌 분류뿐(검색어 저장 없음)', /return \{ filter, collapsed \}/.test(homeViewJs)
+check('v1.28.0 — 저장 값은 필터와 접힌 분류뿐(검색어 저장 없음)', /return \{ filter, collapsed, view \}/.test(homeViewJs)
   && !/homeQuery|query:/.test(homeViewJs));
 
 // 상단 검색
@@ -2290,7 +2298,7 @@ check('v1.28.0 — 검색 결과 없음 안내와 지우기', /home-empty-text/.
 // 분류 필터
 check('v1.28.0 — 필터 바(전체 + 보이는 분류 + 개수)', /class: 'home-filters', role: 'group'/.test(appJs)
   && /\{ id: 'all', label: '전체', count: enabled\.length \}/.test(appJs)
-  && /visibleCategories\(\)\.map\(\(\{ id, label \}\) => \(\{ id, label, count: counts\.get\(id\) \|\| 0 \}\)\)/.test(appJs));
+  && /orderedCategories\(\)\.map\(\(\{ id, label \}\) => \(\{ id, label, count: counts\.get\(id\) \|\| 0 \}\)\)/.test(appJs));
 check('v1.28.0 — 선택 상태 aria-pressed · #2E5E4E 강조', /'aria-pressed': String\(homeFilter === tab\.id\)/.test(appJs)
   && /\.home-filter\[aria-pressed='true'\] \{[\s\S]{0,120}border-bottom-color: var\(--accent\)/.test(appCss));
 check('v1.28.0 — 분류를 고르면 그 분류만', /else if \(homeFilter !== 'all'\) \{/.test(appJs)
@@ -2488,6 +2496,126 @@ check('v1.29.0 — README 버전·기능', read('README.md').includes('| v1.29.0
 check('v1.29.0 — 전용 E2E 가 실제로 눌러 본다', /v1\.29\.0 — 모드 탭 세 개/.test(v129E2e)
   && /v1\.29\.0 — 숫자 1 이 Digit1 로 등록/.test(v129E2e) && /v1\.29\.0 — Vision OCR 호출/.test(v129E2e)
   && /v1\.29\.0 — HEIC/.test(v129E2e) && /v1\.29\.0 — 390px/.test(v129E2e));
+
+
+/* ================================================================
+   35. v1.30.0 — 원형 퀵 런처 · 이미지 편집 · 모바일 영상편집 · 설정 2단 · 홈 그리드
+   ================================================================ */
+
+const v130RadialHtml = exists('radial.html') ? read('radial.html') : '';
+const v130RadialJs = exists('js/radial.js') ? read('js/radial.js') : '';
+const v130Editor = exists('modules/image-editor/module.js') ? read('modules/image-editor/module.js') : '';
+const v130Registry = read('modules/registry.js');
+const v130App = read('js/app.js');
+const v130HomeView = read('js/home-view.js');
+const v130Store = read('js/store.js');
+const v130Backup = read('js/backup.js');
+const v130Ve = read('modules/video-editor/module.js');
+const v130Index = read('index.html');
+const v130E2e = exists('tools/v130-e2e.mjs') ? read('tools/v130-e2e.mjs') : '';
+const v130Lib = read('mac/src-tauri/src/lib.rs');
+const v130Notch = read('mac/src-tauri/src/notch.rs');
+const v130Caps = read('mac/src-tauri/capabilities/default.json');
+const v130Sw = read('sw.js');
+const v130Css = read('css/app.css');
+
+check('v1.30.0 — 버전', (([major, minor]) => major > 1 || (major === 1 && minor >= 30))(VERSION.split('.').map(Number)), VERSION);
+
+// ① 원형 퀵 런처 — 화면
+check('v1.30.0 — 원형 런처 화면 파일', v130RadialHtml.includes('./js/radial.js') && v130RadialJs.length > 1000);
+check('v1.30.0 — 8조각·즐겨찾기·시계 방향', /RADIAL_SLOTS/.test(v130RadialJs) && /getRadialFavorites/.test(v130RadialJs)
+  && /-90 \+ index \* step/.test(v130RadialJs) && /radial-sector/.test(v130RadialHtml));
+check('v1.30.0 — 조각 hover 는 딥그린·가운데 이름', /#2E5E4E/.test(v130RadialHtml) && /is-hot/.test(v130RadialJs)
+  && /radial-center-name/.test(v130RadialJs));
+check('v1.30.0 — 클릭은 hide_radial → open_tool', /hide_radial/.test(v130RadialJs) && /open_tool/.test(v130RadialJs));
+check('v1.30.0 — 원 밖·Esc 로 닫기', /OUTER \+ 14/.test(v130RadialJs) && /event\.key === 'Escape'/.test(v130RadialJs));
+check('v1.30.0 — 캐시에 radial 등록', v130Sw.includes("'./radial.html'") && v130Sw.includes("'./js/radial.js'"));
+
+// ② 원형 퀵 런처 — macOS 창
+check('v1.30.0 — radial 창은 radial.html·380pt', /WebviewUrl::App\("radial\.html"\.into\(\)\)/.test(v130Lib)
+  && /const RADIAL_W: f64 = 380\.0/.test(v130Lib));
+check('v1.30.0 — NSPanel(Nonactivating·AllSpaces·FullScreenAuxiliary)', /pub fn pin_radial/.test(v130Notch)
+  && /NonactivatingPanel/.test(v130Notch) && /CanJoinAllSpaces/.test(v130Notch) && /FullScreenAuxiliary/.test(v130Notch));
+check('v1.30.0 — 절대 닫지 않고 hide 만', /api\.prevent_close\(\)/.test(v130Lib) && /fn hide_radial\(app: AppHandle\)/.test(v130Lib));
+check('v1.30.0 — 커서 자리에 클램핑', /NSEvent::mouseLocation/.test(v130Notch) && /fn place_radial_at_cursor/.test(v130Lib)
+  && /clamp\(fx \+ 6\.0, fx \+ fw - RADIAL_W - 6\.0\)/.test(v130Lib));
+check('v1.30.0 — 커서가 원 밖/다른 앱이면 숨김', /RADIAL_RADIUS \+ 8\.0/.test(v130Lib) && /moved_app/.test(v130Lib));
+check('v1.30.0 — 전용 단축키 기본 ⌃⇧Space · 등록·저장', /DEFAULT_RADIAL_SHORTCUT: &str = "Control\+Shift\+Space"/.test(v130Lib)
+  && /fn set_radial_shortcut/.test(v130Lib) && /RADIAL_KEY => toggle_radial/.test(v130Lib));
+check('v1.30.0 — capabilities 에 radial·hide_radial', v130Caps.includes('"radial"') && v130Caps.includes('"allow-hide-radial"')
+  && read('mac/src-tauri/build.rs').includes('"set_radial_shortcut"'));
+check('v1.30.0 — 모듈 창은 전체화면 위', /order_front_tool\(&win\)/.test(v130Lib) && /TOOL_WINDOW_LEVEL/.test(v130Notch));
+
+// ③ 이미지 편집
+check('v1.30.0 — 이미지 편집 등록(모자이크 카드 없음)', /imageEditor/.test(v130Registry) && !/photoPrivacy,/.test(v130Registry)
+  && /id: 'image-editor'/.test(v130Editor) && /version: '1\.30\.0'/.test(v130Editor));
+check('v1.30.0 — 편집 탭 6개', /자르기<\/button>/.test(v130Editor) && /색감<\/button>/.test(v130Editor)
+  && /가리기<\/button>/.test(v130Editor) && /콜라주<\/button>/.test(v130Editor)
+  && /글자·그리기<\/button>/.test(v130Editor) && /저장<\/button>/.test(v130Editor));
+check('v1.30.0 — 자르기 비율 1:1·4:5·9:16·16:9·3:4', /id: '1:1'/.test(v130Editor) && /id: '4:5'/.test(v130Editor)
+  && /id: '9:16'/.test(v130Editor) && /id: '16:9'/.test(v130Editor) && /id: '3:4'/.test(v130Editor));
+check('v1.30.0 — 90° 회전·미세 각도·반전', /rotate\(-90\)/.test(v130Editor) && /rotate\(90\)/.test(v130Editor)
+  && /flip\('h'\)/.test(v130Editor) && /flip\('v'\)/.test(v130Editor) && /미세 각도/.test(v130Editor));
+check('v1.30.0 — 색감 프리셋·여섯 슬라이더', /const PRESETS = \[/.test(v130Editor) && /slider\('밝기'/.test(v130Editor)
+  && /slider\('대비'/.test(v130Editor) && /slider\('채도'/.test(v130Editor) && /slider\('색온도'/.test(v130Editor)
+  && /slider\('선명도'/.test(v130Editor) && /slider\('비네트'/.test(v130Editor));
+check('v1.30.0 — 모자이크·블러·EXIF 제거', /maskTool: 'mosaic'/.test(v130Editor) && /kind: maskTool/.test(v130Editor)
+  && /id: 'mosaic'/.test(v130Editor) && /id: 'blur'/.test(v130Editor)
+  && /parseMetadata/.test(v130Editor) && /촬영 정보/.test(v130Editor));
+check('v1.30.0 — 콜라주 2·3·4·6·9분할', /label: '2분할'/.test(v130Editor) && /label: '3분할'/.test(v130Editor)
+  && /label: '4분할'/.test(v130Editor) && /label: '6분할'/.test(v130Editor) && /label: '9분할'/.test(v130Editor)
+  && /collage\.zoom/.test(v130Editor) && /collage\.offset/.test(v130Editor));
+check('v1.30.0 — 텍스트·펜·형광펜·도형', /글자 넣기/.test(v130Editor) && /id: 'marker'/.test(v130Editor)
+  && /id: 'arrow'/.test(v130Editor) && /id: 'bubble'/.test(v130Editor) && /drawBubble/.test(v130Editor));
+check('v1.30.0 — ⌘Z·⌘⇧Z·비교', /event\.key\.toLowerCase\(\) === 'z'/.test(v130Editor) && /redo\(\)/.test(v130Editor)
+  && /ie-compare/.test(v130Editor) && /compareBadge/.test(v130Editor));
+check('v1.30.0 — JPEG·PNG·WebP 내보내기', /id: 'jpeg'/.test(v130Editor) && /id: 'webp'/.test(v130Editor)
+  && /image\/jpeg/.test(v130Editor) && /quality \/ 100/.test(v130Editor) && /EXPORT_MAX/.test(v130Editor));
+check('v1.30.0 — #/photo-privacy 는 가리기 탭으로', /raw === 'photo-privacy' \? 'image-editor'/.test(v130App)
+  && /tab: 'mask'/.test(v130App));
+
+// ④ 영상 편집 — 0.1초 끊김·스크러버·모바일
+check('v1.30.0 — 재생은 video 시계를 따른다', /0\.1초 끊김 수정/.test(v130Ve) && /followed = true/.test(v130Ve)
+  && /Math\.abs\(next - state\.playhead\) <= 0\.35/.test(v130Ve) && /drift > 0\.35/.test(v130Ve));
+check('v1.30.0 — 스크러버 재생바·시간코드', /ve-scrub-range/.test(v130Ve) && /ve-scrub-time/.test(v130Ve) && /updateScrubber/.test(v130Ve));
+check('v1.30.0 — 미리보기를 누르면 재생', /canvas\.addEventListener\('click'/.test(v130Ve) && /ve-tap-icon/.test(v130Ve));
+check('v1.30.0 — 모바일 1줄 툴바·하단 시트', /ve-mobile-tools/.test(v130Ve) && /MOBILE_TOOLS/.test(v130Ve)
+  && /function openSheet/.test(v130Ve) && /ve-sheet-backdrop/.test(v130Ve));
+check('v1.30.0 — 빈 트랙 숨김·타임라인 260px', /track\.classList\.toggle\('is-empty'/.test(v130Ve) && /wa_map/.test('wamap') === false
+  && /\.ve-track\.is-empty \{ display: none; \}/.test(v130Css) && /height: 300px; min-height: 260px;/.test(v130Css));
+
+// ⑤ 환경설정 2단·검색
+check('v1.30.0 — 설정 탭 4개', /label: '일반'/.test(v130App) && /label: '바로가기'/.test(v130App)
+  && /label: '메뉴·노치', mac: true/.test(v130App) && /label: '데이터·백업'/.test(v130App));
+check('v1.30.0 — 2단 모달·검색·1줄 카드', /class: 'sheet-pane'/.test(v130App) && /sheet-search-input/.test(v130App)
+  && /function applySheetSearch/.test(v130App) && /sheet-search-empty/.test(v130App));
+check('v1.30.0 — 원형 런처 설정 8칸·단축키', /function radialLauncherSection/.test(v130App)
+  && /radial-slot-select/.test(v130App) && /set_radial_shortcut/.test(v130App) && /radial-shortcut-change/.test(v130App));
+
+// ⑥ 상단 글자·홈 그리드·분류 순서
+check('v1.30.0 — 상단 TOOL-IN-PACK', /<b>TOOL-IN-PACK<\/b>/.test(v130Index) && /max-width: 430px/.test(v130Css));
+check('v1.30.0 — 홈 그리드 전환·기억', /getHomeLayout/.test(v130HomeView) && /setHomeLayout/.test(v130HomeView)
+  && /home-layout-btn/.test(v130App) && /\.home-sections\.is-grid \.module-list/.test(v130Css));
+check('v1.30.0 — 분류 순서 저장·백업', /getCategoryOrder/.test(v130Store) && /setCategoryOrder/.test(v130Store)
+  && /function moveCategory/.test(v130App) && /tip\.categoryOrder\.v1/.test(v130Backup));
+check('v1.30.0 — 데이터 탭에 백업·초기화', /function dataTab/.test(v130App) && /분류 순서 초기화/.test(v130App));
+
+// ⑦ 파일로 시작하기 버그수정
+check('v1.30.0 — drop-overlay 로 감싼다', /const overlay = el\('div', \{ class: 'drop-overlay' \}\)/.test(v130App)
+  && /overlay\.append\(panel\)/.test(v130App) && /\.drop-overlay \{/.test(v130Css));
+check('v1.30.0 — 메모리로 파일 전달', /window\.__tipHandoff/.test(v130App) && /deliverFilesTo/.test(v130App));
+check('v1.30.0 — 닫기·배경·Esc·모듈 선택', /event\.target === overlay\) closeDropChooser/.test(v130App)
+  && /event\.key === 'Escape'/.test(v130App) && /handoffFiles\(mod\.id, droppedFiles\)/.test(v130App));
+
+// ⑧ 문서·검사
+check('v1.30.0 — README 버전·기능', read('README.md').includes('| v1.30.0 |') && read('README.md').includes('원형 퀵 런처')
+  && read('README.md').includes('이미지 편집') && read('README.md').includes('releases/latest'));
+check('v1.30.0 — 전용 E2E 가 실제로 눌러 본다', /v1\.30\.0 — 원형 8조각/.test(v130E2e) && /v1\.30\.0 — 조각 클릭이 hide_radial/.test(v130E2e)
+  && /v1\.30\.0 — JPEG 로 저장/.test(v130E2e) && /v1\.30\.0 — 미리보기를 누르면 재생/.test(v130E2e)
+  && /v1\.30\.0 — 설정 탭 4개/.test(v130E2e) && /v1\.30\.0 — 분류 순서 저장/.test(v130E2e)
+  && /v1\.30\.0 — 파일로 시작하기: 배경/.test(v130E2e));
+check('v1.30.0 — settings-e2e 도 새 탭으로 돈다', /TAB_ALIAS/.test(settingsE2e) && /menunotch/.test(settingsE2e)
+  && /설정 탭 4개\(일반·바로가기·메뉴·노치·데이터·백업\)/.test(settingsE2e));
 
 /* ------------------------------ 결과 ------------------------------ */
 

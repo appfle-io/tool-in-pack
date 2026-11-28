@@ -40,6 +40,10 @@ export const BACKUP_KEYS = [
   'tip.recent.enabled.v1',
   // v1.28.0 — 홈 상단 분류 필터·접힌 분류
   'tip.home.v1',
+  // v1.30.0 — 편집에서 정한 분류 순서 · 원형 퀵 런처 즐겨찾기·단축키
+  'tip.categoryOrder.v1',
+  'tip.radialFavorites.v1',
+  'tip.radialShortcut.v1',
 ];
 
 const MAX_CLIPBOARD_BYTES = 6 * 1024 * 1024;
@@ -53,6 +57,7 @@ const PLAIN_STRING_KEYS = [
   'tip.searchShortcut.v1',
   'tip.shortcutPrefix.v1',
   'tip.radialOrderMode.v1',
+  'tip.radialShortcut.v1',
 ];
 
 function rawValue(key) {

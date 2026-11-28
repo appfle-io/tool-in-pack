@@ -27,7 +27,8 @@ import iconGen from './icon-gen/module.js';
 import ocrReader from './ocr-reader/module.js';
 import imgConverter from './img-converter/module.js';
 import pdfTools from './pdf-tools/module.js';
-import photoPrivacy from './photo-privacy/module.js';
+// v1.30.0 — 사진 모자이크(photo-privacy)는 올인원 '이미지 편집' 안으로 들어갔다(모자이크·EXIF 탭).
+import imageEditor from './image-editor/module.js';
 import qrGen from './qr-gen/module.js';
 import videoGif from './video-gif/module.js';
 // v1.23.0 — 캡컷 스타일 영상 편집(타임라인·전환·자막·오디오·내보내기)
@@ -114,7 +115,7 @@ export const registry = [
   imgConverter,
   pdfTools,
   mdEditor,
-  photoPrivacy,
+  imageEditor,
   qrGen,
   videoGif,
   videoMosaic,

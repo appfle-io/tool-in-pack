@@ -18,7 +18,7 @@ export const KEYWORDS = {
   'img-converter': '이미지 사진 변환 포맷 png jpg webp heic 리사이즈',
   'pdf-tools': 'pdf 합치기 병합 추출 페이지 자르기',
   'md-editor': '마크다운 메모 작성 md 에디터',
-  'photo-privacy': '모자이크 블러 위치정보 gps exif 사진 개인정보',
+  'image-editor': '이미지 사진 편집 자르기 회전 콜라주 색감 필터 모자이크 블러 위치정보 gps exif 개인정보 텍스트 글자 그리기',
   'qr-gen': 'qr 큐알 코드 와이파이 링크 생성',
   'video-gif': '동영상 영상 gif 자르기 클립 변환',
   'video-mosaic': '영상 모자이크 얼굴 가리기',

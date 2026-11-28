@@ -80,6 +80,10 @@ const APP_COMMANDS: &[&str] = &[
     "hide_search",
     "set_search_shortcut",
     "get_search_shortcut",
+    // v1.30.0 — 원형 퀵 런처(커서 자리 8조각)
+    "set_radial_shortcut",
+    "get_radial_shortcut",
+    "hide_radial",
     "set_module_shortcuts",
     "get_module_shortcuts",
     "copy_text",

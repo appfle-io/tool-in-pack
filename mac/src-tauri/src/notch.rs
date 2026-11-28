@@ -35,6 +35,11 @@ const NOTCH_WINDOW_LEVEL: objc2_app_kit::NSWindowLevel = 27;
 #[cfg(target_os = "macos")]
 const TOOL_WINDOW_LEVEL: objc2_app_kit::NSWindowLevel = 8;
 
+/// 원형 퀵 런처 패널의 레벨 — 모듈 창(8)보다 위, 메뉴 막대(24)·노치(27)보다는 아래.
+/// 전체화면 앱 위에 뜨면서 메뉴 막대를 가리지 않는 자리다. (v1.30.0)
+#[cfg(target_os = "macos")]
+const RADIAL_WINDOW_LEVEL: objc2_app_kit::NSWindowLevel = 20;
+
 /// 노치 높이를 화면에서 읽지 못했을 때 쓰는 값(노치 디스플레이의 메뉴 막대 높이).
 #[cfg(target_os = "macos")]
 const DEFAULT_NOTCH_H: f64 = 32.0;
@@ -167,6 +172,44 @@ pub fn pin_search(win: &tauri::WebviewWindow) -> bool {
 /// 단축키로 여는 모듈 창(tool)도 같은 패널로 만든다(v1.20.0).
 /// v1.19.0 까지는 일반 창이라, 다른 앱이 전체화면일 때 단축키를 누르면 데스크톱 Space 로 넘어갔다.
 /// 제목 표시줄·크기 조절은 그대로 두고 NonactivatingPanel 만 더해 패널로 바꾼다.
+/// 원형 퀵 런처 창을 NSPanel 로 만든다(v1.30.0).
+/// NonactivatingPanel + CanJoinAllSpaces + FullScreenAuxiliary 라서 다른 앱을 전체화면으로
+/// 쓰는 중에도 그 Space 위에 뜨고, 조각을 눌러도 그 앱의 포커스를 빼앗지 않는다.
+/// 이 창은 절대 close/dealloc 하지 않는다 — Rust 쪽에서 CloseRequested 를 막고 hide() 만 쓴다.
+#[cfg(target_os = "macos")]
+pub fn pin_radial(win: &tauri::WebviewWindow) -> bool {
+    use objc2::runtime::AnyObject;
+    use objc2_app_kit::{NSPanel, NSWindowStyleMask};
+
+    let Some(_mtm) = objc2::MainThreadMarker::new() else {
+        eprintln!("[TIP] 원형 런처 설정은 메인 스레드에서만 할 수 있습니다");
+        return false;
+    };
+    let Ok(ptr) = win.ns_window() else {
+        eprintln!("[TIP] 원형 런처 창의 NSWindow 를 가져오지 못했습니다");
+        return false;
+    };
+    let Some(panel_class) = panel_class() else {
+        return false;
+    };
+
+    // SAFETY: 방금 만든 이 창의 NSWindow 포인터이고, TipNotchPanel 은 추가 ivar 가 없어 크기가 같다.
+    unsafe {
+        let object = &*(ptr as *const AnyObject);
+        AnyObject::set_class(object, panel_class);
+        let panel = &*(ptr as *const NSPanel);
+        panel.setStyleMask(NSWindowStyleMask::NonactivatingPanel);
+        panel.setFloatingPanel(true);
+        panel.setBecomesKeyOnlyIfNeeded(false);
+        panel.setHidesOnDeactivate(false);
+        panel.setReleasedWhenClosed(false);
+        panel.setAcceptsMouseMovedEvents(true);
+        panel.setLevel(RADIAL_WINDOW_LEVEL);
+        panel.setCollectionBehavior(nonactivating_behavior());
+    }
+    true
+}
+
 #[cfg(target_os = "macos")]
 pub fn pin_tool(win: &tauri::WebviewWindow) -> bool {
     use objc2_app_kit::NSWindow;
@@ -268,6 +311,63 @@ pub fn order_front(win: &tauri::WebviewWindow) -> bool {
 #[cfg(target_os = "macos")]
 pub fn order_front_tool(win: &tauri::WebviewWindow) -> bool {
     order_front_level(win, TOOL_WINDOW_LEVEL)
+}
+
+/// 원형 퀵 런처 창을 앞으로 — 앱을 활성화하지 않는다(v1.30.0).
+#[cfg(target_os = "macos")]
+pub fn order_front_radial(win: &tauri::WebviewWindow) -> bool {
+    order_front_level(win, RADIAL_WINDOW_LEVEL)
+}
+
+/// 마우스 커서의 화면 좌표(AppKit: 왼쪽 아래가 원점) — 손쉬운 사용 권한 없이 읽힌다.
+#[cfg(target_os = "macos")]
+pub fn cursor_position() -> Option<(f64, f64)> {
+    use objc2_app_kit::NSEvent;
+    objc2::MainThreadMarker::new()?;
+    // SAFETY: NSEvent::mouseLocation 은 메인 스레드에서 현재 커서를 읽는 AppKit API 다.
+    let point = unsafe { NSEvent::mouseLocation() };
+    Some((point.x, point.y))
+}
+
+/// 주 화면의 프레임(AppKit 좌표) 과 배율 — 원형 런처를 화면 안에 가두는 데 쓴다.
+#[cfg(target_os = "macos")]
+pub fn main_screen_frame() -> Option<(f64, f64, f64, f64)> {
+    use objc2_app_kit::NSScreen;
+    let mtm = objc2::MainThreadMarker::new()?;
+    let screen = NSScreen::mainScreen(mtm)?;
+    let frame = screen.frame();
+    Some((frame.origin.x, frame.origin.y, frame.size.width, frame.size.height))
+}
+
+/// 창을 AppKit 좌표의 왼쪽 위(x, top) 기준 width×height 로 옮긴다(원형 런처 전용).
+#[cfg(target_os = "macos")]
+pub fn place_rect(win: &tauri::WebviewWindow, x: f64, top: f64, width: f64, height: f64) -> bool {
+    use objc2_app_kit::NSWindow;
+    use objc2_foundation::{NSPoint, NSRect, NSSize};
+    let Some(_mtm) = objc2::MainThreadMarker::new() else { return false };
+    let Ok(ptr) = win.ns_window() else { return false };
+    let Some((_, frame_origin_y, _, frame_h)) = main_screen_frame() else { return false };
+    let rect = NSRect::new(
+        NSPoint::new(x, frame_origin_y + frame_h - top - height),
+        NSSize::new(width, height),
+    );
+    // SAFETY: 메인 스레드에서 이 창의 NSWindow 프레임만 바꾼다.
+    unsafe {
+        let window = &*(ptr as *const NSWindow);
+        window.setFrame_display(rect, true);
+    }
+    true
+}
+
+/// 창의 지금 프레임(AppKit: 원점·크기) — 커서가 원 밖으로 나갔는지 볼 때.
+#[cfg(target_os = "macos")]
+pub fn window_frame(win: &tauri::WebviewWindow) -> Option<(f64, f64, f64, f64)> {
+    use objc2_app_kit::NSWindow;
+    objc2::MainThreadMarker::new()?;
+    let ptr = win.ns_window().ok()?;
+    // SAFETY: 메인 스레드에서 이 창의 프레임을 읽기만 한다.
+    let frame = unsafe { (*(ptr as *const NSWindow)).frame() };
+    Some((frame.origin.x, frame.origin.y, frame.size.width, frame.size.height))
 }
 
 #[cfg(target_os = "macos")]
@@ -424,6 +524,36 @@ pub fn pin(_win: &tauri::WebviewWindow) -> bool {
 #[cfg(not(target_os = "macos"))]
 pub fn pin_search(_win: &tauri::WebviewWindow) -> bool {
     false
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn pin_radial(_win: &tauri::WebviewWindow) -> bool {
+    false
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn order_front_radial(_win: &tauri::WebviewWindow) -> bool {
+    false
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn cursor_position() -> Option<(f64, f64)> {
+    None
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn main_screen_frame() -> Option<(f64, f64, f64, f64)> {
+    None
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn place_rect(_win: &tauri::WebviewWindow, _x: f64, _top: f64, _width: f64, _height: f64) -> bool {
+    false
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn window_frame(_win: &tauri::WebviewWindow) -> Option<(f64, f64, f64, f64)> {
+    None
 }
 
 #[cfg(not(target_os = "macos"))]

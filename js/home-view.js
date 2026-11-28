@@ -9,8 +9,11 @@
  * 어느 한쪽이 막혀도 다른 쪽이 받쳐 주도록 읽기·쓰기를 모두 try/catch 로 감싼다.
  * 값은 기기 밖으로 나가지 않는다.
  *
- * 저장하는 것: { filter: 'all' | 분류 id, collapsed: [분류 id...] }
+ * 저장하는 것: { filter: 'all' | 분류 id, collapsed: [분류 id...], view: 'list' | 'grid' }
  * 검색어는 저장하지 않는다 — 앱을 다시 열면 검색 전 화면(저장된 필터·접힘)으로 돌아온다.
+ *
+ * v1.30.0 — 홈 보기 방식(리스트 ↔ 그리드)을 더한다. 그리드는 모바일 2열·데스크톱 3~4열
+ * 컴팩트 카드라 한 화면에 더 많은 모듈이 들어온다. 기본은 지금까지의 리스트다.
  */
 
 export const HOME_VIEW_KEY = 'tip.home.v1';
@@ -19,6 +22,7 @@ export const HOME_VIEW_COOKIE_MAX_AGE = 60 * 60 * 24 * 365; // 1년
 
 /** 고를 수 있는 필터 — 'all' + registry 의 분류 id. */
 const FILTERS = ['all', 'docs', 'media', 'file', 'calc', 'dev', 'game', 'mac'];
+const VIEWS = ['list', 'grid'];
 
 function normalize(raw) {
   const value = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
@@ -33,7 +37,8 @@ function normalize(raw) {
       collapsed.push(id);
     });
   }
-  return { filter, collapsed };
+  const view = VIEWS.includes(value.view) ? value.view : 'list';
+  return { filter, collapsed, view };
 }
 
 function readCookie() {
@@ -114,6 +119,16 @@ export function setHomeFilter(id) {
 
 export function setHomeCollapsed(ids) {
   return saveHomeView({ collapsed: Array.isArray(ids) ? ids : [] });
+}
+
+/** 홈 보기 방식 — 'list'(기본) 또는 'grid'. */
+export function getHomeLayout() {
+  return getHomeView().view;
+}
+
+export function setHomeLayout(view) {
+  if (!VIEWS.includes(view)) return getHomeView();
+  return saveHomeView({ view });
 }
 
 /** 저장된 값을 지우고 기본값으로 — 설정의 '홈 보기 초기화'가 없을 때를 위한 자리. */

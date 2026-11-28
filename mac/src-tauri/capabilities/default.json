@@ -8,7 +8,8 @@
     "search",
     "clip",
     "sticky-*",
-    "recorder"
+    "recorder",
+    "radial"
   ],
   "permissions": [
     "core:default",
@@ -128,6 +129,9 @@
     "allow-sticky-open",
     "allow-sticky-restore",
     "allow-save-backup-file",
-    "allow-open-backup-file"
+    "allow-open-backup-file",
+    "allow-set-radial-shortcut",
+    "allow-get-radial-shortcut",
+    "allow-hide-radial"
   ]
 }

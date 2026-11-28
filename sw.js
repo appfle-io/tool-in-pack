@@ -1,6 +1,6 @@
 /* TIP app shell — precache the app shell and bump CACHE_VERSION on each deploy. */
 
-const CACHE_VERSION = 'tip-v1.29.0';
+const CACHE_VERSION = 'tip-v1.30.0';
 const APP_SHELL = [
   './',
   './index.html',
@@ -9,6 +9,8 @@ const APP_SHELL = [
   './search.html',
   './clipboard.html',
   './sticky.html',
+  // v1.30.0 — 마우스 커서 자리 원형 퀵 런처(별도 창)
+  './radial.html',
   './address-frame.html',
   './postcode.html',
   './postcode-done.html',
@@ -27,6 +29,8 @@ const APP_SHELL = [
   './js/store.js',
   './js/quickbar.js',
   './js/dial.js',
+  // v1.30.0 — 원형 퀵 런처 화면
+  './js/radial.js',
   './js/notch.js',
   './js/search.js',
   './js/clipboard-panel.js',

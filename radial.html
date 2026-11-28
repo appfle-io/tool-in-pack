@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>TIP · 원형 퀵 런처</title>
+  <meta name="color-scheme" content="dark light">
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('tip.theme');
+        var dark = saved ? saved === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
+        document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+        var accent = localStorage.getItem('tip.accent');
+        document.documentElement.setAttribute('data-accent',
+          ['green', 'blue', 'purple', 'orange', 'rose', 'slate'].indexOf(accent) >= 0 ? accent : 'green');
+      } catch (e) {
+        document.documentElement.setAttribute('data-theme', 'light');
+      }
+    })();
+  </script>
+  <link rel="stylesheet" href="./css/app.css">
+  <style>
+    html, body { background: transparent !important; }
+    body.radial-body {
+      margin: 0;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      -webkit-user-select: none;
+      user-select: none;
+      cursor: default;
+    }
+    .radial { position: relative; width: 100vw; height: 100vh; }
+    .radial svg { display: block; width: 100%; height: 100%; overflow: visible; }
+    .radial-sector path { fill: var(--card); fill-opacity: 0.96; stroke: var(--line-strong); stroke-width: 1; }
+    .radial-sector text { fill: var(--text); font-size: 12px; font-weight: 600; pointer-events: none; }
+    .radial-sector.is-empty path { fill-opacity: 0.55; stroke-dasharray: 3 4; }
+    .radial-sector.is-empty text { fill: var(--muted-2); font-weight: 500; }
+    .radial-sector.is-hot path { fill: #2E5E4E; fill-opacity: 0.98; stroke: #2E5E4E; }
+    .radial-sector.is-hot text { fill: #FFFFFF; }
+    .radial-ring { fill: none; stroke: var(--line-strong); stroke-width: 1; opacity: 0.6; }
+    .radial-center {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      width: 112px;
+      height: 112px;
+      border-radius: 50%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      background: var(--card);
+      border: 1px solid var(--line-strong);
+      box-shadow: 0 8px 26px rgba(0, 0, 0, 0.28);
+      pointer-events: none;
+      text-align: center;
+      padding: 6px;
+      box-sizing: border-box;
+    }
+    .radial-center-icon { width: 22px; height: 22px; color: var(--accent-ink); display: grid; place-items: center; }
+    .radial-center-icon svg { width: 20px; height: 20px; }
+    .radial-center-name { font-size: 12px; font-weight: 700; color: var(--text); line-height: 1.25; word-break: keep-all; }
+    .radial-center-hint { font-size: 11px; color: var(--muted-2); }
+  </style>
+</head>
+<body class="radial-body">
+  <div class="radial" id="radial" role="menu" aria-label="원형 퀵 런처"></div>
+  <script type="module" src="./js/radial.js"></script>
+</body>
+</html>
