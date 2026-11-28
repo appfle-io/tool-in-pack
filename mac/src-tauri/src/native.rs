@@ -16,7 +16,8 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, Output, Stdio};
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tauri::AppHandle;
@@ -276,7 +277,7 @@ pub fn img_heic_to_png(data: String) -> Result<tauri::ipc::Response, String> {
     let target = dir.join("photo.png");
     fs::write(&source, &bytes).map_err(|error| format!("이미지를 쓰지 못했습니다: {error}"))?;
 
-    let output = Command::new("/usr/bin/sips")
+    let child = Command::new("/usr/bin/sips")
         .args(["-s", "format", "png"])
         .arg(&source)
         .arg("--out")
@@ -284,11 +285,16 @@ pub fn img_heic_to_png(data: String) -> Result<tauri::ipc::Response, String> {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
-        .output()
+        .spawn()
         .map_err(|error| {
             let _ = fs::remove_dir_all(&dir);
             format!("HEIC 변환기를 실행하지 못했습니다: {error}")
         })?;
+    // 15초 안에 끝나지 않으면 끊는다 — 큰 사진이라도 sips 는 금방 끝난다.
+    let output = run_with_timeout(child, Duration::from_secs(15)).map_err(|error| {
+        let _ = fs::remove_dir_all(&dir);
+        error
+    })?;
     if !output.status.success() || !target.is_file() {
         let text = String::from_utf8_lossy(&output.stderr).trim().to_string();
         let _ = fs::remove_dir_all(&dir);
@@ -301,4 +307,30 @@ pub fn img_heic_to_png(data: String) -> Result<tauri::ipc::Response, String> {
     let png = fs::read(&target).map_err(|error| format!("바꾼 이미지를 읽지 못했습니다: {error}"))?;
     let _ = fs::remove_dir_all(&dir);
     Ok(tauri::ipc::Response::new(png))
+}
+
+/// 자식 프로세스를 `limit` 안에 기다린다 — 넘으면 죽이고 오류로 알린다.
+fn run_with_timeout(mut child: Child, limit: Duration) -> Result<Output, String> {
+    let started = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => {
+                return child
+                    .wait_with_output()
+                    .map_err(|error| format!("변환기 결과를 읽지 못했습니다: {error}"))
+            }
+            Ok(None) if started.elapsed() < limit => {
+                std::thread::sleep(Duration::from_millis(40));
+            }
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err("HEIC 변환이 너무 오래 걸려 멈췄습니다".to_string());
+            }
+            Err(error) => {
+                let _ = child.kill();
+                return Err(format!("변환기 상태를 읽지 못했습니다: {error}"));
+            }
+        }
+    }
 }
