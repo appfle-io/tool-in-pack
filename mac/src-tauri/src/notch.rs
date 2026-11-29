@@ -288,6 +288,41 @@ fn configure_panel(win: &tauri::WebviewWindow) -> bool {
     true
 }
 
+/// v1.34.1 — Dock 아이콘(활성화 정책)을 켜고 끈다. 메인 창이 열려 있을 때만 Dock 에 보인다.
+///
+/// 패널 설정(NonactivatingPanel · CanJoinAllSpaces · FullScreenAuxiliary · orderFrontRegardless)만으로는
+/// 모자랐다. macOS 는 **Dock 아이콘이 있는 일반 앱(Regular)** 의 창을 다른 앱의 전체화면 Space 에
+/// 올려 주지 않아, 전체화면 앱 위에서 단축키를 누르면 검색·클립보드·모듈 창이 데스크톱 Space 에 떴다.
+/// 그래서 패널을 띄우기 **직전에** 에이전트 앱(Accessory)으로 바꾸고, 메인 창을 열 때 Regular 로 돌린다.
+/// Tauri 의 AppHandle::set_activation_policy 는 이벤트 루프로 메시지만 보내 orderFront 보다 늦게
+/// 걸릴 수 있으므로, 메인 스레드에서는 NSApplication 에 바로 건다.
+#[cfg(target_os = "macos")]
+pub fn set_dock_shown(app: &tauri::AppHandle, shown: bool) {
+    use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    // 시작할 때 메인 창이 보이므로 Regular(true)에서 출발한다.
+    static SHOWN: AtomicBool = AtomicBool::new(true);
+    if SHOWN.swap(shown, Ordering::SeqCst) == shown {
+        return;
+    }
+    if let Some(mtm) = objc2::MainThreadMarker::new() {
+        let policy = if shown {
+            NSApplicationActivationPolicy::Regular
+        } else {
+            NSApplicationActivationPolicy::Accessory
+        };
+        NSApplication::sharedApplication(mtm).setActivationPolicy(policy);
+    } else {
+        let policy = if shown {
+            tauri::ActivationPolicy::Regular
+        } else {
+            tauri::ActivationPolicy::Accessory
+        };
+        let _ = app.set_activation_policy(policy);
+    }
+}
+
 /// 전체화면 Space 에서도 남는 창 동작 — pin 과 order_front 가 함께 쓴다.
 #[cfg(target_os = "macos")]
 fn nonactivating_behavior() -> objc2_app_kit::NSWindowCollectionBehavior {
@@ -525,6 +560,9 @@ pub fn pin(_win: &tauri::WebviewWindow) -> bool {
 pub fn pin_search(_win: &tauri::WebviewWindow) -> bool {
     false
 }
+
+#[cfg(not(target_os = "macos"))]
+pub fn set_dock_shown(_app: &tauri::AppHandle, _shown: bool) {}
 
 #[cfg(not(target_os = "macos"))]
 pub fn pin_radial(_win: &tauri::WebviewWindow) -> bool {

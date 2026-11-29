@@ -659,13 +659,48 @@ await page.waitForTimeout(80);
 check('검색 — Esc 로 캐처만 취소(시트 유지)', await sheetOpen());
 check('검색 — Esc 뒤 버튼 복귀', (await changeBtn.textContent()) === '변경');
 
-// 실제 변경
+// v1.34.1 — 기본값은 자판 이름과 함께 [⌥ Option] [Space]
+check('v1.34.1 — 검색 단축키에 키 이름', (await chip.textContent()).includes('Option') && (await chip.textContent()).includes('Space'), await chip.textContent());
+check('v1.34.1 — 기본값이면 기본값 버튼 숨김', await page.locator('.shortcut-reset').isHidden());
+
+// v1.34.1 — Shift+글자·맨 글자는 안내만 하고 계속 기다린다(등록 호출 없음).
+const searchCallsBefore = (await calls('set_search_shortcut')).length;
 await changeBtn.click();
+await page.keyboard.press('Shift+K');
+await page.waitForTimeout(150);
+check('v1.34.1 — 검색 단축키 Shift+글자는 거절', (await calls('set_search_shortcut')).length === searchCallsBefore);
+check('v1.34.1 — 검색 단축키 거절 안내', (await page.locator('.search-shortcut-hint').textContent()).includes('함께 누르세요'),
+  await page.locator('.search-shortcut-hint').textContent());
+await page.keyboard.press('k');
+await page.waitForTimeout(150);
+check('v1.34.1 — 검색 단축키 맨 글자도 거절', (await calls('set_search_shortcut')).length === searchCallsBefore);
+check('v1.34.1 — 거절 뒤에도 계속 기다림', (await changeBtn.textContent()) === '취소');
+
+// 실제 변경 — ★ v1.34.1 Control 을 누르면 Control 로 등록(예전에는 CmdOrCtrl = ⌘ 로 바뀌었다)
 await page.keyboard.press('Control+Shift+K');
 await page.waitForTimeout(250);
 const searchCall = await lastCall('set_search_shortcut');
-check('검색 — 새 단축키 등록 호출', searchCall?.args.accelerator === 'CmdOrCtrl+Shift+KeyK', JSON.stringify(searchCall && searchCall.args));
-check('검색 — 새 단축키 저장', (await page.evaluate(() => localStorage.getItem('tip.searchShortcut.v1'))) === 'CmdOrCtrl+Shift+KeyK');
+check('v1.34.1 — 검색 단축키 Ctrl 은 Control 로 등록', searchCall?.args.accelerator === 'Control+Shift+KeyK', JSON.stringify(searchCall && searchCall.args));
+check('검색 — 새 단축키 저장', (await page.evaluate(() => localStorage.getItem('tip.searchShortcut.v1'))) === 'Control+Shift+KeyK');
+const searchCapText = (await page.locator('.search-section .search-shortcut-chip').textContent()).replace(/\s+/g, '');
+check('v1.34.1 — 바뀐 검색 단축키를 Ctrl·Shift 이름으로', searchCapText.includes('Ctrl') && searchCapText.includes('Shift')
+  && !searchCapText.includes('control') && searchCapText.endsWith('K'), searchCapText);
+check('v1.34.1 — 바꾼 뒤 기본값 버튼', await page.locator('.shortcut-reset').isVisible());
+
+// Command 는 Command 로
+await page.locator('.search-section .shortcut-change').click();
+await page.keyboard.press('Meta+Alt+J');
+await page.waitForTimeout(250);
+check('v1.34.1 — 검색 단축키 Command 는 Command 로 등록', (await lastCall('set_search_shortcut'))?.args.accelerator === 'Command+Alt+KeyJ',
+  JSON.stringify((await lastCall('set_search_shortcut'))?.args));
+
+// 기본값으로 되돌리기 → 다시 Control+Shift+K (아래 모듈 충돌 확인에 쓴다)
+await page.locator('.shortcut-reset').click();
+await page.waitForTimeout(250);
+check('v1.34.1 — 검색 단축키 기본값으로 되돌리기', (await page.evaluate(() => localStorage.getItem('tip.searchShortcut.v1'))) === 'Alt+Space');
+await page.locator('.search-section .shortcut-change').click();
+await page.keyboard.press('Control+Shift+K');
+await page.waitForTimeout(250);
 
 // 검색 대상 7종
 const scopeRows = page.locator('.mb-section', { hasText: '검색 대상' }).locator('.mb-row');
@@ -685,6 +720,18 @@ await restartSwitch.click();
 await page.waitForTimeout(150);
 check('검색 — 시스템 명령 토글 저장', (await stored('tip.systemCommands.v1')).restart === true);
 check('검색 — Rust 에 설정 전달', JSON.stringify((await lastCall('set_system_commands'))?.args.settings?.restart) === 'true', JSON.stringify((await lastCall('set_system_commands'))?.args));
+check('v1.34.1 — 켰다는 토스트 맞춤법', (await toastText()).includes('재시동 명령을 켰습니다'), await toastText());
+check('v1.34.1 — 되돌릴 수 없는 명령 소제목', (await systemSection.locator('.sheet-subhead').count()) === 1);
+// v1.34.1 — 검색 대상에서 시스템 명령을 끄면 아래 묶음이 흐려지고 스위치가 잠긴다.
+const systemScopeRow = page.locator('.mb-section', { hasText: '검색 대상' }).locator('.mb-row', { hasText: '시스템 명령' });
+await systemScopeRow.locator('.switch').click();
+await page.waitForTimeout(200);
+check('v1.34.1 — 검색 대상 끄면 시스템 명령 흐림', await page.evaluate(() => document.querySelector('.sys-section')?.classList.contains('is-off')));
+check('v1.34.1 — 검색 대상 끄면 스위치 잠김', await page.evaluate(() => [...document.querySelectorAll('.sys-section .switch')].every((node) => node.disabled)));
+check('v1.34.1 — 시스템 명령 꺼짐 안내', (await page.locator('.sys-off-note').count()) === 1);
+await page.locator('.mb-section', { hasText: '검색 대상' }).locator('.mb-row', { hasText: '시스템 명령' }).locator('.switch').click();
+await page.waitForTimeout(200);
+check('v1.34.1 — 다시 켜면 스위치 살아남', await page.evaluate(() => [...document.querySelectorAll('.sys-section .switch')].every((node) => !node.disabled)));
 
 /* ------------------------------ 모듈 탭 ------------------------------ */
 
@@ -738,39 +785,56 @@ check('클립보드 — 다시 켜면 저장', (await stored('tip.featureValues.
 await page.click('.sheet-back');
 await page.waitForTimeout(150);
 
-// 모듈 하나 — 한 글자 단축키
-await page.click('.sheet-module-row:has-text("스티커")');
-await page.waitForTimeout(120);
-const letterInput = page.locator('.shortcut-letter').first();
-check('모듈 — 한 글자 입력칸', await letterInput.count() === 1);
-await letterInput.fill('S');
-await page.waitForTimeout(250);
-check('모듈 — 글자 저장', (await stored('tip.shortcutLetters.v1'))?.['sticky:new'] === 'S', JSON.stringify(await stored('tip.shortcutLetters.v1')));
+// v1.34.1 — 단축키 지도: 숫자 1줄 + 자판 3줄 = 36칸. 기본 글자(녹음 R·M·O, 노치 H)가 '쓰는 중'.
+check('v1.34.1 — 단축키 지도 36칸', (await page.locator('.km-key').count()) === 36, String(await page.locator('.km-key').count()));
+check('v1.34.1 — 지도에 기본 글자 R 쓰는 중', await page.locator('.km-key.is-used[data-letter="R"]').count() === 1);
+check('v1.34.1 — 지도에 검색 단축키 K 도 쓰는 중', await page.locator('.km-key.is-used[data-letter="K"]').count() === 1);
+check('v1.34.1 — 모듈 목록이 분류로 묶임', (await page.locator('.sheet-module-list .sheet-subhead').count()) >= 5);
+check('v1.34.1 — 빈 모듈에 추천 글자', (await page.locator('.sheet-module-list .shortcut-suggest').count()) > 5,
+  String(await page.locator('.sheet-module-list .shortcut-suggest').count()));
+
+// 모듈 하나 — ★ v1.34.1 목록에서 바로, 한글 입력 상태(key 'ㄴ', code KeyS)로 정한다.
+check('v1.34.1 — 입력칸 없음', (await page.locator('.shortcut-letter').count()) === 0);
+const stickyChip = page.locator('.sheet-module-line[data-module-id="sticky-notes"] .shortcut-capture');
+await stickyChip.click();
+check('v1.34.1 — 칩을 누르면 키를 기다림', (await stickyChip.textContent()).includes('글자 키'), await stickyChip.textContent());
+await page.evaluate(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ㄴ', code: 'KeyS', bubbles: true, cancelable: true })));
+await page.waitForTimeout(300);
+check('v1.34.1 — 한글 입력 상태에서도 S 로 등록', (await stored('tip.shortcutLetters.v1'))?.['sticky:new'] === 'S', JSON.stringify(await stored('tip.shortcutLetters.v1')));
 const shortcutCall = await lastCall('set_module_shortcuts');
 check('모듈 — 조합해 등록 호출', JSON.stringify((shortcutCall?.args.items || []).filter(([key]) => key === 'sticky:new')) === JSON.stringify([['sticky:new', 'Control+Shift+KeyS']]), JSON.stringify(shortcutCall && shortcutCall.args.items));
+check('v1.34.1 — 토스트에 Ctrl·Shift 이름', (await toastText()).includes('Ctrl + Shift + S'), await toastText());
 
-// 중복 글자
-await page.click('.sheet-back');
+// 중복 글자 — 모듈 화면에서. 거절하고 다음 키를 계속 기다린다. Esc 는 칩만 풀고 시트는 그대로.
 await page.click('.sheet-module-row:has-text("타이머")');
-await page.waitForTimeout(120);
-const timerLetter = page.locator('.shortcut-letter').first();
-await timerLetter.fill('S');
-await page.waitForTimeout(200);
+await page.waitForTimeout(150);
+const timerChip = page.locator('.shortcut-capture[data-action="timer"]');
+await timerChip.click();
+await page.keyboard.press('s');
+await page.waitForTimeout(250);
 check('모듈 — 중복 글자는 거절', !(await stored('tip.shortcutLetters.v1')).timer, JSON.stringify(await stored('tip.shortcutLetters.v1')));
 check('모듈 — 중복 안내 토스트', (await toastText()).includes('이미 씁니다'), await toastText());
-await timerLetter.fill('T');
+check('v1.34.1 — 중복이면 계속 기다림', await page.locator('.shortcut-capture[data-action="timer"].is-capturing').count() === 1);
+// ★ 빠른 실행 검색(Control+Shift+K)과 같은 조합은 모듈에 줄 수 없다.
+await page.keyboard.press('k');
 await page.waitForTimeout(250);
+check('v1.34.1 — 검색 단축키와 겹치면 모듈에 못 줌', !(await stored('tip.shortcutLetters.v1')).timer && (await toastText()).includes('빠른 실행 검색'), await toastText());
+await page.keyboard.press('Escape');
+await page.waitForTimeout(120);
+check('v1.34.1 — Esc 는 칩만 풀고 시트 유지', await sheetOpen() && (await page.locator('.shortcut-capture.is-capturing').count()) === 0);
+await page.locator('.shortcut-capture[data-action="timer"]').click();
+await page.keyboard.press('t');
+await page.waitForTimeout(300);
 check('모듈 — 다른 글자는 등록', (await stored('tip.shortcutLetters.v1')).timer === 'T');
 
-// v1.15.1 — 목록으로 돌아오면 단축키가 있는 모듈이 위로 오고 오른쪽에 단축키가 보인다.
+// 목록으로 돌아오면 — 동작 하나인 모듈(스티커·타이머)은 줄 옆 칩, 여러 동작(녹음)·창 분할은 줄 안 표시.
 await page.click('.sheet-back');
 await page.waitForTimeout(200);
-const firstRowText = await page.locator('.sheet-module-list .sheet-module-row').first().textContent();
-check('모듈 — 단축키 있는 모듈이 위로', firstRowText.includes('스티커') || firstRowText.includes('타이머') || firstRowText.includes('녹음'), firstRowText.trim().slice(0, 24));
+const inlineTexts = await page.locator('.sheet-module-line .shortcut-capture.is-set').allTextContents();
+check('v1.34.1 — 목록 칩에 ⌃⇧S·⌃⇧T', inlineTexts.some((text) => text.includes('S')) && inlineTexts.some((text) => text.includes('T')), JSON.stringify(inlineTexts));
 const badgeTexts = await page.locator('.sheet-module-row .module-shortcut').allTextContents();
 // v1.33.0 — 창 분할(←) 칩이 함께 보인다.
-check('모듈 — 단축키 표시(⌃⇧S 등)', badgeTexts.length === 4 && badgeTexts.some((text) => text.includes('S'))
-  && badgeTexts.some((text) => text.includes('←')), JSON.stringify(badgeTexts));
+check('모듈 — 단축키 표시(녹음·창 분할)', badgeTexts.length === 2 && badgeTexts.some((text) => text.includes('←')), JSON.stringify(badgeTexts));
 await page.click('.sheet-chip:has-text("단축키 있음만")');
 await page.waitForTimeout(150);
 check('모듈 — 단축키 있음만 필터(4개)', (await page.locator('.sheet-module-row').count()) === 4, String(await page.locator('.sheet-module-row').count()));
@@ -885,7 +949,7 @@ check('녹음 — 삭제 뒤 목록 1개', (await page.locator('.vr-item').count
 await openSettings('modules');
 await page.click('.sheet-module-row:has-text("녹음")');
 await page.waitForTimeout(250);
-check('녹음 — 설정에 단축키 항목(기본 R)', (await page.locator('.shortcut-letter').first().inputValue()) === 'R', await page.locator('.shortcut-letter').first().inputValue());
+check('녹음 — 설정에 단축키 항목(기본 R)', (await page.locator('.shortcut-capture').first().textContent()).endsWith('R'), await page.locator('.shortcut-capture').first().textContent());
 check('녹음 — 설정에 동작 이름', (await page.locator('.sheet-body').textContent()).includes('녹음 시작 / 중지'));
 await page.keyboard.press('Escape');
 await page.waitForTimeout(300);
@@ -2746,20 +2810,27 @@ await notchShortcutPage.click('#settings-btn');
 await notchShortcutPage.waitForTimeout(400);
 await notchShortcutPage.click('.sheet-tab[data-tab="menunotch"]');
 await notchShortcutPage.waitForTimeout(500);
-const notchShortcut = await notchShortcutPage.evaluate(() => {
+// ★ v1.34.1 — 글자 입력칸(.shortcut-letter) 대신 [정하기] 칩을 누르고 키를 누른다.
+const NOTCH_CHIP = '.notch-shortcut-section .shortcut-capture[data-action="notch:toggle"]';
+const notchChipState = () => notchShortcutPage.evaluate((selector) => {
+  const chip = document.querySelector(selector);
+  return { exists: !!chip, set: !!chip && chip.classList.contains('is-set'), text: chip ? chip.textContent : '', aria: chip ? chip.getAttribute('aria-label') || '' : '' };
+}, NOTCH_CHIP);
+const notchShortcut = await notchShortcutPage.evaluate((selector) => {
   const section = document.querySelector('.notch-shortcut-section');
-  const input = section ? section.querySelector('.shortcut-letter') : null;
+  const chip = section ? section.querySelector(selector.replace('.notch-shortcut-section ', '')) : null;
   const calls = window.__TIP_CALLS__.filter((call) => call.command === 'set_module_shortcuts');
   return {
-    exists: !!section,
-    letter: input ? input.value : null,
-    chip: section ? section.querySelector('.shortcut-prefix-chip')?.textContent || '' : '',
+    exists: !!section && !!chip,
+    noInput: !section || !section.querySelector('.shortcut-letter'),
+    text: chip ? chip.textContent : '',
+    aria: chip ? chip.getAttribute('aria-label') || '' : '',
     stored: JSON.parse(localStorage.getItem('tip.shortcutLetters.v1') || '{}'),
     lastItems: calls.length ? calls[calls.length - 1].args.items : [],
   };
-});
-check('v1.17.2 — 설정 → 노치에 숨기기 단축키', notchShortcut.exists && notchShortcut.letter === 'H', JSON.stringify(notchShortcut));
-check('v1.17.2 — 공통 조합 + 기본 H 로 등록', notchShortcut.chip.includes('Ctrl') && notchShortcut.stored['notch:toggle'] === 'H'
+}, NOTCH_CHIP);
+check('v1.17.2 — 설정 → 노치에 숨기기 단축키(칩, 입력칸 없음)', notchShortcut.exists && notchShortcut.noInput && notchShortcut.text.endsWith('H'), JSON.stringify(notchShortcut));
+check('v1.17.2 — 공통 조합 + 기본 H 로 등록', notchShortcut.aria.includes('Ctrl') && notchShortcut.stored['notch:toggle'] === 'H'
   && notchShortcut.lastItems.some(([key, accelerator]) => key === 'notch:toggle' && accelerator === 'Control+Shift+KeyH'),
   JSON.stringify({ stored: notchShortcut.stored, items: notchShortcut.lastItems }));
 
@@ -2773,28 +2844,30 @@ await notchShortcutPage.click('#settings-btn');
 await notchShortcutPage.waitForTimeout(400);
 await notchShortcutPage.click('.sheet-tab[data-tab="menunotch"]');
 await notchShortcutPage.waitForTimeout(450);
-const duplicateStart = await notchShortcutPage.evaluate(() => document.querySelector('.notch-shortcut-section .shortcut-letter').value);
-check('v1.17.2 — H 가 이미 쓰이면 비워 두고 직접 고르게', duplicateStart === '', duplicateStart);
-await notchShortcutPage.fill('.notch-shortcut-section .shortcut-letter', 'H');
+const duplicateStart = await notchChipState();
+check('v1.17.2 — H 가 이미 쓰이면 비워 두고 직접 고르게', duplicateStart.exists && !duplicateStart.set && duplicateStart.text === '정하기', JSON.stringify(duplicateStart));
+await notchShortcutPage.click(NOTCH_CHIP);
+await notchShortcutPage.keyboard.press('h');
 await notchShortcutPage.waitForTimeout(350);
-const duplicate = await notchShortcutPage.evaluate(() => ({
+const duplicate = await notchShortcutPage.evaluate((selector) => ({
   toast: document.querySelector('.toast')?.textContent || '',
-  letter: document.querySelector('.notch-shortcut-section .shortcut-letter').value,
+  capturing: !!document.querySelector(`${selector}.is-capturing`),
   stored: JSON.parse(localStorage.getItem('tip.shortcutLetters.v1') || '{}'),
-}));
-check('v1.17.2 — 다른 모듈이 쓰는 글자는 중복 등록 안 함', duplicate.letter === '' && !duplicate.stored['notch:toggle']
+}), NOTCH_CHIP);
+check('v1.17.2 — 다른 모듈이 쓰는 글자는 중복 등록 안 함(칩은 계속 기다림)', duplicate.capturing && !duplicate.stored['notch:toggle']
   && duplicate.toast.includes('타이머'), JSON.stringify(duplicate));
-await notchShortcutPage.fill('.notch-shortcut-section .shortcut-letter', 'J');
+await notchShortcutPage.keyboard.press('j');
 await notchShortcutPage.waitForTimeout(500);
-const changed = await notchShortcutPage.evaluate(() => {
+const changed = await notchShortcutPage.evaluate((selector) => {
   const calls = window.__TIP_CALLS__.filter((call) => call.command === 'set_module_shortcuts');
+  const chip = document.querySelector(selector);
   return {
-    letter: document.querySelector('.notch-shortcut-section .shortcut-letter').value,
+    text: chip ? chip.textContent : '',
     stored: JSON.parse(localStorage.getItem('tip.shortcutLetters.v1') || '{}'),
     items: calls.length ? calls[calls.length - 1].args.items : [],
   };
-});
-check('v1.17.2 — 다른 글자로 바꾸면 바로 등록', changed.letter === 'J' && changed.stored['notch:toggle'] === 'J'
+}, NOTCH_CHIP);
+check('v1.17.2 — 다른 글자로 바꾸면 바로 등록', changed.text.endsWith('J') && changed.stored['notch:toggle'] === 'J'
   && changed.items.some(([key, accelerator]) => key === 'notch:toggle' && accelerator === 'Control+Shift+KeyJ'),
   JSON.stringify(changed));
 

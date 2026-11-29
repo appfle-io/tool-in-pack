@@ -83,6 +83,7 @@ const APP_COMMANDS: &[&str] = &[
     "notch_hover_hold",
     "notch_cursor_inside",
     "open_privacy_settings",
+    "privacy_status",
     "read_shelf_file",
     "set_notch_enabled",
     // 전역 검색·단축키

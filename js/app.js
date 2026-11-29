@@ -21,8 +21,11 @@ import {
   syncShortcuts, actionsFor, valuesFor, getFeatureValue, setFeatureValue,
   getSystemCommandEnabled, setSystemCommandEnabled, syncSystemCommands,
   getShortcutPrefix, setShortcutPrefix, SHORTCUT_PREFIXES, DEFAULT_PREFIX,
-  setShortcutLetter, validShortcutLetter, letterForCode, getShortcutLetters, getShortcutExtras,
+  setShortcutLetter, letterForCode, getShortcutLetters, getShortcutExtras,
   applyModuleValues, filesNoticePending, markFilesNoticeShown, NOTCH_TOGGLE_KEY, NOTCH_TOGGLE_LETTER,
+  // v1.34.1 — 단축키 키 이름 표시 · 충돌 검사 · 추천 글자
+  shortcutParts, shortcutWords, normalizeAccelerator, shortcutOwner, SEARCH_OWNER, RADIAL_OWNER,
+  shortcutConflict, SHORTCUT_PREFIX_NOTES, suggestShortcutLetters, acceleratorForLetter,
 } from './feature-settings.js';
 import { listSnippets } from './snippets.js';
 // v1.33.0 — 메뉴 막대 모듈별 아이콘 7종 + 창 분할 전용 단축키
@@ -1295,6 +1298,7 @@ let sheet = null;
 
 const SUN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
 const MOON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>';
+const AUTO_THEME = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg>';
 
 /* v1.15.5 — 미리보기 색은 css/app.css 의 실제 --accent 값과 같아야 한다(초록 다크 포함).
    12조합(6색 × 라이트/다크) 모두 채움 위 흰 글자가 4.5:1 이상이다. */
@@ -1534,7 +1538,7 @@ function startQuickbarDrag(event, row, handle, save) {
 /* --------------------------- 앱 업데이트 (v1.10.0) --------------------------- */
 
 /** 현재 버전 — sw.js 의 CACHE_VERSION·mac/Cargo.toml 과 함께 올린다. */
-const APP_VERSION = '1.34.0';
+const APP_VERSION = '1.34.1';
 
 /* v1.32.0 — iOS PWA 헛확대 방지: 페이지 전체에서 두 손가락 확대 제스처를 막는다.
    편집·서명·스캔 캔버스는 각자 touch-action: none 으로 한 손가락 그리기를 살린다. */
@@ -1777,14 +1781,14 @@ function notchShortcutSection(render) {
     el('h3', { text: '노치 숨기기 단축키' }),
     el('p', {
       class: 'mb-note',
-      text: `모듈 단축키와 같은 공통 조합(${prettyShortcut(getShortcutPrefix())}) + 한 글자입니다. 누를 때마다 노치가 숨고 다시 나타납니다. 기본은 ${NOTCH_TOGGLE_LETTER} 입니다.`,
+      text: `모듈 단축키와 같은 공통 조합(${shortcutWords(getShortcutPrefix())}) + 한 글자입니다. 누를 때마다 노치가 숨고 다시 나타납니다. 기본은 ${NOTCH_TOGGLE_LETTER} 입니다.`,
     }),
     shortcutRow({
       key: NOTCH_TOGGLE_KEY,
       label: '노치 숨기기/보이기',
       hint: letter
         ? '숨기면 알약과 판이 사라지고, 다시 누르면 숨기기 전 상태로 돌아옵니다.'
-        : '아직 글자가 없습니다. 한 글자를 정해 주세요. 전역 검색 단축키(⌥Space)는 [검색] 탭에서 따로 정합니다.',
+        : '아직 글자가 없습니다. [정하기]를 누르고 글자 키를 누르세요.',
     }, render),
   ]);
 }
@@ -1938,6 +1942,37 @@ const PRIVACY_ITEMS = [
   },
 ];
 
+/** v1.34.1 — 권한 상태 표시. Rust privacy_status 가 돌려주는 값 → 배지 글자·색. */
+const PERMISSION_STATES = {
+  granted: { text: '허용됨', tone: 'ok' },
+  denied: { text: '꺼짐', tone: 'no' },
+  restricted: { text: '제한됨', tone: 'no' },
+  notDetermined: { text: '아직 묻지 않음', tone: 'muted' },
+  unknown: { text: '직접 확인', tone: 'warn' },
+};
+
+/** 화면에 있는 권한 배지를 지금 상태로 다시 칠한다 — 시스템 설정에서 돌아왔을 때도 부른다. */
+async function refreshPermissionBadges() {
+  const badges = [...document.querySelectorAll('.perm-state[data-kind]')];
+  if (!badges.length || !TAURI) return;
+  let status = null;
+  try {
+    status = await invokeTauri('privacy_status');
+  } catch (error) {
+    console.warn('[TIP permission] status:', error);
+  }
+  badges.forEach((badge) => {
+    const value = status && typeof status === 'object' ? status[badge.dataset.kind] : null;
+    const state = PERMISSION_STATES[value];
+    badge.hidden = !state;
+    if (!state) return;
+    badge.textContent = state.text;
+    badge.dataset.tone = state.tone;
+  });
+}
+
+if (TAURI) window.addEventListener('focus', () => { refreshPermissionBadges(); });
+
 /** Mac 앱 — macOS 시스템 설정의 개인정보 보호 항목을 바로 여는 그룹. */
 function permissionSection() {
   const rows = PRIVACY_ITEMS.map(({ kind, label, hint }) => {
@@ -1946,6 +1981,7 @@ function permissionSection() {
       type: 'button',
       text: '시스템 설정 열기',
     });
+    const badge = el('span', { class: 'perm-state', 'data-kind': kind, hidden: 'hidden' });
     btn.addEventListener('click', async () => {
       try {
         await invokeTauri('open_privacy_settings', { kind });
@@ -1961,11 +1997,14 @@ function permissionSection() {
         el('b', { text: label }),
         el('i', { class: 'notch-hint', text: hint }),
       ]),
-      btn,
+      el('span', { class: 'perm-actions' }, [badge, btn]),
     ]);
   });
 
-  return el('div', { class: 'sheet-section mb-section perm-section' }, [
+  // 그린 뒤 상태를 읽어 배지를 채운다(못 읽으면 배지는 숨긴 채로 둔다).
+  setTimeout(refreshPermissionBadges, 0);
+
+  return el('div', { class: 'sheet-section mb-section perm-section perm-privacy' }, [
     el('h3', { text: 'macOS 권한 설정' }),
     el('p', {
       class: 'mb-note',
@@ -2051,21 +2090,55 @@ function microphoneSection() {
 
 const MODIFIER_KEYS = new Set(['Meta', 'Control', 'Alt', 'Shift', 'CapsLock', 'Fn']);
 
-/** 키 이벤트 → Tauri accelerator ('Alt+Space', 'CmdOrCtrl+Shift+KeyK'). */
+const ACCELERATOR_CODES = /^(Key[A-Z]|Digit[0-9]|F[1-9]|F1[0-2]|Space|Enter|Backslash|Slash|Comma|Period|Semicolon|Quote|BracketLeft|BracketRight|Minus|Equal|Backquote)$/;
+
+/** 키 이벤트 → Tauri accelerator ('Alt+Space', 'Control+Shift+KeyK').
+ *  v1.34.1 — 예전에는 Control 과 Command 를 모두 'CmdOrCtrl'(Mac 에서는 ⌘)로 적어서,
+ *  ⌃⇧K 를 눌러도 ⌘⇧K 로 등록됐다. 이제 누른 키 그대로 적는다.
+ *  Shift 하나나 맨 글자는 타자를 칠 때 쓰는 키라 전역 단축키로 받지 않는다(F1~F12 는 예외). */
 function acceleratorOf(event) {
   if (MODIFIER_KEYS.has(event.key)) return null;
   let code = event.code || '';
   // v1.29.0 — 숫자 키패드도 같은 숫자로 본다(Numpad0~9 → Digit0~9).
   if (/^Numpad[0-9]$/.test(code)) code = `Digit${code.slice(6)}`;
-  const allowed = /^(Key[A-Z]|Digit[0-9]|F[1-9]|F1[0-2]|Space|Enter|Backslash|Slash|Comma|Period|Semicolon|Quote|BracketLeft|BracketRight|Minus|Equal|Backquote)$/;
-  if (!allowed.test(code)) return null;
+  if (!ACCELERATOR_CODES.test(code)) return null;
+  const strong = event.metaKey || event.ctrlKey || event.altKey;
+  if (!strong && !/^F\d+$/.test(code)) return null;
   const parts = [];
-  if (event.metaKey || event.ctrlKey) parts.push('CmdOrCtrl');
+  if (event.metaKey) parts.push('Command');
+  if (event.ctrlKey) parts.push('Control');
   if (event.altKey) parts.push('Alt');
   if (event.shiftKey) parts.push('Shift');
-  if (!parts.length) return null;
   parts.push(code);
   return parts.join('+');
+}
+
+/** acceleratorOf 가 받지 않은 키에 대한 안내 — 조합 키만 누르는 중이면 ''. (v1.34.1) */
+function acceleratorProblem(event) {
+  if (MODIFIER_KEYS.has(event.key)) return '';
+  const code = /^Numpad[0-9]$/.test(event.code || '') ? 'Digit0' : (event.code || '');
+  if (!ACCELERATOR_CODES.test(code)) return '이 키는 쓸 수 없습니다. 글자, 숫자, Space, F1~F12 중에서 고르세요';
+  return 'Command, Ctrl, Option 중 하나와 함께 누르세요 (예: Option + Space)';
+}
+
+/** 단축키를 Mac 자판처럼 그린다 — [⌃ Ctrl] [⇧ Shift] [S]. 기호만으로는 무슨 키인지 헷갈려서(v1.34.1). */
+function shortcutCaps(accelerator) {
+  const words = shortcutWords(accelerator);
+  const holder = el('span', { class: 'key-caps', 'aria-label': words, title: words });
+  shortcutParts(accelerator).forEach(({ symbol, name, modifier }) => {
+    holder.append(el('kbd', { class: `key-cap${modifier ? ' is-mod' : ''}`, 'aria-hidden': 'true' }, [
+      modifier ? el('span', { class: 'key-cap-sym', text: symbol }) : null,
+      name,
+    ]));
+  });
+  return holder;
+}
+
+/** 충돌 상대 이름 — 모듈·창 분할·빠른 실행 검색·원형 퀵 런처. */
+function ownerName(owner) {
+  if (owner === SEARCH_OWNER) return '빠른 실행 검색';
+  if (owner === RADIAL_OWNER) return '원형 퀵 런처';
+  return String(owner).startsWith('snap:') ? snapActionName(owner) : actionLabel(owner);
 }
 
 function searchSection(rerenderSheet) {
@@ -2073,9 +2146,19 @@ function searchSection(rerenderSheet) {
   let capturing = false;
   let onKey = null;
 
-  const chip = el('kbd', { class: 'shortcut-chip', text: prettyShortcut(current) });
+  // v1.34.1 — [⌥ Option] [Space] 처럼 키 이름을 함께 보여 주고, 잘못 누른 키는 이유를 알려 준다.
+  const chip = el('span', { class: 'shortcut-chip search-shortcut-chip' }, shortcutCaps(current));
   const changeBtn = el('button', { class: 'primary-btn ghost shortcut-change', type: 'button', text: '변경' });
   const openBtn = el('button', { class: 'icon-btn shortcut-open', type: 'button', text: '열기' });
+  const resetBtn = el('button', { class: 'icon-btn shortcut-open shortcut-reset', type: 'button', text: '기본값' });
+  resetBtn.hidden = normalizeAccelerator(current) === normalizeAccelerator(SEARCH_SHORTCUT_DEFAULT);
+  const hint = el('p', { class: 'op-note search-shortcut-hint', 'aria-live': 'polite' });
+  const showDefault = () => {
+    hint.textContent = normalizeAccelerator(getSearchShortcut()) === normalizeAccelerator(SEARCH_SHORTCUT_DEFAULT)
+      ? '열린 검색창은 Esc 로 닫습니다.'
+      : `기본값은 ${shortcutWords(SEARCH_SHORTCUT_DEFAULT)} 입니다. 열린 검색창은 Esc 로 닫습니다.`;
+  };
+  showDefault();
 
   // stop 은 클릭 핸들러 밖에서 만든다 — 핸들러 안에서 const 로 두면 '취소'로 다시 눌렀을 때
   // 첫 줄에서 stop 을 먼저 만져 TDZ 오류가 나고, 그 오류로 취소가 듣지 않는다.
@@ -2083,9 +2166,31 @@ function searchSection(rerenderSheet) {
     capturing = false;
     if (onKey) document.removeEventListener('keydown', onKey, true);
     onKey = null;
-    chip.textContent = prettyShortcut(getSearchShortcut());
+    chip.replaceChildren(shortcutCaps(getSearchShortcut()));
     chip.classList.remove('is-capturing');
     changeBtn.textContent = '변경';
+    showDefault();
+  };
+
+  /** 등록 — 다른 단축키와 겹치면 미리 막는다(겹치면 한쪽이 조용히 등록되지 않는다). */
+  const apply = async (accelerator) => {
+    const owner = shortcutOwner(accelerator, SEARCH_OWNER);
+    if (owner) {
+      hint.textContent = `${shortcutWords(accelerator)} 는 ${ownerName(owner)} 단축키입니다. 다른 조합을 누르세요`;
+      toast(hint.textContent);
+      return false;
+    }
+    try {
+      await invokeTauri('set_search_shortcut', { accelerator });
+      setSearchShortcut(accelerator);
+      toast(`빠른 실행 검색 단축키를 ${shortcutWords(accelerator)} 로 바꿨습니다`);
+      return true;
+    } catch (error) {
+      console.error('[TIP search]', error);
+      hint.textContent = `${shortcutWords(accelerator)} 는 다른 앱이나 macOS 가 쓰고 있어 등록하지 못했습니다. 다른 조합을 누르세요`;
+      toast(hint.textContent);
+      return false;
+    }
   };
 
   changeBtn.addEventListener('click', () => {
@@ -2095,10 +2200,13 @@ function searchSection(rerenderSheet) {
       stop();
       return;
     }
+    stopShortcutCapture();
     capturing = true;
     chip.textContent = '새 단축키를 누르세요';
     chip.classList.add('is-capturing');
     changeBtn.textContent = '취소';
+    hint.textContent = 'Command, Ctrl, Option 중 하나와 함께 누르세요. Esc 로 취소합니다.';
+    let busy = false;
     onKey = async (event) => {
       if (event.key === 'Escape') {
         event.preventDefault();
@@ -2108,21 +2216,32 @@ function searchSection(rerenderSheet) {
         return;
       }
       const accelerator = acceleratorOf(event);
-      if (!accelerator) return;
+      if (!accelerator) {
+        // 잘못 누른 키 — 안내만 하고 계속 기다린다(조합 키만 누르는 중이면 그대로 둔다).
+        const problem = acceleratorProblem(event);
+        if (problem) {
+          event.preventDefault();
+          event.stopPropagation();
+          hint.textContent = problem;
+        }
+        return;
+      }
       event.preventDefault();
       event.stopPropagation();
-      try {
-        await invokeTauri('set_search_shortcut', { accelerator });
-        setSearchShortcut(accelerator);
-        toast(`빠른 실행 검색 단축키를 ${prettyShortcut(accelerator)} 로 바꿨습니다`);
-      } catch (error) {
-        console.error('[TIP search]', error);
-        toast('단축키를 등록하지 못했습니다. 다른 조합을 써 보세요.');
-      }
+      if (busy) return;
+      busy = true;
+      const ok = await apply(accelerator);
+      busy = false;
+      if (!ok) return;   // 실패하면 계속 기다린다
       stop();
       if (rerenderSheet) rerenderSheet();
     };
     document.addEventListener('keydown', onKey, true);
+  });
+
+  resetBtn.addEventListener('click', async () => {
+    if (capturing) stop();
+    if (await apply(SEARCH_SHORTCUT_DEFAULT) && rerenderSheet) rerenderSheet();
   });
 
   openBtn.addEventListener('click', () => {
@@ -2140,9 +2259,9 @@ function searchSection(rerenderSheet) {
     }),
     el('div', { class: 'shortcut-row' }, [
       el('div', { class: 'shortcut-keys' }, [chip]),
-      el('div', { class: 'shortcut-actions' }, [changeBtn, openBtn]),
+      el('div', { class: 'shortcut-actions' }, [changeBtn, resetBtn, openBtn]),
     ]),
-    el('p', { class: 'op-note', text: `기본값은 ${prettyShortcut(SEARCH_SHORTCUT_DEFAULT)} 입니다. 열린 검색창은 Esc 로 닫습니다.` }),
+    hint,
   ]);
 }
 
@@ -2408,6 +2527,7 @@ async function runUpdate(info) {
 
 function closeSheet() {
   if (!sheet) return;
+  stopShortcutCapture();
   sheetQuery = '';
   const { backdrop, panel } = sheet;
   sheet = null;
@@ -2438,7 +2558,7 @@ const SHEET_TABS = [
 const TAB_NOTES = {
   general: '테마와 기본 색, 시작, 앱 업데이트, 권한을 정합니다.',
   generalWeb: '테마와 기본 색, 앱 업데이트를 정합니다.',
-  shortcuts: '전역 검색(⌥Space)과 모듈 단축키, 검색 대상을 정합니다.',
+  shortcuts: '빠른 실행 검색과 모듈 단축키, 검색 대상을 정합니다.',
   menunotch: '원형 퀵 런처와 노치·메뉴 막대를 정합니다.',
   data: '백업과 복원, 데이터 처리 안내와 초기화입니다.',
   quickbar: "노치 반원과 전체 보기 '켜 둔 모듈'에 모듈이 놓이는 순서입니다.",
@@ -2536,7 +2656,8 @@ function applySheetSearch() {
   let anyVisible = false;
   body.querySelectorAll('.sheet-section').forEach((section) => {
     const title = (section.querySelector('h3')?.textContent || '').toLowerCase();
-    const rows = [...section.querySelectorAll('.mb-row, .sheet-module-row, .cal-filter-row, .qb-row')];
+    // v1.34.1 — 모듈 줄은 단축키 칩과 함께 .sheet-module-line 으로 감싸져 있다.
+    const rows = [...section.querySelectorAll('.mb-row, .sheet-module-line, .cal-filter-row, .qb-row')];
     if (!q) {
       section.hidden = false;
       rows.forEach((row) => { row.hidden = false; });
@@ -2566,26 +2687,32 @@ function applySheetSearch() {
 
 function generalTab(render) {
   const parts = [sheetNote('general')];
-  const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+  const theme = getTheme() || 'auto';
   const accent = getAccent();
 
-  // 화면 모드
+  // 화면 모드 — v1.34.1 '자동'(macOS·기기 설정 따르기)을 다시 고를 수 있게 세 칸으로.
+  // 예전에는 라이트·다크 둘뿐이라 한 번 고르면 시스템 설정으로 돌아갈 방법이 없었다.
   const seg = el('div', { class: 'sheet-segment', role: 'radiogroup', 'aria-label': '화면 모드' });
-  [['light', '라이트'], ['dark', '다크']].forEach(([id, label]) => {
+  [['auto', '자동', AUTO_THEME], ['light', '라이트', SUN], ['dark', '다크', MOON]].forEach(([id, label, icon]) => {
     const btn = el('button', {
       class: 'sheet-seg',
       type: 'button',
       role: 'radio',
-      'aria-checked': String(dark === (id === 'dark')),
+      'data-theme-mode': id,
+      'aria-checked': String(theme === id),
     });
-    btn.innerHTML = `${id === 'dark' ? MOON : SUN}<span> ${label}</span>`;
+    btn.innerHTML = `${icon}<span> ${label}</span>`;
     btn.addEventListener('click', () => {
-      setTheme(id);
+      setTheme(id === 'auto' ? null : id);
       render();
     });
     seg.append(btn);
   });
-  parts.push(el('div', { class: 'sheet-section' }, el('h3', { text: '화면 모드' }), seg));
+  parts.push(el('div', { class: 'sheet-section' }, [
+    el('h3', { text: '화면 모드' }),
+    seg,
+    theme === 'auto' ? el('p', { class: 'theme-note', text: '기기의 화면 모드를 그대로 따라갑니다.' }) : null,
+  ]));
 
   // 기본 색상
   const swatches = el('div', { class: 'sheet-swatches', role: 'radiogroup', 'aria-label': '기본 색상' });
@@ -2700,13 +2827,13 @@ function radialLauncherSection(render) {
   const current = getRadialShortcut();
   let capturing = false;
   let onKey = null;
-  const chip = el('kbd', { class: 'shortcut-chip', text: prettyShortcut(current) });
+  const chip = el('span', { class: 'shortcut-chip search-shortcut-chip radial-shortcut-chip' }, shortcutCaps(current));
   const changeBtn = el('button', { class: 'primary-btn ghost radial-shortcut-change', type: 'button', text: '변경' });
   const stop = () => {
     capturing = false;
     if (onKey) document.removeEventListener('keydown', onKey, true);
     onKey = null;
-    chip.textContent = prettyShortcut(getRadialShortcut());
+    chip.replaceChildren(shortcutCaps(getRadialShortcut()));
     chip.classList.remove('is-capturing');
     changeBtn.textContent = '변경';
   };
@@ -2724,13 +2851,28 @@ function radialLauncherSection(render) {
         return;
       }
       const accelerator = acceleratorOf(event);
-      if (!accelerator) return;
+      if (!accelerator) {
+        // v1.34.1 — Shift+글자처럼 받지 않는 키는 이유를 알려 주고 계속 기다린다.
+        const problem = acceleratorProblem(event);
+        if (problem) {
+          event.preventDefault();
+          event.stopPropagation();
+          toast(problem);
+        }
+        return;
+      }
       event.preventDefault();
       event.stopPropagation();
+      // v1.34.1 — 빠른 실행 검색·모듈 단축키와 겹치면 한쪽이 조용히 등록되지 않는다 → 미리 막는다.
+      const owner = shortcutOwner(accelerator, RADIAL_OWNER);
+      if (owner) {
+        toast(`${shortcutWords(accelerator)} 는 ${ownerName(owner)} 단축키입니다. 다른 조합을 누르세요`);
+        return;
+      }
       try {
         await invokeTauri('set_radial_shortcut', { accelerator });
         setRadialShortcut(accelerator);
-        toast(`원형 퀵 런처 단축키를 ${prettyShortcut(accelerator)} 로 바꿨습니다`);
+        toast(`원형 퀵 런처 단축키를 ${shortcutWords(accelerator)} 로 바꿨습니다`);
       } catch (error) {
         console.error('[TIP radial]', error);
         toast('단축키를 등록하지 못했습니다. 다른 조합을 써 보세요.');
@@ -2751,7 +2893,7 @@ function radialLauncherSection(render) {
       el('div', { class: 'shortcut-keys' }, [chip]),
       el('div', { class: 'shortcut-actions' }, [changeBtn]),
     ]),
-    el('p', { class: 'op-note', text: `기본값은 ${prettyShortcut(RADIAL_SHORTCUT_DEFAULT)} 입니다. 전역 검색(⌥Space)과 모듈 단축키(⌃⇧)와 다른 조합을 쓰세요.` }),
+    el('p', { class: 'op-note', text: `기본값은 ${shortcutWords(RADIAL_SHORTCUT_DEFAULT)} 입니다. 빠른 실행 검색(${shortcutWords(getSearchShortcut())})과 모듈 단축키(${shortcutWords(getShortcutPrefix())} + 글자)와 다른 조합을 쓰세요.` }),
     el('p', { class: 'mb-note radial-note', text: '아래 8칸이 원의 시계 방향 순서입니다. 지금 고르지 않은 칸에는 홈에 보이는 모듈이 차례로 들어갑니다.' }),
     list,
   ]);
@@ -2777,6 +2919,17 @@ function menuNotchTab(render) {
 /** 노치 캘린더에 어떤 캘린더를 보일지 — 노치 화면과 같은 저장 키를 쓴다.
  *  v1.15.1 — 노치 아일랜드나 캘린더 위젯이 꺼져 있으면 이 필터는 쓸 수 없다(비활성). */
 const CAL_FILTER_KEY = 'tip.calendar.selectedIds.v1';
+
+/** v1.34.1 — 캘린더를 읽지 못할 때 권한 화면으로 바로 가는 버튼(권한은 일반 탭에 있어서 찾기 어려웠다). */
+function calendarPermissionButton() {
+  const btn = el('button', { class: 'primary-btn ghost cal-perm-open', type: 'button', text: '캘린더 권한 열기' });
+  btn.addEventListener('click', () => {
+    invokeTauri('open_privacy_settings', { kind: 'calendars' })
+      .then(() => toast("시스템 설정의 '캘린더' 항목을 열었습니다"))
+      .catch(() => toast('시스템 설정을 열지 못했습니다'));
+  });
+  return btn;
+}
 
 function calendarFilterAvailable() {
   const notch = getNotchSettings();
@@ -2806,7 +2959,10 @@ function calendarFilterSection() {
     );
     const calendars = Array.isArray(list) ? list : [];
     if (!calendars.length) {
-      holder.append(el('p', { class: 'mb-note', text: '읽을 수 있는 캘린더가 없습니다. 권한을 확인해 주세요.' }));
+      holder.append(
+        el('p', { class: 'mb-note', text: '읽을 수 있는 캘린더가 없습니다. TIP 에 캘린더 권한이 있는지 확인해 주세요.' }),
+        calendarPermissionButton(),
+      );
       return;
     }
     let selected = null;
@@ -2837,7 +2993,10 @@ function calendarFilterSection() {
       holder.append(row);
     });
   }).catch(() => {
-    holder.append(el('p', { class: 'mb-note', text: '캘린더 목록을 불러오지 못했습니다(권한 확인).' }));
+    holder.append(
+      el('p', { class: 'mb-note', text: '캘린더 목록을 불러오지 못했습니다. TIP 에 캘린더 권한이 있는지 확인해 주세요.' }),
+      calendarPermissionButton(),
+    );
   });
 
   return holder;
@@ -2849,19 +3008,22 @@ function shortcutsTab(render) {
   if (sheetModule) return moduleTab(sheetModule, render);
   const parts = [sheetNote('shortcuts')];
   parts.push(searchSection(render));
-  parts.push(searchScopeSection());
+  parts.push(searchScopeSection(render));
   parts.push(systemCommandSection(render));
   parts.push(shortcutPrefixSection(render));
+  if (TAURI) parts.push(shortcutKeymapSection(render));
   parts.push(moduleListSection(render));
   return parts;
 }
 
-function searchScopeSection() {
+function searchScopeSection(render) {
   const scope = getSearchScope();
   const rows = SEARCH_SCOPE_ITEMS.filter((item) => !item.mac || TAURI).map((item) => {
     const toggle = sheetSwitch(scope[item.id], item.label, (next) => {
       setSearchScope(item.id, next);
       toast(next ? `'${item.label}'을(를) 검색에 포함합니다` : `'${item.label}'을(를) 검색에서 뺐습니다`);
+      // v1.34.1 — 아래 '시스템 명령' 묶음이 이 스위치를 따라 흐려지거나 살아난다.
+      if (item.id === 'system' && render) rerenderKeepScroll(render);
       // v1.15.1 — 로컬 파일 검색을 처음 켠 사람에게 무엇을 검색하는지 한 번만 알린다.
       if (item.id === 'files' && next && filesNoticePending()) {
         markFilesNoticeShown();
@@ -2897,35 +3059,41 @@ const SYSTEM_COMMAND_ROWS = [
   { id: 'logout', label: '로그아웃', risky: true },
 ];
 
+/** v1.34.1 — 검색 대상의 '시스템 명령'을 끄면 이 묶음 전체가 쓰이지 않는다(흐리게 + 잠금 + 안내).
+ *  안전한 명령과 되돌릴 수 없는 명령을 소제목으로 나눈다. */
 function systemCommandSection(render) {
   if (!TAURI) return el('div', { class: 'sheet-section mb-section' });
   const enabled = getSystemCommandEnabled();
-  const rows = SYSTEM_COMMAND_ROWS.map((command) => {
+  const scopeOn = getSearchScope().system !== false;
+  const row = (command) => {
     const toggle = sheetSwitch(enabled[command.id], command.label, (next) => {
       setSystemCommandEnabled(command.id, next);
-      toast(`${command.label} 명령을 ${next ? '켜' : '껐'}습니다`);
-    });
+      toast(`${command.label} 명령을 ${next ? '켰' : '껐'}습니다`);
+    }, { disabled: !scopeOn });
     return el('div', { class: 'mb-row' }, [
       el('span', { class: 'mb-label' }, [
         el('b', { text: command.label }),
-        el('i', {
-          class: 'notch-hint',
-          text: command.risky
-            ? (enabled[command.id] ? '실행할 때 macOS 확인창이 뜹니다' : '기본은 꺼짐. 켜야 쓸 수 있습니다')
-            : '검색에서 바로 실행',
-        }),
+        command.risky && !enabled[command.id]
+          ? el('i', { class: 'notch-hint', text: '기본은 꺼짐. 켜야 쓸 수 있습니다' })
+          : null,
       ]),
       toggle,
     ]);
-  });
+  };
 
-  return el('div', { class: 'sheet-section mb-section' }, [
+  return el('div', { class: `sheet-section mb-section sys-section${scopeOn ? '' : ' is-off'}` }, [
     el('h3', { text: '시스템 명령' }),
     el('p', {
       class: 'mb-note',
-      text: '검색창에서 화면 잠금이나 잠자기, 다크 모드 같은 macOS 명령을 실행합니다. 휴지통 비우기와 재시동, 종료, 로그아웃은 기본으로 꺼 두었고, 켜도 실행할 때 macOS 확인창을 한 번 더 보여 줍니다.',
+      text: '검색창에서 화면 잠금이나 잠자기, 다크 모드 같은 macOS 명령을 바로 실행합니다.',
     }),
-    ...rows,
+    scopeOn ? null : el('p', {
+      class: 'sheet-warn sys-off-note',
+      text: "위 검색 대상에서 '시스템 명령'이 꺼져 있어 아래 명령은 검색에 나오지 않습니다.",
+    }),
+    ...SYSTEM_COMMAND_ROWS.filter((command) => !command.risky).map(row),
+    el('p', { class: 'sheet-subhead', text: '되돌릴 수 없는 명령 · 켜도 실행 전에 macOS 가 한 번 더 묻습니다' }),
+    ...SYSTEM_COMMAND_ROWS.filter((command) => command.risky).map(row),
   ]);
 }
 
@@ -2952,53 +3120,71 @@ function moduleListSection(render) {
 
   const paint = () => {
     const query = moduleQuery.trim().toLowerCase();
-    const items = listModules()
-      .map((mod) => ({ mod, keys: moduleShortcutKeys(mod.id) }))
-      .filter(({ mod, keys }) => {
-        if (moduleFilterShortcuts && !keys.length) return false;
-        if (!query) return true;
-        const hay = `${mod.name} ${mod.shortName || ''} ${mod.subtitle || ''} ${mod.description || ''} ${mod.id}`.toLowerCase();
-        return query.split(/\s+/).every((part) => hay.includes(part));
-      })
-      // 단축키가 있는 모듈을 위로 — 같은 무리 안에서는 이름 순서.
-      .sort((a, b) => {
-        if (!!a.keys.length !== !!b.keys.length) return a.keys.length ? -1 : 1;
-        return String(a.mod.name).localeCompare(String(b.mod.name), 'ko');
-      });
+    const suggestions = TAURI ? shortcutSuggestions() : {};
+    const mods = listModules();
+    const items = [];
+    // v1.34.1 — 홈과 같은 분류 묶음으로(이름순이라 PDF·QR 만 맨 끝에 붙던 것 정리).
+    visibleCategories().forEach(({ id, label }) => {
+      mods
+        .filter((mod) => categoryOf(mod) === id)
+        .map((mod) => ({ mod, keys: moduleShortcutKeys(mod.id), label }))
+        .filter(({ mod, keys }) => {
+          if (moduleFilterShortcuts && !keys.length) return false;
+          if (!query) return true;
+          const hay = `${mod.name} ${mod.shortName || ''} ${mod.subtitle || ''} ${mod.description || ''} ${mod.id}`.toLowerCase();
+          return query.split(/\s+/).every((part) => hay.includes(part));
+        })
+        // 분류 안에서는 단축키가 있는 모듈을 위로 — 같은 무리 안에서는 이름 순서(v1.15.1).
+        .sort((a, b) => {
+          if (!!a.keys.length !== !!b.keys.length) return a.keys.length ? -1 : 1;
+          return String(a.mod.name).localeCompare(String(b.mod.name), 'ko');
+        })
+        .forEach((item) => items.push(item));
+    });
 
     list.replaceChildren();
     if (!items.length) {
-      list.append(el('p', { class: 'mb-note', text: '찾는 모듈이 없습니다.' }));
+      const text = moduleFilterShortcuts && !query
+        ? '아직 단축키를 정한 모듈이 없습니다. 모듈 줄의 [정하기]를 누르고 글자 키를 누르세요.'
+        : '찾는 모듈이 없습니다.';
+      list.append(el('p', { class: 'mb-note sheet-module-empty', text }));
       return;
     }
 
-    items.forEach(({ mod, keys }) => {
-      const badge = keys.length
+    let lastLabel = '';
+    items.forEach(({ mod, keys, label }) => {
+      if (label !== lastLabel) {
+        lastLabel = label;
+        list.append(el('p', { class: 'sheet-subhead', text: label }));
+      }
+      const actions = actionsFor(mod.id);
+      // v1.34.1 — 동작이 하나뿐인 모듈은 목록에서 바로 단축키를 정한다(들어갔다 나올 필요 없이).
+      const inline = TAURI && mod.id !== 'window-snap' && actions.length === 1;
+      const badge = !inline && keys.length
         ? el('kbd', {
           class: 'shortcut-chip module-shortcut',
           text: `${prettyShortcut(keys[0])}${keys.length > 1 ? ` +${keys.length - 1}` : ''}`,
-          title: keys.map((key) => prettyShortcut(key)).join(', '),
+          title: keys.map((key) => shortcutWords(key)).join(', '),
         })
         : null;
-      // v1.16.0 — 어느 묶음(문서·글 등)에 있는 모듈인지도 함께 보여 준다.
-      const categoryLabel = visibleCategories().find((category) => category.id === categoryOf(mod))?.label || '';
-      const row = el('button', { class: 'sheet-module-row', type: 'button' }, [
+      const row = el('button', { class: 'sheet-module-row', type: 'button', 'aria-label': `${mod.name} 설정 열기` }, [
         el('span', { class: 'sheet-module-icon', html: mod.icon || '' }),
         el('span', { class: 'sheet-module-text' }, [
-          el('span', { class: 'sheet-module-head' }, [
-            el('b', { text: mod.name }),
-            categoryLabel ? el('span', { class: 'sheet-module-cat', text: categoryLabel }) : null,
-          ]),
+          el('span', { class: 'sheet-module-head' }, [el('b', { text: mod.name })]),
           el('span', { text: mod.subtitle || '' }),
         ]),
         badge,
         el('span', { class: 'sheet-menu-arrow', text: '›', 'aria-hidden': 'true' }),
       ]);
       row.addEventListener('click', () => {
+        stopShortcutCapture();
         sheetModule = mod.id;
         render();
       });
-      list.append(row);
+      list.append(el('div', { class: `sheet-module-line${inline ? ' has-keys' : ''}`, 'data-module-id': mod.id }, [
+        row,
+        inline ? shortcutKeys(actions[0], mod.name, render, suggestions[actions[0].key] || '') : null,
+      ]));
     });
   };
 
@@ -3015,7 +3201,12 @@ function moduleListSection(render) {
 
   const box = el('div', { class: 'sheet-section sheet-module-section' }, [
     el('h3', { text: '모듈 단축키' }),
-    el('p', { class: 'mb-note', text: '모듈마다 공통 조합 + 한 글자로 전역 단축키를 걸 수 있습니다. 모듈을 누르면 그 모듈의 단축키와 세부 옵션이 열립니다.' }),
+    el('p', {
+      class: 'mb-note',
+      text: TAURI
+        ? '[정하기]를 누르고 글자 키를 누르면 바로 등록됩니다. 한글 입력 상태여도 됩니다. 모듈 이름을 누르면 그 모듈의 세부 옵션이 열립니다.'
+        : '모듈 이름을 누르면 그 모듈의 세부 옵션이 열립니다.',
+    }),
     search,
     el('div', { class: 'sheet-chips' }, filterBtn),
     list,
@@ -3048,33 +3239,39 @@ function shortcutPrefixSection(render) {
   select.addEventListener('change', async () => {
     if (busy) return;
     busy = true;
+    stopShortcutCapture();
     const next = select.value;
     setShortcutPrefix(next);
     const failures = await syncShortcuts();
     busy = false;
-    render();
+    rerenderKeepScroll(render);
     if (failures.length) {
-      toast(`${prettyShortcut(next)} 로 바꿨지만 ${failures.length}개는 등록하지 못했습니다. 다른 조합도 써 보세요`);
+      toast(`${shortcutWords(next)} 로 바꿨지만 ${failures.length}개는 등록하지 못했습니다. 다른 조합도 써 보세요`);
     } else {
-      toast(`모듈 단축키 조합을 ${prettyShortcut(next)} 로 바꿨습니다`);
+      toast(`모듈 단축키 조합을 ${shortcutWords(next)} 로 바꿨습니다`);
     }
   });
 
   const example = getShortcutLetters();
   const sample = Object.values(example)[0];
+  const note = SHORTCUT_PREFIX_NOTES[prefix];
   return el('div', { class: 'sheet-section mb-section shortcut-prefix-section' }, [
     el('h3', { text: '공통 단축키 조합' }),
     el('p', {
       class: 'mb-note',
-      text: '아래 모듈 단축키는 모두 이 조합 + 알파벳(또는 숫자) 한 글자입니다. 전역 검색 단축키(⌥Space)는 [검색] 탭에서 따로 정합니다.',
+      text: `아래 모듈 단축키는 모두 이 조합 + 영문·숫자 키 하나입니다. 빠른 실행 검색(지금 ${shortcutWords(getSearchShortcut())})은 위에서 따로 정합니다.`,
     }),
     el('div', { class: 'mb-row' }, [
       el('span', { class: 'mb-label' }, [
         el('b', { text: '조합' }),
-        el('i', { class: 'notch-hint', text: sample ? `지금 예: ${prettyShortcut(prefix)}+${sample}` : '기본값은 Control + Shift 입니다' }),
+        el('i', {
+          class: 'notch-hint',
+          text: sample ? `지금 예: ${shortcutWords(acceleratorForLetter(sample, prefix))}` : `기본값은 ${shortcutWords(DEFAULT_PREFIX)} 입니다`,
+        }),
       ]),
       select,
     ]),
+    note ? el('p', { class: 'sheet-warn prefix-warn', text: note }) : null,
   ]);
 }
 
@@ -3259,6 +3456,7 @@ function moduleTab(moduleId, render) {
     el('span', { text: '바로가기' }),
   ]);
   back.addEventListener('click', () => {
+    stopShortcutCapture();
     sheetModule = null;
     render();
   });
@@ -3272,12 +3470,13 @@ function moduleTab(moduleId, render) {
     parts.push(snapShortcutSection(render));
   } else {
     const actions = actionsFor(moduleId);
-    const shortcutRows = actions.map((action) => shortcutRow(action, render));
+    const suggestions = shortcutSuggestions();
+    const shortcutRows = actions.map((action) => shortcutRow(action, render, suggestions[action.key] || ''));
     parts.push(el('div', { class: 'sheet-section mb-section' }, [
       el('h3', { text: '전역 단축키' }),
       el('p', {
         class: 'mb-note',
-        text: `공통 조합(${prettyShortcut(getShortcutPrefix())}) + 영문·숫자 한 글자(A~Z, 0~9)입니다. 글자를 바꾸면 바로 등록되고, 다른 모듈이 쓰는 글자는 등록되지 않습니다.`,
+        text: `[정하기]를 누르고 영문·숫자 키(A~Z, 0~9)를 누르세요. 공통 조합(${shortcutWords(getShortcutPrefix())})과 합쳐 바로 등록됩니다. 한글 입력 상태여도 되고, Delete 로 지우고 Esc 로 취소합니다.`,
       }),
       ...shortcutRows,
     ]));
@@ -3315,128 +3514,271 @@ function moduleTab(moduleId, render) {
   };
 }
 
-/** 단축키 하나 — 공통 조합 칩 + 한 글자 입력 + (있으면) 직접 정한 조합 + 해제.
- *  v1.15.0 — 변경→취소 캐처 상태를 없었다(글자를 바로 넣고 바로 등록).
- *  v1.14.0 에서 "변경을 누른 뒤 바로 취소"가 먹지 않던 원인은 그 두 가지다.
- *    ① 버튼 리스너 첫 줄이 `if (capturing) return;` 이라, 같은 버튼이 '취소'로 바뀠 뒤에도
- *       다시 누른 클릭을 그대로 무시했다(취소 버튼이 죽어 있었다).
- *    ② 키 캐처 리스너가 document capture 에서 preventDefault 만 하고 stopPropagation 을 하지
- *       않아, Esc 를 누르면 캐처는 풀리지만 window 의 "Esc 면 시트 닫기"까지 같이 돌았다.
+/* ----------------------- 모듈 단축키 — 키로 정하기 (v1.34.1) -----------------------
+ *
+ * 예전에는 한 글자 입력칸이라 한글 입력 상태에서 글자를 치면 아무 일도 없었다(입력칸이 ㄴ 같은
+ * 글자를 지웠다). 이제 [정하기] 칩을 누르고 키를 누르면 바로 정해진다. 키는 입력된 글자가 아니라
+ * 눌린 자리(event.code)로 읽어서 한글 입력 상태와 상관없다. Delete 로 지우고 Esc 로 취소한다.
  */
-function shortcutRow(action, render) {
-  const prefix = getShortcutPrefix();
+
+let activeCapture = null;      // { chip, stop } — 지금 키를 기다리는 칩 하나
+
+function stopShortcutCapture() {
+  if (activeCapture) activeCapture.stop();
+}
+
+/** 다시 그려도 보던 자리를 지킨다 — 목록 가운데서 단축키를 정할 때 맨 위로 튀지 않게. */
+function rerenderKeepScroll(render) {
+  const body = document.querySelector('.sheet-body');
+  const top = body ? body.scrollTop : 0;
+  render();
+  const next = document.querySelector('.sheet-body');
+  if (next) next.scrollTop = top;
+}
+
+/** 추천 글자를 줄 동작 — 창 분할(전용 조합)과 이미 단축키가 있는 동작은 뺀다. */
+function shortcutSuggestions() {
   const letters = getShortcutLetters();
-  const extra = getShortcutExtras()[action.key] || '';
-  const letter = letters[action.key] || '';
-
-  const prefixChip = el('kbd', { class: 'shortcut-chip shortcut-prefix-chip', text: prettyShortcut(prefix) });
-  const input = el('input', {
-    class: 'shortcut-letter',
-    type: 'text',
-    maxlength: '1',
-    autocomplete: 'off',
-    spellcheck: 'false',
-    placeholder: 'A~Z·0~9',
-    'aria-label': `${action.label} 단축키 (영문·숫자 A~Z 0~9)`,
-    title: '영문 A~Z 또는 숫자 0~9 한 글자',
+  const extras = getShortcutExtras();
+  const actions = [];
+  const seen = new Set();
+  listModules().forEach((mod) => {
+    if (mod.id === 'window-snap') return;
+    actionsFor(mod.id).forEach((action) => {
+      if (seen.has(action.key) || letters[action.key] || extras[action.key]) return;
+      seen.add(action.key);
+      actions.push({ key: action.key, words: mod.id });
+    });
   });
-  input.value = letter;
+  return suggestShortcutLetters(actions);
+}
 
-  const extraChip = extra
-    ? el('kbd', { class: 'shortcut-chip shortcut-extra-chip', text: prettyShortcut(extra), title: '직접 정한 조합' })
-    : null;
-  const drop = el('button', { class: 'icon-btn shortcut-open shortcut-clear', type: 'button', text: '해제' });
-  drop.disabled = !letter && !extra;
+/** 글자 하나를 등록한다. 겹치거나 등록하지 못하면 false — 칩은 다음 키를 계속 기다린다. */
+async function applyShortcutLetter(action, letter, label) {
+  const result = setShortcutLetter(action.key, letter);
+  if (!result.ok) {
+    if (result.reason === 'duplicate') {
+      toast(`${shortcutWords(result.accelerator)} 는 ${ownerName(result.owner)} 이(가) 이미 씁니다. 다른 글자를 누르세요`);
+    } else {
+      toast('영문 A~Z 또는 숫자 0~9 키를 누르세요');
+    }
+    return false;
+  }
+  const failures = await syncShortcuts();
+  if (failures.find((item) => item.key === action.key)) {
+    clearShortcut(action.key);
+    await syncShortcuts();
+    toast(`${shortcutWords(result.accelerator)} 는 다른 앱이 쓰고 있어 등록하지 못했습니다. 다른 글자를 누르세요`);
+    return false;
+  }
+  const clash = shortcutConflict(letter);
+  if (clash) toast(`${label}: ${shortcutWords(result.accelerator)} · macOS '${clash}'와 겹칠 수 있습니다`, 3600);
+  else toast(`${label}: ${shortcutWords(result.accelerator)}`);
+  return true;
+}
 
+/** 칩을 누르면 키를 기다린다. 글자·숫자 키 → 등록, Delete → 해제, Esc → 취소. */
+function startShortcutCapture(chip, action, render, label, hasShortcut) {
+  if (activeCapture && activeCapture.chip === chip) {
+    stopShortcutCapture();
+    return;
+  }
+  stopShortcutCapture();
+  const idle = chip.textContent;
+  chip.classList.add('is-capturing');
+  chip.setAttribute('aria-pressed', 'true');
+  chip.textContent = `${shortcutWords(getShortcutPrefix())} + 글자 키`;
   let busy = false;
-  const commit = async () => {
-    if (busy) return;
-    const value = input.value.trim().toUpperCase();
-    if (!value) {
-      input.value = letter;
+
+  const stop = () => {
+    document.removeEventListener('keydown', onKey, true);
+    chip.classList.remove('is-capturing');
+    chip.removeAttribute('aria-pressed');
+    chip.textContent = idle;
+    if (activeCapture && activeCapture.chip === chip) activeCapture = null;
+  };
+
+  async function onKey(event) {
+    if (busy || MODIFIER_KEYS.has(event.key)) return;
+    if (event.key === 'Tab') {
+      stop();
       return;
     }
-    if (!validShortcutLetter(value)) {
-      toast('영문 A~Z 또는 숫자 0~9 중 한 글자만 쓸 수 있습니다');
-      input.value = letter;
+    event.preventDefault();
+    // window 의 "Esc 면 시트 닫기"까지 번지지 않게 여기서 멈춘다.
+    event.stopPropagation();
+    if (event.key === 'Escape') {
+      stop();
       return;
     }
-    if (value === letter && !extra) {
-      input.value = letter;
-      return;
-    }
-    const result = setShortcutLetter(action.key, value);
-    if (!result.ok) {
-      if (result.reason === 'duplicate') {
-        toast(`${result.accelerator.replace(/^.*\+/, '')} 는 ${actionLabel(result.owner)} 이(가) 이미 씁니다`);
-      } else {
-        toast('영문 A~Z 또는 숫자 0~9 중 한 글자만 쓸 수 있습니다');
+    if (event.key === 'Backspace' || event.key === 'Delete') {
+      stop();
+      if (hasShortcut) {
+        clearShortcut(action.key);
+        await syncShortcuts();
+        toast(`${label} 단축키를 해제했습니다`);
+        rerenderKeepScroll(render);
       }
-      input.value = letter;
+      return;
+    }
+    // 한글 입력 상태면 event.key 는 'ㄴ'·'Process' 지만 event.code 는 그대로 'KeyS' 다.
+    // v1.29.0 — 숫자 키패드도 같은 숫자로 본다.
+    const code = /^Numpad[0-9]$/.test(event.code || '') ? `Digit${event.code.slice(6)}` : (event.code || '');
+    const letter = letterForCode(code);
+    if (!letter) {
+      toast('영문 A~Z 또는 숫자 0~9 키를 누르세요. Esc 로 취소합니다');
       return;
     }
     busy = true;
-    const failures = await syncShortcuts();
+    const ok = await applyShortcutLetter(action, letter, label);
     busy = false;
-    const failure = failures.find((item) => item.key === action.key);
-    if (failure) {
+    if (ok) {
+      stop();
+      rerenderKeepScroll(render);
+    }
+  }
+
+  document.addEventListener('keydown', onKey, true);
+  activeCapture = { chip, stop };
+}
+
+/** 단축키 칩 묶음 — [추천 T] [⌃⇧S 또는 정하기] [해제]. 모듈 목록과 모듈 화면이 같이 쓴다. */
+function shortcutKeys(action, label, render, suggestion = '') {
+  const letter = getShortcutLetters()[action.key] || '';
+  const extra = getShortcutExtras()[action.key] || '';
+  const current = letter ? acceleratorForLetter(letter) : extra;
+  const clash = letter ? shortcutConflict(letter) : '';
+
+  const chip = el('button', {
+    class: `shortcut-capture${current ? ' is-set' : ''}${clash ? ' is-warn' : ''}`,
+    type: 'button',
+    'data-action': action.key,
+    'aria-label': current ? `${label} 단축키 ${shortcutWords(current)}, 눌러서 바꾸기` : `${label} 단축키 정하기`,
+    title: current ? `${shortcutWords(current)}${clash ? ` · macOS '${clash}'와 겹칠 수 있습니다` : ''}` : null,
+    text: current ? prettyShortcut(current) : '정하기',
+  });
+  chip.addEventListener('click', () => startShortcutCapture(chip, action, render, label, !!current));
+
+  let suggest = null;
+  if (!current && suggestion) {
+    suggest = el('button', {
+      class: 'shortcut-suggest',
+      type: 'button',
+      'aria-label': `${label} 에 추천 단축키 ${shortcutWords(acceleratorForLetter(suggestion))} 넣기`,
+      text: `추천 ${suggestion}`,
+    });
+    suggest.addEventListener('click', async () => {
+      stopShortcutCapture();
+      if (await applyShortcutLetter(action, suggestion, label)) rerenderKeepScroll(render);
+    });
+  }
+
+  let clear = null;
+  if (current) {
+    clear = el('button', { class: 'icon-btn shortcut-clear', type: 'button', text: '해제', 'aria-label': `${label} 단축키 해제` });
+    clear.addEventListener('click', async () => {
+      stopShortcutCapture();
       clearShortcut(action.key);
       await syncShortcuts();
-      toast(`${prettyShortcut(result.accelerator)} 를 등록하지 못했습니다. 다른 글자를 써 주세요`);
-      render();
-      return;
-    }
-    toast(`${action.label}: ${prettyShortcut(result.accelerator)}`);
-    render();
-  };
+      toast(`${label} 단축키를 해제했습니다`);
+      rerenderKeepScroll(render);
+    });
+  }
 
-  // 한 글자만 받는 칸이라, 눌렀을 때 기존 글자를 골라 두어야 새 글자가 바로 덮어쓴다.
-  input.addEventListener('focus', () => input.select());
-  input.addEventListener('input', () => {
-    input.value = input.value.replace(/[^0-9a-zA-Z]/g, '').toUpperCase().slice(0, 1);
-    if (input.value) commit();
-  });
-  // v1.29.0 — 숫자 키패드(Numpad0~9)도 받는다. NumLock 이 꺼져 있으면 key 는 'End'·'Home' 이라
-  // event.code 로 읽어 DigitN 으로 바꾼 뒤 그대로 저장한다.
-  input.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      commit();
-      return;
-    }
-    if (/^Numpad[0-9]$/.test(event.code || '')) {
-      event.preventDefault();
-      input.value = String(event.code).slice(6);
-      commit();
-      return;
-    }
-    if (/^Digit[0-9]$/.test(event.code || '') && !/[0-9]/.test(event.key || '')) {
-      // 일부 키보드 배열에서 숫자 키가 다른 글자를 낼 때
-      event.preventDefault();
-      input.value = String(event.code).slice(5);
-      commit();
-    }
-  });
+  return el('span', { class: 'shortcut-line-keys' }, [suggest, chip, clear]);
+}
 
-  drop.addEventListener('click', async () => {
-    clearShortcut(action.key);
-    await syncShortcuts();
-    render();
-    toast(`${action.label} 단축키를 해제했습니다`);
-  });
-
-  return el('div', { class: 'mb-row shortcut-feature-row' }, [
+/** 모듈 화면의 단축키 한 줄. */
+function shortcutRow(action, render, suggestion = '') {
+  return el('div', { class: 'mb-row shortcut-feature-row shortcut-line', 'data-action': action.key }, [
     el('span', { class: 'mb-label' }, [
       el('b', { text: action.label }),
       action.hint ? el('i', { class: 'notch-hint', text: action.hint }) : null,
     ]),
-    el('div', { class: 'shortcut-keys shortcut-letter-group' }, [
-      prefixChip,
-      el('span', { class: 'shortcut-plus', text: '+', 'aria-hidden': 'true' }),
-      input,
-      extraChip,
+    shortcutKeys(action, action.label, render, suggestion),
+  ]);
+}
+
+/** 단축키 지도 — 지금 조합에서 글자마다 쓰는 중·겹칠 수 있음·비어 있음을 보여 준다. */
+function shortcutKeymapSection(render) {
+  const prefix = getShortcutPrefix();
+  const owners = {};
+  Object.entries(getShortcutLetters()).forEach(([key, letter]) => {
+    owners[String(letter).toUpperCase()] = key;
+  });
+  // 빠른 실행 검색·원형 퀵 런처가 이 조합 + 글자를 쓰면 그것도 칠한다.
+  [[getSearchShortcut(), SEARCH_OWNER], [getRadialShortcut(), RADIAL_OWNER]].forEach(([accelerator, owner]) => {
+    const norm = normalizeAccelerator(accelerator);
+    const head = normalizeAccelerator(`${prefix}+KeyX`).replace(/KeyX$/, '');
+    if (norm.startsWith(head) && !norm.slice(head.length).includes('+')) {
+      const ch = letterForCode(norm.slice(head.length));
+      if (ch) owners[ch] = owner;
+    }
+  });
+  const info = el('p', { class: 'km-info', 'aria-live': 'polite', text: '글자를 누르면 누가 쓰는지 보입니다.' });
+
+  const rows = ['1234567890', 'QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM'].map((row, index) => el('div', {
+    class: `km-row km-row-${index}`,
+  }, [...row].map((ch) => {
+    const owner = owners[ch];
+    const clash = shortcutConflict(ch, prefix);
+    const words = shortcutWords(`${prefix}+${ch}`);
+    const state = owner ? `${ownerName(owner)} 이(가) 씀` : clash ? `macOS '${clash}'와 겹칠 수 있음` : '비어 있음';
+    const key = el('button', {
+      class: `km-key${owner ? ' is-used' : clash ? ' is-warn' : ''}`,
+      type: 'button',
+      'data-letter': ch,
+      'aria-label': `${words}: ${state}`,
+      text: ch,
+    });
+    key.addEventListener('click', () => {
+      key.closest('.km')?.querySelectorAll('.km-key.is-picked').forEach((node) => node.classList.remove('is-picked'));
+      key.classList.add('is-picked');
+      if (owner) info.textContent = `${words} · ${ownerName(owner)}${clash ? ` (macOS '${clash}'와 겹칠 수 있음)` : ''}`;
+      else if (clash) info.textContent = `${words} · 비어 있지만 macOS '${clash}'와 겹칠 수 있습니다`;
+      else info.textContent = `${words} · 비어 있습니다. 아래 모듈의 [정하기]를 누르고 ${ch} 키를 누르세요`;
+    });
+    return key;
+  })));
+
+  // 추천 한 번에 넣기 — 확인창을 거친다(전역 단축키라 다른 앱의 같은 조합을 가로챈다).
+  const suggestions = shortcutSuggestions();
+  const count = Object.keys(suggestions).length;
+  const bulk = el('button', {
+    class: 'primary-btn ghost shortcut-bulk',
+    type: 'button',
+    text: count ? `추천 ${count}개 한 번에 넣기` : '추천할 글자 없음',
+    disabled: count ? null : 'true',
+  });
+  bulk.addEventListener('click', async () => {
+    stopShortcutCapture();
+    const ok = await confirmDialog({
+      title: '추천 단축키 넣기',
+      message: `단축키가 없는 ${count}개에 추천 글자를 넣습니다. 전역 단축키라서 다른 앱에서 같은 조합을 눌러도 TIP 이 먼저 받습니다. 하나씩 [해제]로 지울 수 있습니다.`,
+      okText: '넣기',
+      danger: false,
+    });
+    if (!ok) return;
+    Object.entries(suggestions).forEach(([key, letter]) => setShortcutLetter(key, letter));
+    const failures = await syncShortcuts();
+    failures.forEach((item) => clearShortcut(item.key));
+    if (failures.length) await syncShortcuts();
+    rerenderKeepScroll(render);
+    toast(failures.length
+      ? `${count - failures.length}개를 넣었습니다. ${failures.length}개는 다른 앱이 써서 뺐습니다`
+      : `추천 단축키 ${count}개를 넣었습니다`);
+  });
+
+  return el('div', { class: 'sheet-section mb-section km-section' }, [
+    el('h3', { text: '단축키 지도' }),
+    el('div', { class: 'km' }, rows),
+    el('div', { class: 'km-legend', 'aria-hidden': 'true' }, [
+      el('span', { class: 'km-legend-item' }, [el('span', { class: 'km-swatch is-used' }), '쓰는 중']),
+      el('span', { class: 'km-legend-item' }, [el('span', { class: 'km-swatch is-warn' }), 'macOS 와 겹칠 수 있음']),
+      el('span', { class: 'km-legend-item' }, [el('span', { class: 'km-swatch' }), '비어 있음']),
     ]),
-    el('div', { class: 'shortcut-actions' }, [drop]),
+    info,
+    el('div', { class: 'km-tools' }, [bulk]),
   ]);
 }
 
@@ -3510,6 +3852,8 @@ function openSheet(tab = 'general', moduleId = null) {
   });
 
   const render = () => {
+    // v1.34.1 — 키를 기다리던 칩이 있으면 다시 그리기 전에 풀어 둔다(리스너가 남지 않게).
+    stopShortcutCapture();
     panel.innerHTML = '';
     panel.append(el('div', { class: 'sheet-grab' }));
 

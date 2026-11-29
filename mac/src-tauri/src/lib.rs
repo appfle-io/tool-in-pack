@@ -351,6 +351,8 @@ fn show_radial(app: &AppHandle) {
             return;
         }
     };
+    // v1.34.1 — Dock 아이콘이 있는 일반 앱이면 다른 앱의 전체화면 Space 에 뜨지 않는다.
+    notch::set_dock_shown(app, false);
     place_radial_at_cursor(&win);
     let _ = win.show();
     if !notch::order_front_radial(&win) {
@@ -917,6 +919,65 @@ fn open_privacy_settings(kind: String) -> Result<(), String> {
         .map_err(|error| format!("시스템 설정을 열지 못했습니다: {error}"))
 }
 
+/// 지금 권한 상태 — 설정 'macOS 권한 설정'의 배지에 쓴다(v1.34.1).
+/// 권한 팝업은 절대 띄우지 않고 상태만 읽는다.
+///   calendars — EventKit authorizationStatus
+///   camera    — AVCaptureDevice authorizationStatusForMediaType:(AVMediaTypeVideo)
+///               (AVFoundation 링크는 voice.rs 가 이미 한다)
+///   automation — macOS 가 대상 앱별로만 알려 줘서 미리 알 수 없다 → "unknown"
+/// 값: "granted" | "denied" | "restricted" | "notDetermined" | "unknown"
+#[tauri::command]
+fn privacy_status() -> std::collections::HashMap<&'static str, &'static str> {
+    let mut out = std::collections::HashMap::new();
+    out.insert("automation", "unknown");
+    out.insert("calendars", calendar_permission_state());
+    out.insert("camera", camera_permission_state());
+    out
+}
+
+#[cfg(target_os = "macos")]
+fn calendar_permission_state() -> &'static str {
+    use objc2_event_kit::{EKAuthorizationStatus, EKEntityType, EKEventStore};
+    let status = unsafe { EKEventStore::authorizationStatusForEntityType(EKEntityType::Event) };
+    match status {
+        EKAuthorizationStatus::FullAccess => "granted",
+        EKAuthorizationStatus::NotDetermined => "notDetermined",
+        EKAuthorizationStatus::Restricted => "restricted",
+        // 쓰기 전용은 일정을 읽을 수 없다 — 노치에는 '꺼짐'과 같다.
+        _ => "denied",
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn calendar_permission_state() -> &'static str {
+    "unknown"
+}
+
+#[cfg(target_os = "macos")]
+fn camera_permission_state() -> &'static str {
+    use objc2::msg_send;
+    use objc2::runtime::AnyClass;
+    use objc2_foundation::NSString;
+    let Some(class) = AnyClass::get(c"AVCaptureDevice") else { return "unknown" };
+    // AVMediaTypeVideo 의 값은 "vide" 다(AVFoundation 상수).
+    let media = NSString::from_str("vide");
+    // SAFETY: AVCaptureDevice 의 클래스 메서드(+authorizationStatusForMediaType:)만 부른다.
+    // AVAuthorizationStatus: 0 NotDetermined · 1 Restricted · 2 Denied · 3 Authorized
+    let status: isize = unsafe { msg_send![class, authorizationStatusForMediaType: &*media] };
+    match status {
+        3 => "granted",
+        2 => "denied",
+        1 => "restricted",
+        0 => "notDetermined",
+        _ => "unknown",
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn camera_permission_state() -> &'static str {
+    "unknown"
+}
+
 /// 클립보드에 글자를 넣는다 — 계산기 결과·스니펫·색상 코드 복사.
 #[tauri::command]
 fn copy_text(text: String) -> Result<(), String> {
@@ -1190,6 +1251,8 @@ fn show_search(app: &AppHandle) {
     // v1.15.5 — 전체화면 앱(별도 Space) 위에서도 화면 전환 없이 뜨고 바로 입력되게 NSPanel 로 만든다.
     // Tauri 의 set_focus() 는 앱을 활성화해 다른 앱의 전체화면 Space 를 벗어나므로, 대신
     // orderFrontRegardless + makeKeyWindow 로 창만 앞에 세우고 키 입력을 받는다.
+    // v1.34.1 — 패널 설정만으로는 모자라다: 일반 앱(Dock 아이콘)이면 전체화면 Space 에 못 올라간다.
+    notch::set_dock_shown(app, false);
     let _ = notch::pin_search(&win);
     place_top_center(app, &win, SEARCH_W, SEARCH_H, 120.0);
     let _ = win.show();
@@ -1273,6 +1336,7 @@ fn show_clipboard(app: &AppHandle) {
             return;
         }
     };
+    notch::set_dock_shown(app, false);
     let _ = notch::pin_search(&win);
     place_top_center(app, &win, CLIP_W, CLIP_H, 120.0);
     let _ = win.show();
@@ -1494,6 +1558,8 @@ fn show_main(app: &AppHandle, module: Option<String>, settings: bool) -> Result<
         .get_webview_window("main")
         .ok_or_else(|| "메인 창을 찾을 수 없습니다".to_string())?;
 
+    // v1.34.1 — 메인 창이 열려 있는 동안만 Dock 아이콘을 보인다.
+    notch::set_dock_shown(app, true);
     win.show().map_err(|error| error.to_string())?;
     let _ = win.unminimize();
     win.set_focus().map_err(|error| error.to_string())?;
@@ -1605,6 +1671,8 @@ fn attach_file_drop(win: &WebviewWindow) {
 fn open_tool(app: AppHandle, id: String, title: Option<String>) -> Result<(), String> {
     let label = title.unwrap_or_else(|| "TIP".to_string());
     let (width, height, min_w, min_h) = tool_size_for(&id);
+    // v1.34.1 — 모듈 창도 전체화면 앱 위에 뜨려면 앱이 에이전트(Dock 아이콘 없음)여야 한다.
+    notch::set_dock_shown(&app, false);
 
     if let Some(win) = app.get_webview_window(TOOL) {
         // 이미 떠 있으면 그 창에서 모듈만 바꾼다(app.js 가 듣는다).
@@ -2318,6 +2386,7 @@ pub fn run() {
             notch_hover_hold,
             notch_cursor_inside,
             open_privacy_settings,
+            privacy_status,
             read_shelf_file,
             set_notch_enabled,
             open_search,
@@ -2416,13 +2485,20 @@ pub fn run() {
                 // v1.14.0 — 메인 창으로도 파일을 끌어다 놓을 수 있게 한다(파일 이름 변경 등).
                 attach_file_drop(&main);
                 let main_handle = main.clone();
-                main.on_window_event(move |event| {
-                    if let WindowEvent::CloseRequested { api, .. } = event {
+                main.on_window_event(move |event| match event {
+                    WindowEvent::CloseRequested { api, .. } => {
                         api.prevent_close();
                         // v1.23.0 — 숨기기 전에 설정 시트를 닫는다(다시 열 때 남아 있지 않게).
                         emit_close_settings(&main_handle);
                         let _ = main_handle.hide();
+                        // v1.34.1 — 메인 창을 닫으면 Dock 아이콘도 내린다(메뉴 막대·노치 앱처럼).
+                        notch::set_dock_shown(main_handle.app_handle(), false);
                     }
+                    // 패널을 띄우느라 Dock 아이콘을 내린 뒤 사용자가 메인 창을 다시 누르면 되살린다.
+                    WindowEvent::Focused(true) => {
+                        notch::set_dock_shown(main_handle.app_handle(), true);
+                    }
+                    _ => {}
                 });
             }
 

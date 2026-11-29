@@ -20,6 +20,7 @@ import { KEYWORDS } from './module-keywords.js';
 import { findSnippets, snippetPreview } from './snippets.js';
 import {
   searchScopeEnabled, getSystemCommandEnabled, filesNoticePending, markFilesNoticeShown,
+  getShortcut, actionsFor, shortcutParts, shortcutWords,
 } from './feature-settings.js';
 import {
   parseTimerQuery, startTimer, timerState, remainingSeconds, formatClock, describeSeconds, TIMER_PRESETS,
@@ -37,9 +38,9 @@ const CATEGORY_LABEL = Object.fromEntries(CATEGORIES.map(({ id, label }) => [id,
 const COMMANDS = [
   { id: 'cmd:home', kind: 'command', name: 'TIP 앱 열기', subtitle: '홈 화면으로', keywords: '홈 열기 메인 창 앱' },
   { id: 'cmd:settings', kind: 'command', name: '환경설정 열기', subtitle: '일반, 노치, 검색, 모듈 탭', keywords: '설정 환경설정 테마 색 단축키' },
-  { id: 'cmd:new-sticky', kind: 'command', name: '새 스티커 메모', subtitle: '바탕화면에 메모 한 장', keywords: '스티커 메모 새로 만들기', macOnly: true },
-  { id: 'cmd:pick-color', kind: 'command', name: '화면에서 색 고르기', subtitle: '클릭한 점의 색을 복사', keywords: '스포이드 색 추출', macOnly: true },
-  { id: 'cmd:drag-ocr', kind: 'command', name: '화면에서 글자 읽기', subtitle: '화면에서 드래그한 부분의 글자만 뽑기', keywords: '드래그 ocr 캡처 글자 추출 읽기', macOnly: true },
+  { id: 'cmd:new-sticky', kind: 'command', name: '새 스티커 메모', subtitle: '바탕화면에 메모 한 장', keywords: '스티커 메모 새로 만들기', macOnly: true, action: 'sticky:new' },
+  { id: 'cmd:pick-color', kind: 'command', name: '화면에서 색 고르기', subtitle: '클릭한 점의 색을 복사', keywords: '스포이드 색 추출', macOnly: true, action: 'screen-picker' },
+  { id: 'cmd:drag-ocr', kind: 'command', name: '화면에서 글자 읽기', subtitle: '화면에서 드래그한 부분의 글자만 뽑기', keywords: '드래그 ocr 캡처 글자 추출 읽기', macOnly: true, action: 'drag-ocr' },
 ];
 
 /** 시스템 명령 — 위험한 것은 실행 전에 화면이 한 번 더 묻는다. (v1.14.0) */
@@ -120,6 +121,8 @@ function collectModules() {
     meta: CATEGORY_LABEL[categoryOf(mod)] || '유틸리티',
     keywords: `${mod.name} ${KEYWORDS[mod.id] || ''} ${mod.description || ''}`,
     enabled: moduleState(mod).enabled,
+    // v1.34.1 — 정해 둔 전역 단축키를 결과 오른쪽에 보여 준다(쓰다 보면 외워지게).
+    shortcut: actionsFor(mod.id).map((action) => getShortcut(action.key)).find(Boolean) || '',
   }));
 }
 
@@ -353,6 +356,20 @@ function iconFor(item) {
   return item.glyph || '⌘';
 }
 
+/** 결과 줄에 붙일 단축키 — 모듈은 미리 담아 두고, 명령은 action 으로 찾는다. */
+function shortcutOf(item) {
+  return item.shortcut || (item.action ? getShortcut(item.action) : '');
+}
+
+/** [⌃ Ctrl] [⇧ Shift] [S] — 기호만으로는 Ctrl·Option·Shift 를 헷갈려서 자판 이름을 같이 적는다(v1.34.1). */
+function shortcutCapsHtml(accelerator) {
+  const caps = shortcutParts(accelerator).map(({ symbol, name, modifier }) => (modifier
+    ? `<kbd class="palette-key is-mod"><span class="palette-key-sym">${escapeHtml(symbol)}</span>${escapeHtml(name)}</kbd>`
+    : `<kbd class="palette-key">${escapeHtml(name)}</kbd>`)).join('');
+  const words = escapeHtml(shortcutWords(accelerator));
+  return `<span class="palette-row-keys" title="${words}" aria-label="단축키 ${words}">${caps}</span>`;
+}
+
 function render() {
   results = search(inputEl.value);
   cursor = Math.min(cursor, Math.max(0, results.length - 1));
@@ -384,6 +401,7 @@ function render() {
         <b>${escapeHtml(confirming ? `${item.name}, 정말 실행하려면 Enter` : item.name)}</b>
         <span>${escapeHtml(item.subtitle || '')}</span>
       </span>
+      ${shortcutOf(item) ? shortcutCapsHtml(shortcutOf(item)) : ''}
       <span class="palette-row-meta">${item.kind === 'command' ? '명령' : escapeHtml(item.meta || '')}${item.enabled === false ? ', 중지됨' : ''}</span>
     `;
     li.addEventListener('click', () => { cursor = index; activate(results[cursor]); });

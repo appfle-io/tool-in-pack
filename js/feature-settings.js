@@ -10,6 +10,7 @@
  */
 
 import { SNAP_ACTIONS, snapShortcutKey } from './snap-actions.js';
+import { getSearchShortcut, getRadialShortcut } from './store.js';
 
 const VALUES_KEY = 'tip.featureValues.v1';
 
@@ -48,12 +49,12 @@ const MIGRATION_KEY = 'tip.shortcutMigration.v115';
 
 /** 고를 수 있는 공통 조합 — 모두 'Shift 또는 Control/Command' 가 붙어 오타 입력이 없다. */
 export const SHORTCUT_PREFIXES = [
-  { id: 'Control+Shift', label: 'Control + Shift', short: '⌃⇧' },
+  { id: 'Control+Shift', label: 'Ctrl + Shift', short: '⌃⇧' },
   { id: 'Alt+Shift', label: 'Option + Shift', short: '⌥⇧' },
   { id: 'Command+Shift', label: 'Command + Shift', short: '⌘⇧' },
-  { id: 'Control+Alt', label: 'Control + Option', short: '⌃⌥' },
+  { id: 'Control+Alt', label: 'Ctrl + Option', short: '⌃⌥' },
   { id: 'Command+Alt', label: 'Command + Option', short: '⌘⌥' },
-  { id: 'Control+Command', label: 'Control + Command', short: '⌃⌘' },
+  { id: 'Control+Command', label: 'Ctrl + Command', short: '⌃⌘' },
 ];
 
 export const DEFAULT_PREFIX = 'Control+Shift';
@@ -100,6 +101,82 @@ export function acceleratorForLetter(letter, prefix = getShortcutPrefix()) {
 /** 모듈 단축키로 쓸 수 있는 한 글자인지. */
 export function validShortcutLetter(letter) {
   return !!codeForLetter(letter);
+}
+
+/** 충돌 상대가 빠른 실행 검색·원형 퀵 런처일 때 쓰는 이름(action key 자리).
+ *  아래 단축키 옮기기(ensure*)가 파일을 읽는 동안 shortcutOwner 를 부르므로 맨 위에 둔다. */
+export const SEARCH_OWNER = '__search__';
+export const RADIAL_OWNER = '__radial__';
+
+/* v1.34.1 — 단축키를 기호만(⌃⇧S) 보여 주면 control·option·shift 를 헷갈린다.
+ * Mac 자판에 적힌 이름을 함께 쓴다. control 은 길어서 Ctrl 로 줄인다(유동규 님 요청). */
+const MODIFIER_NAMES = {
+  Command: ['⌘', 'Command'], CmdOrCtrl: ['⌘', 'Command'], Super: ['⌘', 'Command'], Meta: ['⌘', 'Command'],
+  Control: ['⌃', 'Ctrl'], Ctrl: ['⌃', 'Ctrl'],
+  Alt: ['⌥', 'Option'], Option: ['⌥', 'Option'],
+  Shift: ['⇧', 'Shift'],
+};
+
+/** 'Control+Shift+KeyS' → [{symbol:'⌃', name:'Ctrl', modifier:true}, …, {symbol:'', name:'S'}] */
+export function shortcutParts(accelerator) {
+  return String(accelerator || '').split('+').filter(Boolean).map((part) => {
+    const mod = MODIFIER_NAMES[part];
+    if (mod) return { symbol: mod[0], name: mod[1], modifier: true };
+    return { symbol: '', name: prettyAccelerator(part), modifier: false };
+  });
+}
+
+/** 'Control+Shift+KeyS' → 'Ctrl + Shift + S' (토스트·읽어 주기용). */
+export function shortcutWords(accelerator) {
+  return shortcutParts(accelerator).map(({ name }) => name).join(' + ');
+}
+
+/** 같은 조합인지 비교할 수 있게 — 'CmdOrCtrl+Shift+KeyK' 와 'Command+Shift+KeyK' 를 같게 본다. */
+export function normalizeAccelerator(accelerator) {
+  const order = ['Command', 'Ctrl', 'Option', 'Shift'];
+  const mods = [];
+  let key = '';
+  String(accelerator || '').split('+').filter(Boolean).forEach((part) => {
+    const mod = MODIFIER_NAMES[part];
+    if (mod) mods.push(mod[1]);
+    else key = /^Numpad[0-9]$/.test(part) ? `Digit${part.slice(6)}` : part;
+  });
+  return [...new Set(mods)].sort((a, b) => order.indexOf(a) - order.indexOf(b)).concat(key).join('+');
+}
+
+/* v1.34.1 — 공통 조합별로 macOS 나 흔한 앱이 이미 쓰는 글자.
+ * 막지는 않는다(등록은 된다). 단축키 지도에 노란색으로 칠하고, 고를 때 한 번 알려 준다.
+ * 추천 글자는 이 글자들을 피한다. */
+export const SHORTCUT_CONFLICTS = {
+  'Command+Shift': {
+    3: '화면 전체 스크린샷', 4: '영역 스크린샷', 5: '스크린샷 도구', 6: 'Touch Bar 스크린샷',
+    A: 'Finder 응용 프로그램 폴더', C: 'Finder 컴퓨터', D: 'Finder 데스크탑', F: 'Finder 최근 항목',
+    G: 'Finder 폴더로 이동', H: 'Finder 홈 폴더', I: 'Finder iCloud Drive', K: 'Finder 네트워크',
+    L: 'Finder 다운로드', N: 'Finder 새 폴더', O: 'Finder 문서', Q: '로그아웃',
+    R: 'Finder AirDrop', T: '브라우저 닫은 탭 다시 열기', U: 'Finder 유틸리티',
+    V: '스타일 없이 붙여넣기', Z: '다시 실행',
+  },
+  'Command+Alt': {
+    D: 'Dock 가리기', F: '검색 칸으로 이동', H: '다른 앱 가리기', I: '정보 보기 창',
+    L: 'Finder 다운로드', M: '모든 창 최소화', N: '새 스마트 폴더', P: '경로 막대',
+    S: '사이드바 보기', T: '도구 막대 보기', V: '옮겨 붙이기', W: '모든 창 닫기', 8: '확대/축소',
+  },
+  'Control+Command': { D: '사전에서 찾기', F: '전체 화면', Q: '화면 잠금' },
+  'Control+Alt': {},
+  'Control+Shift': {},
+  'Alt+Shift': {},
+};
+
+/** 조합 자체가 문제인 경우의 안내. */
+export const SHORTCUT_PREFIX_NOTES = {
+  'Alt+Shift': 'Option + Shift + 글자는 특수 문자(예: ⌥⇧2 → €)를 입력할 때도 씁니다. 단축키로 잡으면 그 문자를 칠 수 없습니다.',
+  'Command+Shift': 'Command + Shift 는 macOS 와 Finder 가 많이 씁니다. 노란 글자는 피하세요.',
+};
+
+/** 지금 조합에서 그 글자가 겹치는 기능 이름. 없으면 ''. */
+export function shortcutConflict(letter, prefix = getShortcutPrefix()) {
+  const value = String(letter || '').toUpperCase();
+  return (SHORTCUT_CONFLICTS[prefix] || {})[value] || '';
 }
 
 /* v1.17.2 — 노치 숨기기/보이기 단축키.
@@ -656,12 +733,40 @@ export function clearShortcut(actionKey) {
   return letters;
 }
 
-/** 같은 단축키를 이미 쓰는 기능 — 충돌을 미리 알려 준다. */
-export function shortcutOwner(accelerator, exceptKey) {
-  const target = String(accelerator || '').trim();
-  if (!target) return null;
-  const found = shortcutEntries().find(([key, value]) => key !== exceptKey && value === target);
+/** 같은 단축키를 이미 쓰는 기능 — 충돌을 미리 알려 준다.
+ *  v1.34.1 — 표기가 달라도(CmdOrCtrl/Command) 같은 조합이면 같다고 보고,
+ *  빠른 실행 검색·원형 퀵 런처 단축키와 겹치는 것도 막는다(겹치면 한쪽이 조용히 등록되지 않는다). */
+export function shortcutOwner(accelerator, exceptKey, { includeSearch = true, includeRadial = true } = {}) {
+  if (!String(accelerator || '').trim()) return null;
+  const target = normalizeAccelerator(accelerator);
+  if (includeSearch && exceptKey !== SEARCH_OWNER && normalizeAccelerator(getSearchShortcut()) === target) return SEARCH_OWNER;
+  if (includeRadial && exceptKey !== RADIAL_OWNER && normalizeAccelerator(getRadialShortcut()) === target) return RADIAL_OWNER;
+  const found = shortcutEntries().find(([key, value]) => key !== exceptKey && normalizeAccelerator(value) === target);
   return found ? found[0] : null;
+}
+
+/** v1.34.1 — 아직 단축키가 없는 동작에 붙일 추천 글자.
+ *  actions: [{ key, words }] — words 는 추천 후보를 뽑을 영문 낱말(모듈 id 등).
+ *  낱말 첫 글자부터, 이미 쓰는 글자·macOS 와 겹치는 글자·앞에서 추천한 글자를 피해 하나씩 고른다. */
+export function suggestShortcutLetters(actions, prefix = getShortcutPrefix()) {
+  // 지금 조합으로 이미 쓰는 글자 — 모듈·창 분할·빠른 실행 검색·원형 퀵 런처 모두.
+  const head = normalizeAccelerator(`${prefix}+KeyX`).replace(/KeyX$/, '');
+  const taken = new Set();
+  [...shortcutEntries().map(([, accelerator]) => accelerator), getSearchShortcut(), getRadialShortcut()].forEach((accelerator) => {
+    const norm = normalizeAccelerator(accelerator);
+    if (norm.startsWith(head) && !norm.slice(head.length).includes('+')) taken.add(letterForCode(norm.slice(head.length)));
+  });
+  const out = {};
+  actions.forEach(({ key, words }) => {
+    const parts = String(words || '').toUpperCase().replace(/[^A-Z0-9 -]/g, ' ').split(/[\s-]+/).filter(Boolean);
+    const candidates = [...parts.map((part) => part[0]), ...parts.flatMap((part) => [...part.slice(1)])];
+    const pick = candidates.find((letter) => /^[A-Z0-9]$/.test(letter) && !taken.has(letter) && !shortcutConflict(letter, prefix));
+    if (pick) {
+      out[key] = pick;
+      taken.add(pick);
+    }
+  });
+  return out;
 }
 
 /** 창 분할 단축키를 이미 쓰는 기능 — 창 분할끼리도, 모듈 단축키와도 겹치면 알려 준다. */
@@ -720,7 +825,7 @@ export const MODULE_SETTINGS = {
         label: '새 스티커 기본 색',
         type: 'color',
         fallback: 'auto',
-        hint: 'auto 는 환경설정의 기본 색을 따라갑니다.',
+        hint: "'기본 색 따르기'는 일반 탭의 기본 색상을 씁니다.",
         options: [
           ['auto', '기본 색 따르기'], ['yellow', '노랑'], ['green', '딥그린'],
           ['blue', '파랑'], ['pink', '분홍'], ['purple', '보라'], ['dark', '다크그레이'],

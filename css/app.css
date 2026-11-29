@@ -8530,4 +8530,173 @@ body.is-drop-open { overflow: hidden; }
 @media (min-width: 720px) {
   .nd-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .sm-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+/* ==========================================================================
+   v1.34.1 — 단축키 키 이름 · 키로 정하기 · 단축키 지도 · 권한 상태 · 작은 정리
+   ========================================================================== */
+
+/* 묶음 안 소제목(분류·되돌릴 수 없는 명령) */
+.sheet-subhead {
+  margin: 12px 2px 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.sheet-module-list .sheet-subhead:first-child { margin-top: 4px; }
+
+/* 주의 안내 — 글자는 본문색, 왼쪽 띠만 경고색(대비는 본문색이 맡는다) */
+.sheet-warn {
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border-left: 3px solid var(--warn);
+  border-radius: 0;
+  background: color-mix(in srgb, var(--warn) 9%, transparent);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.theme-note { margin: 6px 2px 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
+
+/* 검색 대상에서 '시스템 명령'을 끄면 명령 스위치는 흐리게 */
+.sys-section.is-off .mb-row { opacity: 0.5; }
+
+/* 단축키를 Mac 자판처럼: [⌃ Ctrl] [⇧ Shift] [S] */
+.key-caps { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.key-cap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 7px;
+  border: 1px solid var(--line-strong);
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.key-cap.is-mod { font-weight: 500; }
+.key-cap-sym { font-size: 13px; }
+.search-shortcut-chip { padding: 0 4px; background: transparent; border-color: transparent; }
+.search-shortcut-chip.is-capturing { padding: 0 12px; }
+.shortcut-reset[hidden] { display: none; }
+
+/* 권한 상태 배지 — 글자는 본문색, 앞 점의 색으로 상태를 나눈다 */
+.perm-privacy .perm-actions { display: flex; align-items: center; gap: 6px; flex: none; }
+.perm-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.perm-state[hidden] { display: none; }
+.perm-state::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--muted-2); }
+.perm-state[data-tone='ok']::before { background: var(--good); }
+.perm-state[data-tone='no']::before { background: var(--bad); }
+.perm-state[data-tone='warn']::before { background: var(--warn); }
+.cal-perm-open { height: 30px; padding: 0 12px; font-size: 12px; margin-top: 6px; }
+
+/* 단축키 칩 — [추천 T] [⌃⇧S 또는 정하기] [해제] */
+.shortcut-line-keys { display: flex; align-items: center; gap: 6px; flex: none; }
+.shortcut-capture {
+  min-width: 64px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px dashed var(--line-strong);
+  background: var(--card);
+  color: var(--muted);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.shortcut-capture.is-set { border-style: solid; color: var(--text); background: var(--card-2); }
+.shortcut-capture.is-warn { border-color: var(--warn); }
+.shortcut-capture.is-capturing {
+  border-style: solid;
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  letter-spacing: 0;
+}
+.shortcut-capture:focus-visible,
+.shortcut-suggest:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.shortcut-suggest {
+  height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--accent-ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.shortcut-suggest:hover { background: var(--accent-soft); }
+.shortcut-line-keys .shortcut-clear { width: auto; height: 30px; padding: 0 10px; font-size: 12px; }
+
+/* 모듈 목록 — 줄(설정 열기) + 오른쪽 단축키 칩 */
+.sheet-module-line { display: flex; align-items: center; gap: 6px; }
+.sheet-module-line .sheet-module-row { flex: 1; min-width: 0; }
+.sheet-module-line[hidden] { display: none; }
+
+/* 단축키 지도 */
+.km { display: flex; flex-direction: column; gap: 4px; }
+.km-row { display: flex; gap: 4px; }
+.km-row-2 { padding-left: 12px; }
+.km-row-3 { padding-left: 26px; }
+.km-key {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 36px;
+  height: 30px;
+  border-radius: 7px;
+  border: 1px solid var(--line-strong);
+  background: var(--card);
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.km-key.is-used { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
+.km-key.is-warn {
+  border-style: dashed;
+  border-color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 10%, var(--card));
+  color: var(--text);
+}
+.km-key.is-picked,
+.km-key:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.km-legend { display: flex; flex-wrap: wrap; gap: 12px; margin: 8px 0 4px; font-size: 12px; color: var(--muted); }
+.km-legend-item { display: inline-flex; align-items: center; gap: 5px; }
+.km-swatch { width: 11px; height: 11px; border-radius: 3px; border: 1px solid var(--line-strong); background: var(--card); }
+.km-swatch.is-used { background: var(--accent-soft); border-color: var(--accent); }
+.km-swatch.is-warn { border: 1px dashed var(--warn); background: color-mix(in srgb, var(--warn) 10%, var(--card)); }
+.km-info { margin: 6px 0 0; min-height: 18px; font-size: 12px; color: var(--text); line-height: 1.5; }
+.km-tools { margin-top: 8px; }
+.shortcut-bulk { height: 34px; padding: 0 12px; font-size: 12px; }
+.shortcut-bulk[disabled] { opacity: 0.5; cursor: default; }
+
+@media (max-width: 640px) {
+  /* 단축키 지도는 Mac 앱 전용(좁은 창 420px) — 열 칸이 한 줄에 들어가야 해서 44px 최소 폭을 풀어 준다 */
+  .app-body .km-key { min-width: 0; min-height: 36px; height: 36px; }
+  .app-body .shortcut-capture, .app-body .shortcut-suggest { min-height: 40px; }
 }

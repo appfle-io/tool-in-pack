@@ -144,6 +144,23 @@ html, body {
 }
 .palette-row.is-active .palette-row-text span { opacity: 0.82; }
 
+/* v1.34.1 — 정해 둔 전역 단축키. Mac 자판처럼 [⌃ Ctrl] [⇧ Shift] [S] 로 그린다.
+   활성 줄(강조색 바탕)에서도 읽히게 currentColor 테두리를 쓴다. */
+.palette-row-keys { flex: none; display: inline-flex; align-items: center; gap: 3px; opacity: 0.7; }
+.palette-row.is-active .palette-row-keys { opacity: 1; }
+.palette-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 20px;
+  padding: 0 5px;
+  border: 1px solid currentColor;
+  border-radius: 5px;
+  font: 600 10.5px/1 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  white-space: nowrap;
+}
+.palette-key-sym { font-size: 11px; }
+
 .palette-row-meta { flex: none; font-size: 10px; opacity: 0.45; }
 .palette-row.is-active .palette-row-meta { opacity: 0.8; }
 

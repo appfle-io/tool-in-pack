@@ -581,7 +581,8 @@ check('조합 + 글자 합성', /export function acceleratorForLetter/.test(feat
 check('중복 글자 검사', /export function shortcutOwner/.test(feature) && /reason: 'duplicate'/.test(feature));
 check('v1.14.0 직접 조합 이전', /MIGRATION_KEY/.test(feature) && feature.includes('tip.shortcutExtra.v1'));
 check('모듈 탭 공통 조합 UI', /function shortcutPrefixSection/.test(appJs) && /shortcut-prefix-select/.test(appJs));
-check('모듈 단축키 한 글자 입력', /class: 'shortcut-letter'/.test(appJs) && /setShortcutLetter\(/.test(appJs));
+// v1.34.1 — 한 글자 입력칸 대신 '정하기' 칩을 누르고 키를 누르면 정해진다(한글 입력 상태에서도).
+check('모듈 단축키 한 글자 — 키로 정하기', /function startShortcutCapture\(/.test(appJs) && /setShortcutLetter\(/.test(appJs));
 check('Option+Space 는 검색 전용으로 유지', /DEFAULT_SEARCH_SHORTCUT: &str = "Alt\+Space"/.test(lib));
 
 // 4. 설정 4탭 — 취소 버그 원인 수정
@@ -2455,12 +2456,11 @@ check('v1.29.0 — 설정 화면에 모드별 단축키·화자 수', /label: '�
   && /label: '화상 회의 녹음 시작 \/ 중지'/.test(v129Feature) && /key: 'voice\.speakers'/.test(v129Feature));
 
 // ⑤ 숫자 단축키(0~9 · Numpad0~9)
-check('v1.29.0 — 숫자 키패드도 DigitN 으로', /if \(\/\^Numpad\[0-9\]\$\/\.test\(event\.code \|\| ''\)\)/.test(v129App)
-  && /input\.value = String\(event\.code\)\.slice\(6\);/.test(v129App));
+// v1.34.1 — 입력칸이 '키로 정하기'로 바뀌어, 숫자 키패드는 캡처에서 DigitN 으로 바꾸고 안내 문구도 '키'로.
+check('v1.29.0 — 숫자 키패드도 DigitN 으로', v129App.includes("const code = /^Numpad[0-9]$/.test(event.code || '') ? `Digit${event.code.slice(6)}` : (event.code || '');"));
 check('v1.29.0 — 검색 단축키도 Numpad→Digit', /if \(\/\^Numpad\[0-9\]\$\/\.test\(code\)\) code = `Digit\$\{code\.slice\(6\)\}`;/.test(v129App));
-check('v1.29.0 — 단축키 칸 안내는 영문·숫자', /placeholder: 'A~Z·0~9'/.test(v129App)
-  && /영문 A~Z 또는 숫자 0~9 중 한 글자만 쓸 수 있습니다/.test(v129App)
-  && /영문·숫자 한 글자\(A~Z, 0~9\)/.test(v129App));
+check('v1.29.0 — 단축키 안내는 영문·숫자', v129App.includes('영문 A~Z 또는 숫자 0~9 키를 누르세요')
+  && /영문·숫자 키\(A~Z, 0~9\)/.test(v129App));
 
 // ⑥ Apple Vision OCR — Mac
 check('v1.29.0 — Mac 은 Vision 으로 읽는다', /ocr_vision/.test(v129Ocr) && /async function recognizeWithVision\(lang\)/.test(v129Ocr)
@@ -3074,6 +3074,55 @@ check('v1.34.0 — 전용 E2E 가 새 모듈 2종을 직접 잰다', [
   'v1.34.0 — 시스템 모니터: 메뉴 막대 토글이 monitor_bar 로',
   'v1.34.0 — 390px 넘침 0',
 ].every((marker) => v134E2e.includes(marker)));
+
+/* ------------------- v1.34.1 — 단축키를 쉽게 · 검색 단축키 버그 ------------------- */
+// v1.34.1 — ① 검색·원형 런처 단축키 변경에서 Ctrl 이 CmdOrCtrl(⌘)로 저장되던 버그
+// ② 키 이름([⌃ Ctrl] [⇧ Shift] [S]) ③ 모듈 단축키를 '키로 정하기'(event.code, 한글 입력 상태 OK)
+// ④ 단축키 지도·추천 ⑤ 화면 모드 자동·시스템 명령 연동·권한 상태 배지.
+const v1333App = read('js/app.js');
+const v1333Fs = read('js/feature-settings.js');
+const v1333Search = read('js/search.js');
+const v1333Lib = read('mac/src-tauri/src/lib.rs');
+const v1333E2e = read('tools/settings-e2e.mjs');
+check('v1.34.1 — Ctrl 은 Control, Command 는 Command 로 적는다(CmdOrCtrl 없음)',
+  v1333App.includes("if (event.ctrlKey) parts.push('Control');") && v1333App.includes("if (event.metaKey) parts.push('Command');")
+  && !v1333App.includes("if (event.metaKey || event.ctrlKey) parts.push('CmdOrCtrl');"));
+check('v1.34.1 — Shift+글자·맨 글자는 전역 단축키로 받지 않는다',
+  v1333App.includes('const strong = event.metaKey || event.ctrlKey || event.altKey;') && v1333App.includes('function acceleratorProblem(event)'));
+check('v1.34.1 — 검색·런처 단축키가 다른 단축키와 겹치면 막는다',
+  v1333App.includes('shortcutOwner(accelerator, SEARCH_OWNER)') && v1333App.includes('shortcutOwner(accelerator, RADIAL_OWNER)')
+  && v1333Fs.includes('export const SEARCH_OWNER') && v1333Fs.includes('normalizeAccelerator(getSearchShortcut())'));
+check('v1.34.1 — 키 이름 Ctrl·Shift·Option·Command', v1333Fs.includes("Control: ['⌃', 'Ctrl']")
+  && v1333Fs.includes("Shift: ['⇧', 'Shift']") && v1333Fs.includes("Alt: ['⌥', 'Option']") && !v1333Fs.includes("'control']"));
+check('v1.34.1 — 검색 결과에 단축키 자판 표시', v1333Search.includes('function shortcutCapsHtml(accelerator)')
+  && v1333Search.includes('shortcutCapsHtml(shortcutOf(item))'));
+check('v1.34.1 — 모듈 단축키는 키로 정한다(입력칸 없음, event.code)', v1333App.includes('function startShortcutCapture(')
+  && !v1333App.includes("class: 'shortcut-letter'") && v1333App.includes('const letter = letterForCode(code);'));
+check('v1.34.1 — 단축키 지도·추천·겹침 표', v1333App.includes('function shortcutKeymapSection(render)')
+  && v1333Fs.includes('export function suggestShortcutLetters(') && v1333Fs.includes("3: '화면 전체 스크린샷'"));
+check('v1.34.1 — 화면 모드 자동', v1333App.includes("['auto', '자동', AUTO_THEME]") && v1333App.includes("setTheme(id === 'auto' ? null : id)"));
+check('v1.34.1 — 시스템 명령이 검색 대상을 따른다·맞춤법', v1333App.includes('const scopeOn = getSearchScope().system !== false;')
+  && v1333App.includes("next ? '켰' : '껐'") && !v1333App.includes("next ? '켜' : '껐'"));
+check('v1.34.1 — 권한 상태 privacy_status (팝업 없이 읽기)', /fn privacy_status\(\)/.test(v1333Lib)
+  && /privacy_status,/.test(v1333Lib) && read('mac/src-tauri/build.rs').includes('"privacy_status"')
+  && read('mac/src-tauri/capabilities/default.json').includes('"allow-privacy-status"')
+  && v1333App.includes("invokeTauri('privacy_status')"));
+{
+  const notchRs = read('mac/src-tauri/src/notch.rs');
+  const showFn = (name) => (v1333Lib.match(new RegExp(`fn ${name}\\([\\s\\S]*?\\n}\\n`)) || [''])[0];
+  check('v1.34.1 — 전체화면 위에 뜨기: 패널 직전 에이전트 앱(Accessory)으로', notchRs.includes('pub fn set_dock_shown')
+    && notchRs.includes('NSApplicationActivationPolicy::Accessory') && notchRs.includes('NSApplicationActivationPolicy::Regular')
+    && ['show_search', 'show_clipboard', 'show_radial', 'open_tool'].every((name) => showFn(name).includes('notch::set_dock_shown(')));
+  check('v1.34.1 — Dock 아이콘은 메인 창이 열려 있을 때만', showFn('show_main').includes('notch::set_dock_shown(app, true)')
+    && v1333Lib.includes('notch::set_dock_shown(main_handle.app_handle(), false)')
+    && v1333Lib.includes('WindowEvent::Focused(true) => {\n                        notch::set_dock_shown(main_handle.app_handle(), true)'));
+}
+check('v1.34.1 — 스티커 색 설명에 auto 없음', !v1333Fs.includes('auto 는 환경설정의 기본 색을 따라갑니다'));
+check('v1.34.1 — E2E 가 Ctrl·한글 입력·겹침을 잰다',
+  v1333E2e.includes('v1.34.1 — 검색 단축키 Ctrl 은 Control 로 등록')
+  && v1333E2e.includes('v1.34.1 — 한글 입력 상태에서도 S 로 등록')
+  && v1333E2e.includes('v1.34.1 — 검색 단축키와 겹치면 모듈에 못 줌'));
+check('v1.34.1 — README 버전·기능', read('README.md').includes('| v1.34.1 |') && read('README.md').includes('[⌃ Ctrl] [⇧ Shift] [S]'));
 
 /* ------------------------------ 결과 ------------------------------ */
 
