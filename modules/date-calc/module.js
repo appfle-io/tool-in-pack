@@ -341,10 +341,13 @@ const module = {
         ? '오늘입니다'
         : (delta > 0 ? `${delta}일 남았습니다` : `${Math.abs(delta)}일 지났습니다`));
       const weekday = WEEKDAY_KO[date.getDay()];
+      // v1.33.1 — 미래 날짜에도 '지난 날'이 붙던 문제. 부호에 따라 남은 날/지난 날/당일로 나눈다.
+      const spanLabel = delta > 0 ? '남은 날' : (delta < 0 ? '지난 날' : 'D-day');
+      const spanValue = delta === 0 ? '오늘' : `${Math.abs(delta).toLocaleString('ko-KR')}일`;
       rows(ddayRows, [
         ['기준일', `${koreanLabel(date)}`],
         ['오늘', koreanLabel(todayDate)],
-        ['지난 날', `${Math.abs(delta).toLocaleString('ko-KR')}일`],
+        [spanLabel, spanValue],
         ['100일째', koreanLabel(addDays(date, 99))],
         ['1주년', koreanLabel(addMonths(date, 12))],
         ['주말 여부', (date.getDay() === 0 || date.getDay() === 6) ? `주말(${weekday})` : '평일'],

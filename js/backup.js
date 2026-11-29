@@ -44,6 +44,10 @@ export const BACKUP_KEYS = [
   'tip.categoryOrder.v1',
   'tip.radialFavorites.v1',
   'tip.radialShortcut.v1',
+  // v1.33.1 — v1.33.0 에서 늘어난 설정 2종(메뉴 막대 모듈 아이콘 7종 · 창 분할 전용 단축키).
+  //  둘 다 JSON 객체로 저장되고, 되돌린 뒤 새로 고치면 화면·Rust 가 저장값을 다시 읽는다.
+  'tip.menubarIcons.v1',
+  'tip.snapShortcuts.v1',
 ];
 
 const MAX_CLIPBOARD_BYTES = 6 * 1024 * 1024;

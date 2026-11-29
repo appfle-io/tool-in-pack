@@ -367,7 +367,9 @@ function makeHandler(ctx) {
         const mode = action.slice(7);
         try {
           const state = await invoke('voice_toggle', { mode });
-          recording = !!(state && state.phase && state.phase !== 'idle');
+          // v1.33.1 — Rust VoiceState 는 status 로 보낸다(voice.js 와 같은 필드). phase 를 읽어
+          //  체크(✓)가 늘 꺼져 있던 문제.
+          recording = !!(state && state.status && state.status !== 'idle');
           await invoke('menubar_refresh').catch(() => {});
           schedulePush(200);
         } catch (error) {
@@ -421,8 +423,8 @@ export function startMenubar(ctx) {
     tauri.event.listen('tip://shelf-changed', () => schedulePush(300)).catch(() => {});
     tauri.event.listen('tip://voice-state', (event) => {
       const payload = event && event.payload;
-      const phase = payload && payload.phase;
-      const next = !!(phase && phase !== 'idle');
+      const status = payload && payload.status;
+      const next = !!(status && status !== 'idle');
       if (next !== recording) {
         recording = next;
         schedulePush(150);
@@ -458,7 +460,7 @@ export function startMenubar(ctx) {
 
   // 녹음 상태는 Rust 가 1초마다 아이콘 글자를 맞춘다. 메뉴의 체크 표시만 가끔 맞춰 둔다.
   window.__TAURI__.core.invoke('voice_status')
-    .then((state) => { recording = !!(state && state.phase && state.phase !== 'idle'); })
+    .then((state) => { recording = !!(state && state.status && state.status !== 'idle'); })
     .catch(() => {});
 
   refreshMenubar();

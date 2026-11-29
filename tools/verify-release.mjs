@@ -2869,6 +2869,71 @@ check('v1.33.0 — 전용 E2E 가 실제로 눌러 본다',
   && v133E2e.includes('v1.33.0 — 7종을 모두 켜면 icons 7개')
   && v133E2e.includes('v1.33.0 — 390px 창 분할 화면 가로 넘침 0'));
 
+/* ================================================================
+   v1.33.1 — 전수 버그 헌팅 8건 일괄 수정
+   ================================================================ */
+
+const v1331Scanner = read('modules/doc-scanner/module.js');
+const v1331Menubar = read('js/menubar.js');
+const v1331Capture = read('mac/src-tauri/src/capture.rs');
+const v1331Compress = read('modules/file-compress/module.js');
+const v1331Backup = read('js/backup.js');
+const v1331DateCalc = read('modules/date-calc/module.js');
+const v1331Editor = read('modules/video-editor/module.js');
+const v1331Sw = read('sw.js');
+const v1331Css = read('css/app.css');
+const v1331App = read('js/app.js');
+const v1331E2e = read('tools/v1331-e2e.mjs');
+
+check('v1.33.1 — 서류 스캔 PDF 가 A4(595.28×841.89pt)에 앉힌다',
+  v1331Scanner.includes('const A4 = [595.28, 841.89]')
+  && /const size = image\.height >= image\.width \? A4 : \[A4\[1\], A4\[0\]\]/.test(v1331Scanner)
+  && /doc\.addPage\(size\)/.test(v1331Scanner)
+  && !/doc\.addPage\(\[width, height\]\)/.test(v1331Scanner));
+check('v1.33.1 — 서류 스캔 저장 안내에 A4 표시', v1331Scanner.includes('A4 ${pages.filter(Boolean).length}페이지'));
+check('v1.33.1 — 파일 압축이 형식을 가려 맞는 탭으로 보낸다',
+  v1331Compress.includes('function isPdfFile') && v1331Compress.includes('function isZipFile')
+  && /if \(pdfs\.length\) \{\s*if \(tab !== 'pdf'\) setTab\('pdf'\)/.test(v1331Compress)
+  && /if \(images\.length\) \{\s*if \(tab !== 'image'\) setTab\('image'\)/.test(v1331Compress));
+check('v1.33.1 — 지원하지 않는 형식은 이유를 알리고 담지 않는다',
+  v1331Compress.includes('파일 압축은 이미지·PDF·ZIP만 다룹니다')
+  && v1331Compress.includes('이미지가 아니라 넣지 않았습니다'));
+check('v1.33.1 — 거짓 성공 토스트를 모듈 경고가 막는다',
+  v1331App.includes('let deliverGuard = null') && v1331App.includes('if (guard.warned) return;')
+  && v1331App.includes('if (deliverGuard) deliverGuard.warned = true;'));
+const v1331BackupKeys = v1331Backup.slice(v1331Backup.indexOf('export const BACKUP_KEYS'), v1331Backup.indexOf('const MAX_CLIPBOARD_BYTES'));
+check('v1.33.1 — 백업에 메뉴 막대 아이콘·창 분할 단축키 2종 포함',
+  v1331BackupKeys.includes("'tip.menubarIcons.v1'") && v1331BackupKeys.includes("'tip.snapShortcuts.v1'"));
+check('v1.33.1 — 메뉴 막대 녹음 ✓ 가 status 필드를 읽는다',
+  !/\.phase\b/.test(v1331Menubar) && (v1331Menubar.match(/state\.status|\.status &&/g) || []).length >= 2
+  && v1331Menubar.includes("const status = payload && payload.status"));
+check('v1.33.1 — 서류 스캔 PDF 페이지 크기 설명이 코드에 남음',
+  /A4 의 1\.8배/.test(v1331Scanner));
+check('v1.33.1 — 영상 편집 하단 바가 스크롤 영역과 내보내기 슬롯으로 분리',
+  v1331Editor.includes('ve-mobile-scroll') && v1331Editor.includes('mobileTools.prepend(mobileToolScroll)')
+  && /if \(id === 'export'\) mobileTools\.append\(button\)/.test(v1331Editor));
+const v1331ExportRule = (v1331Css.match(/\.ve-mobile-btn\[data-mobile-tool="export"\]\s*\{[^}]*\}/) || [''])[0];
+check('v1.33.1 — 내보내기 규칙에서 sticky 제거', !/position:\s*sticky/.test(v1331ExportRule) && /flex:\s*none/.test(v1331ExportRule));
+check('v1.33.1 — 도구 스크롤 영역 CSS', /\.ve-mobile-scroll\s*\{[^}]*overflow-x:\s*auto/.test(v1331Css)
+  && /\.ve-mobile-tools\s*\{[^}]*overflow:\s*hidden/.test(v1331Css));
+check('v1.33.1 — 날짜 계산기 D-day 부호별 라벨',
+  v1331DateCalc.includes("const spanLabel = delta > 0 ? '남은 날' : (delta < 0 ? '지난 날' : 'D-day')")
+  && v1331DateCalc.includes('[spanLabel, spanValue]') && !/\['지난 날', `\$\{Math\.abs\(delta\)/.test(v1331DateCalc));
+check('v1.33.1 — 오프라인 주소 창 스크립트 프리캐시', v1331Sw.includes("'./js/address-frame.js'")
+  && v1331Sw.includes("const CACHE_VERSION = 'tip-v1.33.1'") && v1331Sw.includes('./js/address-frame.js'));
+check('v1.33.1 — 죽은 tip://capture-ready 이벤트 제거', !v1331Capture.includes('emit("tip://capture-ready"')
+  && /pub fn capture_for_shortcut\(_app: &AppHandle\)/.test(v1331Capture));
+check('v1.33.1 — README 버전·기능', read('README.md').includes('| v1.33.1 |')
+  && read('README.md').includes('A4') && read('README.md').includes('남은 날'));
+check('v1.33.1 — 전용 E2E 가 실제로 재는지', exists('tools/v1331-e2e.mjs')
+  && v1331E2e.includes('v1.33.1 — 서류 스캔: 가로 사진은 가로 A4(841.89×595.28)')
+  && v1331E2e.includes('v1.33.1 — 파일로 시작하기 PDF: PDF 탭으로 전환')
+  && v1331E2e.includes('v1.33.1 — 백업 파일 settings 에 두 키가 들어감')
+  && v1331E2e.includes('v1.33.1 — status: recording 이벤트로 ✓ 표시')
+  && v1331E2e.includes('v1.33.1 — 390px: 끝까지 스크롤해도 겹침 0')
+  && v1331E2e.includes('v1.33.1 — 날짜 계산기: 미래는 남은 날 10일')
+  && v1331E2e.includes('v1.33.1 — 오프라인에서 주소 창 스크립트 fetch 200'));
+
 /* ------------------------------ 결과 ------------------------------ */
 
 const width = String(passes.length + fails.length).length;

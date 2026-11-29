@@ -115,8 +115,8 @@ const MOCK = `(() => {
     menubar_icons: [],
     menubar_timer: null,
     menubar_refresh: null,
-    voice_status: { phase: 'idle', mode: 'normal' },
-    voice_toggle: { phase: 'recording', mode: 'normal' },
+    voice_status: { status: 'idle', mode: 'normal' },
+    voice_toggle: { status: 'recording', mode: 'normal' },
     voice_mic_status: { status: 'authorized', label: '허용됨' },
     media_state: { app: 'Music', playing: false, title: '', artist: '', position: 0, duration: 0 },
   };

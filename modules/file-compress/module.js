@@ -886,28 +886,74 @@ const module = {
     }, { signal });
     unzipAll.addEventListener('click', saveAllEntries, { signal });
 
-    /* ------------------------- 끌어다 놓기 (현재 탭) ------------------------- */
+    /* ------------------------- 끌어다 놓기 · 파일로 시작하기 -------------------------
+     * v1.33.1 — 형식을 보고 맞는 탭으로 옮긴다. 예전에는 지금 탭만 보고 이미지 탭이면
+     * 무조건 addImages() 를 불러 PDF·ZIP 이 조용히 사라졌다(파일로 시작하기 → 파일 압축에서 유실). */
+
+    function isImageFile(file) {
+      return IMAGE_TYPES.test(file.type) || /\.(jpe?g|png|webp|gif|bmp|avif|heic|heif)$/i.test(file.name);
+    }
+
+    function isPdfFile(file) {
+      return file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+    }
+
+    function isZipFile(file) {
+      return /zip/i.test(file.type) || /\.zip$/i.test(file.name);
+    }
+
+    function namesOf(list) {
+      const names = list.slice(0, 2).map((file) => file.name).join(', ');
+      return list.length > 2 ? `${names} 외 ${list.length - 2}개` : names;
+    }
 
     function routeFiles(files) {
       const list = [...files];
       if (!list.length) return;
-      if (tab === 'image') {
-        addImages(list);
+      const images = list.filter(isImageFile);
+      const pdfs = list.filter(isPdfFile);
+      const zips = list.filter(isZipFile);
+      const others = list.filter((file) => !isImageFile(file) && !isPdfFile(file) && !isZipFile(file));
+      const notes = [];
+
+      // ZIP 탭의 '풀기'를 보고 있으면 넣은 ZIP 을 그 자리에서 푼다.
+      if (tab === 'zip' && zipMode === 'unpack' && zips.length) {
+        readZip(zips[0]);
+        const rest = zips.length + images.length + pdfs.length + others.length - 1;
+        if (rest > 0) toast(`한 번에 ZIP 1개만 풉니다. ${zips[0].name} 만 열었습니다`);
         return;
       }
-      if (tab === 'pdf') {
-        const file = list.find((f) => /pdf$/i.test(f.name) || f.type === 'application/pdf');
-        if (file) setPdfFile(file);
-        else toast('PDF 파일이 아닙니다');
+
+      if (images.length) {
+        if (tab !== 'image') setTab('image');
+        addImages(images);
+        if (pdfs.length) notes.push(`PDF ${pdfs.length}개는 PDF 탭에서 줄입니다`);
+        if (zips.length) notes.push(`ZIP ${zips.length}개는 ZIP 탭에서 다룹니다`);
+        if (others.length) notes.push(`${namesOf(others)} 는 이미지가 아니라 넣지 않았습니다`);
+        if (notes.length) toast(notes.join(' · '));
         return;
       }
-      const zipped = list.find((f) => /\.zip$/i.test(f.name) || /zip/.test(f.type));
-      if (zipMode === 'unpack') {
-        if (zipped) readZip(zipped);
-        else toast('.zip 파일을 넣어 주세요');
+
+      if (pdfs.length) {
+        if (tab !== 'pdf') setTab('pdf');
+        setPdfFile(pdfs[0]);
+        if (pdfs.length > 1) notes.push(`PDF 는 한 번에 1개만 줄입니다. ${pdfs[0].name} 만 열었습니다`);
+        if (zips.length) notes.push(`ZIP ${zips.length}개는 ZIP 탭에서 다룹니다`);
+        if (others.length) notes.push(`${namesOf(others)} 는 PDF 가 아니라 넣지 않았습니다`);
+        if (notes.length) toast(notes.join(' · '));
         return;
       }
-      addZipFiles(list);
+
+      if (zips.length) {
+        if (tab !== 'zip') setTab('zip');
+        addZipFiles(zips);
+        if (others.length) notes.push(`${namesOf(others)} 는 ZIP 이 아니라 넣지 않았습니다`);
+        if (notes.length) toast(notes.join(' · '));
+        return;
+      }
+
+      // 지원하지 않는 형식 — 조용히 버리지 않고 무엇이 안 되는지 알린다.
+      toast(`${namesOf(others)}: 파일 압축은 이미지·PDF·ZIP만 다룹니다`);
     }
 
     root.addEventListener('dragover', (event) => {

@@ -1,6 +1,6 @@
 /* TIP app shell — precache the app shell and bump CACHE_VERSION on each deploy. */
 
-const CACHE_VERSION = 'tip-v1.33.0';
+const CACHE_VERSION = 'tip-v1.33.1';
 const APP_SHELL = [
   './',
   './index.html',
@@ -61,6 +61,8 @@ const APP_SHELL = [
   './js/recorder.js',
   './js/postcode.js',
   './js/postcode-done.js',
+  // v1.33.1 — 주소 검색 창(address-frame.html)이 쓰는 다리. 빠져 있어 오프라인에서 주소 창이 비었다.
+  './js/address-frame.js',
   './modules/registry.js',
   './modules/voice-recorder/module.js',
   './modules/clipboard-history/module.js',

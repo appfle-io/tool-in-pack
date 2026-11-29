@@ -1170,7 +1170,11 @@ function renderModule(mod, intent = null) {
     intent,
     // v1.16.0 — 앞 모듈의 결과를 한 번 꺼낸다(저장소에 남기지 않음).
     takeContinue: () => takeContinue(mod.id),
-    toast,
+    // v1.33.1 — 파일을 건네는 중에 모듈이 띄운 알림은 deliverFilesTo 가 성공 토스트로 덮지 않는다.
+    toast: (text, ms) => {
+      if (deliverGuard) deliverGuard.warned = true;
+      return toast(text, ms);
+    },
     icons,
   }) || null;
 
@@ -1217,12 +1221,22 @@ function deliverHandoff(mod, root) {
 }
 
 /** 파일들을 모듈 루트에 drop 이벤트로 건넨다 — 모듈은 평소의 drop 핸들러로 받는다. */
+// v1.33.1 — 모듈이 받지 못해 스스로 경고를 띄웠는데 "불러왔습니다"가 덮어쓰던 문제.
+// 건네는 동안 모듈의 알림을 기록해 두고, 알림이 있었으면 성공 토스트를 띄우지 않는다.
+let deliverGuard = null;
 function deliverFilesTo(root, files) {
   const transfer = new DataTransfer();
   files.forEach((file) => transfer.items.add(file));
-  root.dispatchEvent(new DragEvent('drop', {
-    bubbles: true, cancelable: true, dataTransfer: transfer,
-  }));
+  const guard = { warned: false };
+  deliverGuard = guard;
+  try {
+    root.dispatchEvent(new DragEvent('drop', {
+      bubbles: true, cancelable: true, dataTransfer: transfer,
+    }));
+  } finally {
+    deliverGuard = null;
+  }
+  if (guard.warned) return;
   toast(files.length > 1 ? `${files.length}개 파일을 불러왔습니다` : `${files[0].name}을(를) 불러왔습니다`);
 }
 
@@ -1520,7 +1534,7 @@ function startQuickbarDrag(event, row, handle, save) {
 /* --------------------------- 앱 업데이트 (v1.10.0) --------------------------- */
 
 /** 현재 버전 — sw.js 의 CACHE_VERSION·mac/Cargo.toml 과 함께 올린다. */
-const APP_VERSION = '1.33.0';
+const APP_VERSION = '1.33.1';
 
 /* v1.32.0 — iOS PWA 헛확대 방지: 페이지 전체에서 두 손가락 확대 제스처를 막는다.
    편집·서명·스캔 캔버스는 각자 touch-action: none 으로 한 손가락 그리기를 살린다. */

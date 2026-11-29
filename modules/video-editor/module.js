@@ -681,7 +681,10 @@ const module = {
     const timeline = el('section', { class: 've-timeline' }, [timelineToolbar, timelineScroll]);
 
     // v1.30.0 — 모바일 하단 1줄 툴바(분할·자막·필터·모자이크·오디오·내보내기).
+    // v1.33.1 — 스크롤되는 도구 영역과 '내보내기'를 물리적으로 나눈다. 예전에는 내보내기가
+    //  목록 안에 sticky-right 로 있어 모자이크·GIF·오디오 위를 덮고 클릭까지 가로챘다.
     const mobileTools = el('div', { class: 've-mobile-tools', role: 'toolbar', 'aria-label': '편집 도구' });
+    const mobileToolScroll = el('div', { class: 've-mobile-scroll' });
 
     shell.append(noticeHost, el('div', { class: 've-top' }, [sheetPanel, centerPanel]), timeline, mobileTools, sheetBackdrop);
     root.append(shell);
@@ -5243,8 +5246,10 @@ const module = {
         renderLeft();
         openSheet(id === 'media' ? '추가' : label);
       });
-      mobileTools.append(button);
+      if (id === 'export') mobileTools.append(button);
+      else mobileToolScroll.append(button);
     });
+    mobileTools.prepend(mobileToolScroll);
 
     shell.querySelector('.ve-export-btn').addEventListener('click', () => {
       if (state.exporting) { say('내보내는 중입니다'); return; }

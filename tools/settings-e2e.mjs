@@ -2830,7 +2830,8 @@ check('v1.18.0 — 한 장 뒤집기', (await page.locator('.dl-card.is-open').c
 const lotsHud = await page.locator('#dl-hud .gm-stat-v').allTextContents();
 check('v1.18.0 — 남은·당첨·꽝 실시간', lotsHud[0] === '5' && Number(lotsHud[1]) + Number(lotsHud[2]) === 1, lotsHud.join('/'));
 await page.click('#dl-open-all');
-await page.waitForTimeout(1400);
+// 봉투가 한 장씩 열리는 실제 시간 — 배속(TIP_E2E_SPEED)에서도 그대로 기다린다(v1.33.1).
+await realWait(page, 1400);
 check('v1.18.0 — 모두 열기', (await page.locator('.dl-card.is-open').count()) === 6, String(await page.locator('.dl-card.is-open').count()));
 check('v1.18.0 — 제비뽑기 결과 요약', (await page.locator('#dl-summary').count()) === 1);
 check('v1.18.0 — 제비뽑기 꽝 2명', (await page.locator('#dl-summary .gm-group.is-lose .gm-chip').count()) === 2,
@@ -3527,7 +3528,8 @@ check('v1.30.0 — 캐시 목록에 radial·dial.js 있음', sw.includes("'./rad
   check('v1.23.0 — 설정 시트 열림', await page.locator('.sheet').count() === 1);
 
   await page.evaluate(() => { window.__TIP_LISTENERS__['tip://open-module']({ payload: 'timer' }); });
-  await page.waitForTimeout(500);
+  // 시트가 닫히는 애니메이션(220ms)은 배속하지 않는다 — 실제 시간으로 본다(v1.33.1).
+  await realWait(page, 500);
   check('v1.23.0 — 모듈을 열면 설정 시트가 닫힌다', await page.locator('.sheet').count() === 0,
     String(await page.locator('.sheet').count()));
   check('v1.23.0 — 모듈 화면이 그대로 보인다', (await page.locator('.screen-title h1').textContent().catch(() => '')) === '타이머',
@@ -3538,7 +3540,7 @@ check('v1.30.0 — 캐시 목록에 radial·dial.js 있음', sw.includes("'./rad
   await page.click('#settings-btn');
   await page.waitForTimeout(300);
   await page.evaluate(() => { window.__TIP_LISTENERS__['tip://close-settings']({ payload: null }); });
-  await page.waitForTimeout(450);
+  await realWait(page, 450);
   check('v1.23.0 — close-settings 신호로 시트가 닫힌다', await page.locator('.sheet').count() === 0);
 
   await page.evaluate(() => { location.hash = '#/timer'; });
@@ -3546,7 +3548,7 @@ check('v1.30.0 — 캐시 목록에 radial·dial.js 있음', sw.includes("'./rad
   await page.click('#settings-btn');
   await page.waitForTimeout(300);
   await page.evaluate(() => { location.hash = '#/'; });
-  await page.waitForTimeout(450);
+  await realWait(page, 450);
   check('v1.23.0 — 화면을 옮기면(route) 시트가 닫힌다', await page.locator('.sheet').count() === 0,
     String(await page.locator('.sheet').count()));
 

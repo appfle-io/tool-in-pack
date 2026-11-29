@@ -673,20 +673,32 @@ const module = {
         const { PDFDocument } = window.PDFLib || {};
         if (!PDFDocument) throw new Error('PDF 엔진(pdf-lib)을 불러오지 못했습니다.');
         const doc = await PDFDocument.create();
+        // v1.33.1 — 사진 픽셀 수를 pt 로 그대로 쓰면 A4 의 1.8배(약 94×125cm)짜리 종이가 됐다.
+        // 인쇄·공유가 되는 A4(595.28×841.89pt)에 여백을 두고 비율을 지켜 앉힌다(사진→PDF 와 같다).
+        const A4 = [595.28, 841.89];
+        const MARGIN = 24;
         for (const page of pages) {
           if (!page) continue;
           const blob = await new Promise((resolve) => page.canvas.toBlob(resolve, 'image/jpeg', 0.92));
           const bytes = new Uint8Array(await blob.arrayBuffer());
           const image = await doc.embedJpg(bytes);
-          const width = image.width;
-          const height = image.height;
-          const pdfPage = doc.addPage([width, height]);
-          pdfPage.drawImage(image, { x: 0, y: 0, width, height });
+          // 세로 사진은 세로 A4, 가로 사진은 가로 A4 로 종이를 돌린다.
+          const size = image.height >= image.width ? A4 : [A4[1], A4[0]];
+          const scale = Math.min((size[0] - MARGIN * 2) / image.width, (size[1] - MARGIN * 2) / image.height);
+          const width = image.width * scale;
+          const height = image.height * scale;
+          const pdfPage = doc.addPage(size);
+          pdfPage.drawImage(image, {
+            x: (size[0] - width) / 2,
+            y: (size[1] - height) / 2,
+            width,
+            height,
+          });
         }
         const bytes = await doc.save();
         const name = `${baseName(source.name)}_scan.pdf`;
         download(new Blob([bytes], { type: 'application/pdf' }), name);
-        say(`PDF 저장 완료 · ${pages.filter(Boolean).length}페이지 · ${formatBytes(bytes.length)}`);
+        say(`PDF 저장 완료 · A4 ${pages.filter(Boolean).length}페이지 · ${formatBytes(bytes.length)}`);
         renderPages();
       } catch (error) {
         console.error('[TIP doc-scanner]', error);

@@ -587,10 +587,11 @@ pub async fn snap_active_window(app: AppHandle, preset: String) -> Result<(), St
 }
 
 /// 전역 단축키에서 바로 부르는 판 — 창을 띄우지 않고 찍고, OCR 창이 가져가게 남긴다.
-pub fn capture_for_shortcut(app: &AppHandle) -> Result<(), String> {
+/// v1.33.1 — 예전에는 `tip://capture-ready` 를 같이 보냈지만 듣는 쪽이 없었다. 실제 흐름은
+/// OCR 창이 take_pending_shot 으로 가져가는 것뿐이라 죽은 이벤트를 없앴다.
+pub fn capture_for_shortcut(_app: &AppHandle) -> Result<(), String> {
     let capture = capture_region_blocking()?;
     set_pending_shot(&capture.path);
-    let _ = app.emit("tip://capture-ready", capture.path.clone());
     Ok(())
 }
 

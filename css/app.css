@@ -8274,12 +8274,12 @@ body.is-drop-open { overflow: hidden; }
   .ve-tl-group, .ve-tl-time, .ve-saved { flex: none; }
   .ve-zoom-group { margin-left: 0; }
 
+  /* v1.33.1 — 도구는 왼쪽 스크롤 영역, '내보내기'는 오른쪽 고정 슬롯. 겹치지 않는다. */
   .ve-mobile-tools {
     display: flex;
     gap: 6px;
     flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
+    overflow: hidden;
     position: fixed;
     left: 0;
     right: 0;
@@ -8290,8 +8290,17 @@ body.is-drop-open { overflow: hidden; }
     border-top: 1px solid var(--line);
     order: 3;
   }
+  .ve-mobile-scroll {
+    display: flex;
+    gap: 6px;
+    flex-wrap: nowrap;
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .ve-mobile-scroll::-webkit-scrollbar { display: none; }
   .ve { padding-bottom: calc(66px + var(--safe-bottom)); }
-  .ve-mobile-tools::-webkit-scrollbar { display: none; }
   .ve-mobile-btn {
     flex: none;
     min-height: 44px;
@@ -8307,15 +8316,14 @@ body.is-drop-open { overflow: hidden; }
     cursor: pointer;
   }
   .ve-mobile-btn:active { background: var(--card-2); }
-  /* 내보내기는 늘 오른쪽에 붙어 보이게(가로 스크롤해도 사라지지 않는다). */
+  /* 내보내기는 스크롤 영역 밖 오른쪽 고정 슬롯 — 어떤 스크롤 위치에서도 앞 도구를 덮지 않는다. */
   .ve-mobile-btn[data-mobile-tool="export"] {
-    position: sticky;
-    right: 0;
+    flex: none;
     background: var(--accent);
     border-color: var(--accent);
     color: var(--accent-text);
     font-weight: 650;
-    box-shadow: -8px 0 10px -6px rgba(0, 0, 0, 0.28);
+    box-shadow: -6px 0 10px -8px rgba(0, 0, 0, 0.28);
   }
 
   .ve-sheet {
