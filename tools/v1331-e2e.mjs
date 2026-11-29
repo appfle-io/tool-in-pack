@@ -563,8 +563,10 @@ async function scanPdf(page, loader, tag) {
 
 {
   const swSource = readFileSync(join(ROOT, 'sw.js'), 'utf8');
+  // v1.33.2 — 캐시 이름은 버전을 따라간다. 박아 두면 버전을 올릴 때마다 이 검사가 깨진다.
+  const swVersion = JSON.parse(readFileSync(join(ROOT, 'mac/package.json'), 'utf8')).version;
   check('v1.33.1 — sw.js 프리캐시에 js/address-frame.js', swSource.includes("'./js/address-frame.js'"));
-  check('v1.33.1 — sw.js 캐시 이름 tip-v1.33.1', swSource.includes("tip-v1.33.1"));
+  check(`v1.33.1 — sw.js 캐시 이름 tip-v${swVersion}`, swSource.includes(`tip-v${swVersion}`));
 
   const { context, page } = await newPage({ width: 1000, height: 700 }, { mock: false });
   await page.goto(`${BASE}/index.html`, { waitUntil: 'networkidle' });
@@ -580,7 +582,7 @@ async function scanPdf(page, loader, tag) {
     };
   });
   check('v1.33.1 — 서비스 워커 설치 뒤 주소 창 스크립트가 캐시에',
-    installed.cached === true && installed.cacheKeys.includes('tip-v1.33.1'),
+    installed.cached === true && installed.cacheKeys.includes(`tip-v${swVersion}`),
     JSON.stringify(installed));
 
   await page.waitForTimeout(800);

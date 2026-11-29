@@ -1534,7 +1534,7 @@ function startQuickbarDrag(event, row, handle, save) {
 /* --------------------------- 앱 업데이트 (v1.10.0) --------------------------- */
 
 /** 현재 버전 — sw.js 의 CACHE_VERSION·mac/Cargo.toml 과 함께 올린다. */
-const APP_VERSION = '1.33.1';
+const APP_VERSION = '1.33.2';
 
 /* v1.32.0 — iOS PWA 헛확대 방지: 페이지 전체에서 두 손가락 확대 제스처를 막는다.
    편집·서명·스캔 캔버스는 각자 touch-action: none 으로 한 손가락 그리기를 살린다. */
@@ -2399,7 +2399,8 @@ function closeSheet() {
 
 const SHEET_TABS = [
   { id: 'general', label: '일반' },
-  { id: 'shortcuts', label: '바로가기' },
+  // v1.33.2 — 전역 단축키·검색은 Mac 앱에만 있다. 웹(PWA)에서는 탭 자체를 숨긴다(메뉴·노치와 같다).
+  { id: 'shortcuts', label: '바로가기', mac: true },
   { id: 'menunotch', label: '메뉴·노치', mac: true },
   { id: 'data', label: '데이터·백업' },
 ];
@@ -3450,18 +3451,24 @@ const SHEET_TAB_ALIASES = { modules: 'shortcuts', notch: 'menunotch', search: 's
 
 function normalizeSheetTab(tab) {
   const value = SHEET_TAB_ALIASES[tab] || tab || 'general';
-  return SHEET_TABS.some((item) => item.id === value) || value === 'quickbar' ? value : 'general';
+  const known = SHEET_TABS.find((item) => item.id === value);
+  // v1.33.2 — 웹(PWA)에는 없는 Mac 전용 탭(바로가기·메뉴·노치)으로 가려는 요청은 일반 탭으로 돌린다.
+  if (known) return known.mac && !TAURI ? 'general' : value;
+  return value === 'quickbar' ? value : 'general';
 }
 
 function openSheet(tab = 'general', moduleId = null) {
+  // '바로가기'가 아닌 탭으로 가면 모듈 하위 화면은 접는다(웹에서 바로가기를 부르면 일반 탭이 된다).
+  const nextTab = normalizeSheetTab(tab);
+  const nextModule = nextTab === 'shortcuts' ? moduleId : null;
   if (sheet) {
-    sheetTab = normalizeSheetTab(tab);
-    sheetModule = moduleId || sheetModule;
+    sheetTab = nextTab;
+    sheetModule = nextModule || (nextTab === 'shortcuts' ? sheetModule : null);
     if (sheetRender) sheetRender();
     return;
   }
-  sheetTab = normalizeSheetTab(tab);
-  sheetModule = moduleId || null;
+  sheetTab = nextTab;
+  sheetModule = nextModule;
   const backdrop = el('div', { class: 'sheet-backdrop' });
   backdrop.addEventListener('click', closeSheet);
 

@@ -490,7 +490,8 @@ check('자동 실행 LaunchAgent', exists('mac/src-tauri/src/autostart.rs') && r
 check('자동 실행 자기 실행 파일만', /fn own_executable\(/.test(read('mac/src-tauri/src/autostart.rs')));
 
 // 5. 설정 4탭 · 문의 메일 · 주소 영문
-check('설정 탭 4개', /\{ id: 'general', label: '일반' \}/.test(appJs) && /\{ id: 'shortcuts', label: '바로가기' \}/.test(appJs)
+// v1.33.2 — '바로가기' 탭도 Mac 전용이 됐다(웹에서는 일반·데이터·백업 2탭만).
+check('설정 탭 4개(Mac · 웹은 Mac 전용 2탭 숨김)', /\{ id: 'general', label: '일반' \}/.test(appJs) && /\{ id: 'shortcuts', label: '바로가기', mac: true \}/.test(appJs)
   && /\{ id: 'menunotch', label: '메뉴·노치', mac: true \}/.test(appJs) && /\{ id: 'data', label: '데이터·백업' \}/.test(appJs));
 check('탭 설명 문구', /TAB_NOTES = \{/.test(appJs) && /테마와 기본 색, 시작, 앱 업데이트, 권한을 정합니다/.test(appJs));
 check('탭 안내에서 다른 탭 안내 문장 제거(v1.15.1)', !/탭에 있습니다/.test(appJs));
@@ -2920,7 +2921,7 @@ check('v1.33.1 — 날짜 계산기 D-day 부호별 라벨',
   v1331DateCalc.includes("const spanLabel = delta > 0 ? '남은 날' : (delta < 0 ? '지난 날' : 'D-day')")
   && v1331DateCalc.includes('[spanLabel, spanValue]') && !/\['지난 날', `\$\{Math\.abs\(delta\)/.test(v1331DateCalc));
 check('v1.33.1 — 오프라인 주소 창 스크립트 프리캐시', v1331Sw.includes("'./js/address-frame.js'")
-  && v1331Sw.includes("const CACHE_VERSION = 'tip-v1.33.1'") && v1331Sw.includes('./js/address-frame.js'));
+  && v1331Sw.includes(`const CACHE_VERSION = 'tip-v${VERSION}'`) && v1331Sw.includes('./js/address-frame.js'));
 check('v1.33.1 — 죽은 tip://capture-ready 이벤트 제거', !v1331Capture.includes('emit("tip://capture-ready"')
   && /pub fn capture_for_shortcut\(_app: &AppHandle\)/.test(v1331Capture));
 check('v1.33.1 — README 버전·기능', read('README.md').includes('| v1.33.1 |')
@@ -2933,6 +2934,27 @@ check('v1.33.1 — 전용 E2E 가 실제로 재는지', exists('tools/v1331-e2e.
   && v1331E2e.includes('v1.33.1 — 390px: 끝까지 스크롤해도 겹침 0')
   && v1331E2e.includes('v1.33.1 — 날짜 계산기: 미래는 남은 날 10일')
   && v1331E2e.includes('v1.33.1 — 오프라인에서 주소 창 스크립트 fetch 200'));
+
+/* ------------------------ v1.33.2 — 웹 설정 탭 ------------------------ */
+// v1.33.2 — 전역 단축키·검색은 Mac 앱에만 있다. 웹(PWA)에서는 '바로가기' 탭을 숨기고,
+// 바로가기로 가려는 요청(탭 별명·모듈 설정)은 일반 탭으로 돌린다. Mac 앱은 그대로 둘 다 보인다.
+const v1332App = read('js/app.js');
+const v1332E2e = read('tools/settings-e2e.mjs');
+const v1332TabRow = (v1332App.match(/\{ id: 'shortcuts', label: '바로가기'[^}]*\}/) || [''])[0];
+check('v1.33.2 — 바로가기 탭이 Mac 전용(mac: true)', v1332TabRow.includes('mac: true'), v1332TabRow);
+check('v1.33.2 — 웹에서는 Mac 전용 탭 요청을 일반 탭으로 돌린다',
+  v1332App.includes('const known = SHEET_TABS.find((item) => item.id === value);')
+  && v1332App.includes("if (known) return known.mac && !TAURI ? 'general' : value;"));
+check('v1.33.2 — 탭 줄·다른 탭 안내가 같은 mac 조건으로 거른다',
+  (v1332App.match(/!tab\.mac \|\| TAURI/g) || []).length >= 2);
+check('v1.33.2 — 검색·모듈 하위 화면도 바로가기 없이는 접힌다',
+  v1332App.includes("const nextModule = nextTab === 'shortcuts' ? moduleId : null;"));
+check('v1.33.2 — 웹 E2E 가 탭 2개·안내 없음을 잰다',
+  v1332E2e.includes('v1.33.2 — 웹 설정 탭 2개(일반·데이터·백업)')
+  && v1332E2e.includes('v1.33.2 — 웹에 바로가기 탭 없음')
+  && v1332E2e.includes('v1.33.2 — 웹 설정 검색에 바로가기 안내 없음'));
+check('v1.33.2 — README 버전·기능', read('README.md').includes('| v1.33.2 |')
+  && read('README.md').includes('바로가기'));
 
 /* ------------------------------ 결과 ------------------------------ */
 

@@ -1655,6 +1655,7 @@ await page.evaluate(() => { localStorage.removeItem('tip.accent'); localStorage.
 await page.reload({ waitUntil: 'networkidle' });
 
 /* ---------- 웹(PWA)에서는 Mac 분류 숨김 ---------- */
+// v1.33.2 — 같은 웹 화면에서 설정 탭도 확인한다(아래 웹 섹션).
 const webContext = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ko-KR' });
 const webPage = await webContext.newPage();
 await webPage.goto(`${BASE}/index.html`, { waitUntil: 'networkidle' });
@@ -1666,6 +1667,27 @@ check('v1.16.0 — 웹 모듈 29개(Mac 5종 제외)', await webPage.locator('.m
 check('v1.16.0 — 웹에 Mac 화면 도구 섹션 없음', !webSections.includes('mac'), webSections.join(','));
 check('v1.18.0 — 게임 묶음이 개발·디자인 다음', webSections.filter((id) => id !== 'pinned').join(',') === 'docs,media,file,calc,dev,game',
   webSections.join(','));
+
+/* ---------- v1.33.2 — 웹(PWA) 설정에는 '바로가기' 탭이 없다 ---------- */
+// 전역 단축키·검색은 Mac 앱에만 있다. 웹에서는 탭이 사라지고 일반·데이터·백업 둘만 남는다.
+await webPage.click('#settings-btn');
+await webPage.waitForSelector('.sheet .sheet-tabs', { timeout: 3000 });
+const webTabs = await webPage.locator('.sheet-tab').allTextContents();
+check('v1.33.2 — 웹 설정 탭 2개(일반·데이터·백업)', webTabs.join(',') === '일반,데이터·백업', webTabs.join(','));
+check('v1.33.2 — 웹에 바로가기 탭 없음', await webPage.locator('.sheet-tab[data-tab="shortcuts"]').count() === 0
+  && !webTabs.some((text) => text.includes('바로가기')), webTabs.join(','));
+check('v1.33.2 — 웹에 메뉴·노치 탭도 없음(Mac 전용 그대로)', !webTabs.some((text) => text.includes('메뉴')), webTabs.join(','));
+// 설정 검색에 '단축키'를 쳐도 바로가기 탭으로 가는 안내가 뜨지 않는다.
+await webPage.fill('.sheet-search-input', '단축키');
+await webPage.waitForTimeout(160);
+const webChips = await webPage.locator('.sheet-chips .sheet-chip').allTextContents();
+check('v1.33.2 — 웹 설정 검색에 바로가기 안내 없음', !webChips.some((text) => text.includes('바로가기')),
+  webChips.join(',') || '(안내 없음)');
+// 일반 탭으로 돌아와 화면이 멀쩡한지(검색어를 지우면 원래 묶음이 다시 보인다).
+await webPage.fill('.sheet-search-input', '');
+await webPage.waitForTimeout(160);
+check('v1.33.2 — 웹 일반 탭 묶음이 그대로', (await webPage.locator('.sheet-body .sheet-section').count()) >= 3,
+  String(await webPage.locator('.sheet-body .sheet-section').count()));
 await webPage.close();
 await webContext.close();
 
