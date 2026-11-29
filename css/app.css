@@ -8404,3 +8404,130 @@ body.is-drop-open { overflow: hidden; }
   .ie-btn { min-height: 44px; }
   .ie-cell { min-height: 44px; }
 }
+
+/* ---------- v1.34.0 · 네트워크 · 도메인 (network-domain) ---------- */
+
+.nd { display: flex; flex-direction: column; gap: 12px; }
+.nd-head { display: flex; flex-direction: column; gap: 8px; }
+.nd-head .ic-segment { align-self: flex-start; max-width: 100%; flex-wrap: wrap; }
+.nd-lead { margin: 0; font-size: 13px; color: var(--muted); }
+.nd-pane { display: flex; flex-direction: column; gap: 12px; }
+.nd-pane[hidden] { display: none; }
+.nd-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.nd-card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.nd-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.nd-card-tools { display: flex; gap: 6px; }
+.nd-k { font-size: 13px; font-weight: 700; color: var(--text); }
+.nd-ip {
+  font-family: 'TipMono', 'SFMono-Regular', ui-monospace, monospace;
+  font-size: 26px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  word-break: break-all;
+  color: var(--accent-ink);
+}
+.nd-ip.is-v6 { font-size: 19px; }
+.nd-ip.is-bad { font-size: 16px; color: var(--muted); font-family: inherit; font-weight: 600; }
+.nd-hint { margin: 0; font-size: 12px; color: var(--muted-2); line-height: 1.45; }
+.nd-list { display: flex; flex-direction: column; gap: 6px; margin: 0; }
+.nd-row { display: grid; grid-template-columns: minmax(88px, max-content) minmax(0, 1fr); gap: 10px; align-items: baseline; }
+.nd-row dt { font-size: 12px; color: var(--muted-2); }
+.nd-row dd { margin: 0; font-size: 13px; color: var(--text); overflow-wrap: anywhere; }
+.nd-mono { font-family: 'TipMono', 'SFMono-Regular', ui-monospace, monospace; font-size: 12.5px; }
+.nd-dim { color: var(--muted); }
+.nd-empty { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.5; }
+.nd-adapter-head { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.nd-chip {
+  font-size: 12px;
+  color: var(--text);
+  background: var(--card-2);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 4px 10px;
+  overflow-wrap: anywhere;
+}
+.nd-adapter { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 10px; }
+.nd-adapter:first-of-type { border-top: 0; margin-top: 0; padding-top: 0; }
+.nd-adapter-title { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.nd-adapter-title b { font-size: 13.5px; }
+.nd-dot { font-size: 12px; color: var(--muted); margin-left: auto; display: inline-flex; align-items: center; gap: 5px; }
+.nd-dot::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--line-strong); }
+.nd-dot.is-on { color: var(--good); }
+.nd-dot.is-on::before { background: var(--good); }
+.nd-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.nd-input { flex: 1 1 180px; min-width: 0; }
+.nd-form .primary-btn { min-height: 40px; }
+.nd-status { font-size: 12.5px; color: var(--muted); min-height: 16px; }
+.nd-status.is-bad { color: var(--bad); }
+.nd-table-wrap { overflow-x: auto; }
+.nd-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.nd-table th {
+  text-align: left;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--muted-2);
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.nd-table td { padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.nd-table tr:last-child td { border-bottom: 0; }
+.nd-wrap { overflow-wrap: anywhere; word-break: break-word; }
+.nd-copy-all { align-self: flex-start; }
+.nd-domain-list .nd-row { grid-template-columns: minmax(72px, max-content) minmax(0, 1fr); }
+.nd-space { margin-top: 8px; }
+
+/* ---------- v1.34.0 · 시스템 모니터 (system-monitor, Mac 전용) ---------- */
+
+.sm { display: flex; flex-direction: column; gap: 12px; }
+.sm-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin-top: 4px; }
+.sm-head > div { min-width: 0; }
+.sm-title { margin: 0; font-size: 15px; font-weight: 700; }
+.sm-lead { margin: 4px 0 0; font-size: 12.5px; color: var(--muted); }
+.sm-clock { font-family: 'TipMono', ui-monospace, monospace; font-size: 12.5px; color: var(--muted-2); white-space: nowrap; }
+.sm-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.sm-card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.sm-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.sm-k { font-size: 12.5px; font-weight: 650; color: var(--muted); }
+.sm-v { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text); }
+.sm-v-small { font-size: 13px; font-weight: 650; }
+.sm-bar { height: 6px; border-radius: 999px; background: var(--card-2); overflow: hidden; border: 1px solid var(--line); }
+.sm-bar span { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 999px; transition: width 0.35s ease; }
+.sm-bar.is-mid span { background: var(--warn); }
+.sm-bar.is-high span { background: var(--bad); }
+.sm-sub { margin: 0; font-size: 12px; color: var(--muted-2); line-height: 1.45; }
+.sm-net-line { margin: 0; font-size: 13px; display: flex; gap: 8px; align-items: baseline; }
+.sm-net-line b { font-variant-numeric: tabular-nums; }
+.sm-dim { color: var(--muted); font-size: 12px; }
+.sm-bar-card { gap: 10px; }
+.sm-hint { margin: 0; font-size: 12px; color: var(--muted-2); line-height: 1.45; }
+.sm-toggles { display: flex; flex-direction: column; gap: 4px; }
+.sm-toggle-row { min-height: 44px; }
+.sm-notify-row { min-height: 44px; border-top: 1px solid var(--line); padding-top: 8px; }
+.sm-foot { margin: 0; font-size: 12px; color: var(--bad); min-height: 14px; }
+.mb-subtitle { margin: 12px 0 4px; font-size: 12.5px; font-weight: 700; color: var(--text); }
+.mb-subnote { margin: 8px 0 0; }
+.mb-monitor { display: flex; flex-direction: column; gap: 2px; }
+
+@media (min-width: 720px) {
+  .nd-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .sm-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}

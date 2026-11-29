@@ -1,6 +1,6 @@
 /* TIP app shell — precache the app shell and bump CACHE_VERSION on each deploy. */
 
-const CACHE_VERSION = 'tip-v1.33.2';
+const CACHE_VERSION = 'tip-v1.34.0';
 const APP_SHELL = [
   './',
   './index.html',
@@ -127,6 +127,9 @@ const APP_SHELL = [
   './modules/taxi-meter/fare.js',
   './modules/taxi-meter/geofence.js',
   './modules/taxi-meter/panel.js',
+  // v1.34.0 — 네트워크 · 도메인(공인 IP·DNS·RDAP) · 시스템 모니터(Mac 전용)
+  './modules/network-domain/module.js',
+  './modules/system-monitor/module.js',
   './vendor/heic2any.min.js',
   './vendor/pdfjs/pdf.min.js',
   './vendor/pdfjs/pdf.worker.min.js',

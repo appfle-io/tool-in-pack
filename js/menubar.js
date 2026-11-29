@@ -22,6 +22,7 @@ const MEMO_KEY = 'tip.quickMemo.v1';
 /** 설정 화면에 그대로 쓰는 목록 — 순서가 메뉴 막대에 붙는 순서다. */
 export const MENUBAR_MODULES = [
   { id: 'window-snap', label: '화면 분할', hint: '분할 배치 목록과 단축키 힌트. 누르면 앞 창이 바로 옮겨집니다' },
+  { id: 'system-monitor', label: '시스템 모니터', hint: '고른 지표(CPU·RAM·SSD·배터리·네트워크)를 아이콘 옆에 표시합니다' },
   { id: 'calendar', label: '캘린더', hint: '오늘·예정 일정 요약. 누르면 노치 캘린더가 열립니다' },
   { id: 'clipboard-history', label: '클립보드', hint: '최근 복사한 항목 12개. 누르면 그 값이 클립보드로' },
   { id: 'snippets', label: '스니펫', hint: '저장한 문구. 누르면 바로 복사됩니다' },
@@ -29,6 +30,17 @@ export const MENUBAR_MODULES = [
   { id: 'voice-recorder', label: '녹음', hint: '녹음 중에는 REC 가 붙습니다. 누르면 바로 시작·중지' },
   { id: 'shelf', label: '임시 보관함', hint: '빠른 메모와 보관한 파일 목록' },
 ];
+
+/** v1.34.0 — 시스템 모니터가 메뉴 막대에 표시할 지표 5종. */
+export const MONITOR_ITEMS = [
+  { id: 'cpu', label: 'CPU', hint: '프로세서 사용률 %' },
+  { id: 'ram', label: 'RAM', hint: '메모리 사용률 %' },
+  { id: 'disk', label: 'SSD', hint: '저장 공간 사용률 %' },
+  { id: 'battery', label: '배터리', hint: '잔량 % (충전 중이면 ⚡)' },
+  { id: 'net', label: '네트워크', hint: '초당 내려받기·올리기 속도' },
+];
+
+const MONITOR_KEY = 'tip.monitorBar.v1';
 
 const DEFAULTS = Object.fromEntries(MENUBAR_MODULES.map((item) => [item.id, false]));
 
@@ -56,6 +68,47 @@ export function setMenubarIcon(id, on) {
 /** 켜 둔 아이콘 개수 — 설정 요약 문구에 쓴다. */
 export function menubarIconCount() {
   return Object.values(getMenubarIcons()).filter(Boolean).length;
+}
+
+/* ------------------------- 시스템 모니터 메뉴 막대 (v1.34.0) ------------------------- */
+
+/** 메뉴 막대에 표시할 시스템 모니터 지표 — id → true/false. 기본은 모두 꺼짐. */
+export function getMonitorBar() {
+  let saved = {};
+  try {
+    const parsed = JSON.parse(localStorage.getItem(MONITOR_KEY) || 'null');
+    if (parsed && typeof parsed === 'object') saved = parsed;
+  } catch { saved = {}; }
+  const next = {};
+  MONITOR_ITEMS.forEach(({ id }) => {
+    next[id] = typeof saved[id] === 'boolean' ? saved[id] : false;
+  });
+  return next;
+}
+
+/** 켜 둔 지표 id 목록 — Rust 로 보낼 값. */
+export function monitorBarItems() {
+  const state = getMonitorBar();
+  return MONITOR_ITEMS.filter((item) => state[item.id]).map((item) => item.id);
+}
+
+/** 값을 저장하고 Rust 에 바로 밀어 아이콘 옆 글자를 바꿔 준다(재시작 없음). */
+export function setMonitorBar(next) {
+  const merged = { ...getMonitorBar() };
+  MONITOR_ITEMS.forEach(({ id }) => {
+    if (next && typeof next[id] === 'boolean') merged[id] = next[id];
+  });
+  try {
+    localStorage.setItem(MONITOR_KEY, JSON.stringify(merged));
+  } catch { /* 저장하지 못하면 이번에만 */ }
+  pushMonitorBar();
+  return merged;
+}
+
+/** 지금 켜 둔 지표를 Rust(mac/src-tauri/src/menubar.rs)에 알린다. */
+export function pushMonitorBar() {
+  if (!TAURI) return;
+  window.__TAURI__.core.invoke('monitor_bar', { items: monitorBarItems() }).catch(() => {});
 }
 
 /* ------------------------------ 메뉴 만들기 ------------------------------ */
@@ -88,6 +141,18 @@ function snapMenu() {
   });
   entries.push({ separator: true });
   entries.push({ id: 'settings', label: '단축키 설정…' });
+  return entries;
+}
+
+function monitorMenu() {
+  const state = getMonitorBar();
+  const entries = MONITOR_ITEMS.map((item) => ({
+    id: `bar:${item.id}`,
+    label: item.label,
+    checked: state[item.id] === true,
+  }));
+  entries.push({ separator: true });
+  entries.push({ id: 'open', label: '시스템 모니터 열기' });
   return entries;
 }
 
@@ -198,11 +263,13 @@ function timerMenu() {
   return entries;
 }
 
-function voiceMenu(recording) {
+function voiceMenu(mode) {
+  // v1.34.0 — 녹음 중인 **모드**에 ✓를 붙인다. 예전에는 불리언만 받아 늘 '일반 녹음'에 붙었다.
+  const current = recording ? (mode || 'normal') : '';
   return [
-    { id: 'toggle:normal', label: '일반 녹음 시작 / 중지', checked: recording },
-    { id: 'toggle:inperson', label: '대면 회의 녹음 시작 / 중지' },
-    { id: 'toggle:online', label: '화상 회의 녹음 시작 / 중지' },
+    { id: 'toggle:normal', label: '일반 녹음 시작 / 중지', checked: current === 'normal' },
+    { id: 'toggle:inperson', label: '대면 회의 녹음 시작 / 중지', checked: current === 'inperson' },
+    { id: 'toggle:online', label: '화상 회의 녹음 시작 / 중지', checked: current === 'online' },
     { separator: true },
     { id: 'open', label: '녹음 목록 열기' },
   ];
@@ -213,6 +280,14 @@ function voiceMenu(recording) {
 let pushTimer = null;
 let lastPushAt = 0;
 let recording = false;
+/** 지금 녹음 중인 모드 — normal | inperson | online (v1.34.0). */
+let voiceMode = 'normal';
+
+/** Rust 가 주는 상태에서 모드를 읽는다 — 메뉴 ✓가 정확히 그 항목에 붙게. */
+function voiceModeOf(state) {
+  const mode = state && state.mode;
+  return mode === 'inperson' || mode === 'online' ? mode : 'normal';
+}
 
 function schedulePush(delay = 400) {
   if (!TAURI) return;
@@ -227,11 +302,12 @@ async function buildState() {
   const on = (id) => icons[id] === true;
 
   if (on('window-snap')) menus.push({ module: 'window-snap', entries: snapMenu() });
+  if (on('system-monitor')) menus.push({ module: 'system-monitor', entries: monitorMenu() });
   if (on('calendar')) menus.push({ module: 'calendar', entries: await calendarMenu(false) });
   if (on('clipboard-history')) menus.push({ module: 'clipboard-history', entries: await clipboardMenu() });
   if (on('snippets')) menus.push({ module: 'snippets', entries: snippetsMenu() });
   if (on('timer')) menus.push({ module: 'timer', entries: timerMenu() });
-  if (on('voice-recorder')) menus.push({ module: 'voice-recorder', entries: voiceMenu(recording) });
+  if (on('voice-recorder')) menus.push({ module: 'voice-recorder', entries: voiceMenu(voiceMode) });
   if (on('shelf')) menus.push({ module: 'shelf', entries: shelfMenu() });
 
   return {
@@ -263,6 +339,8 @@ export async function refreshMenubar() {
       pushAgain = false;
       schedulePush(60);
     }
+    // v1.34.0 — 시스템 모니터 아이콘을 켜거나 끌 때 아이콘 옆 글자도 함께 맞춘다.
+    pushMonitorBar();
   }
 }
 
@@ -305,6 +383,19 @@ function makeHandler(ctx) {
     if (module === 'window-snap') {
       // 배치 실행은 Rust 가 직접 한다 — 여기로 오는 것은 설정 열기뿐이다.
       if (action === 'settings' && ctx && ctx.openSettings) ctx.openSettings('window-snap');
+      return;
+    }
+
+    if (module === 'system-monitor') {
+      if (action === 'open') { await openTool('system-monitor', '시스템 모니터'); return; }
+      if (action.startsWith('bar:')) {
+        const id = action.slice(4);
+        const next = { ...getMonitorBar(), [id]: !(getMonitorBar()[id] === true) };
+        setMonitorBar(next);
+        const item = MONITOR_ITEMS.find((entry) => entry.id === id);
+        if (item) toast(next[id] ? `메뉴 막대에 ${item.label}을(를) 표시합니다` : `메뉴 막대에서 ${item.label}을(를) 뺐습니다`);
+        schedulePush(150);
+      }
       return;
     }
 
@@ -369,7 +460,9 @@ function makeHandler(ctx) {
           const state = await invoke('voice_toggle', { mode });
           // v1.33.1 — Rust VoiceState 는 status 로 보낸다(voice.js 와 같은 필드). phase 를 읽어
           //  체크(✓)가 늘 꺼져 있던 문제.
+          // v1.34.0 — 어느 모드로 녹음 중인지(mode)도 읽어 그 항목에만 ✓를 붙인다.
           recording = !!(state && state.status && state.status !== 'idle');
+          voiceMode = voiceModeOf(state);
           await invoke('menubar_refresh').catch(() => {});
           schedulePush(200);
         } catch (error) {
@@ -425,8 +518,10 @@ export function startMenubar(ctx) {
       const payload = event && event.payload;
       const status = payload && payload.status;
       const next = !!(status && status !== 'idle');
-      if (next !== recording) {
+      const nextMode = voiceModeOf(payload);
+      if (next !== recording || nextMode !== voiceMode) {
         recording = next;
+        voiceMode = nextMode;
         schedulePush(150);
       }
     }).catch(() => {});
@@ -460,11 +555,15 @@ export function startMenubar(ctx) {
 
   // 녹음 상태는 Rust 가 1초마다 아이콘 글자를 맞춘다. 메뉴의 체크 표시만 가끔 맞춰 둔다.
   window.__TAURI__.core.invoke('voice_status')
-    .then((state) => { recording = !!(state && state.status && state.status !== 'idle'); })
+    .then((state) => {
+      recording = !!(state && state.status && state.status !== 'idle');
+      voiceMode = voiceModeOf(state);
+    })
     .catch(() => {});
 
   refreshMenubar();
   pushTimerState();
+  pushMonitorBar();
   window.addEventListener('beforeunload', () => { lastPushAt = 0; });
 }
 

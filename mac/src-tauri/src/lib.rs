@@ -36,7 +36,9 @@ mod doc;
 mod files;
 mod media;
 mod native;
+mod net;
 mod notch;
+mod sysmon;
 mod video;
 mod video_graph;
 mod sticky;
@@ -2275,6 +2277,11 @@ pub fn run() {
             menubar::menubar_timer,
             menubar::menubar_refresh,
             menubar::menubar_icons,
+            // v1.34.0 — 네트워크 어댑터 정보·RDAP·시스템 모니터 지표·메뉴 막대 표시 항목
+            net::net_info,
+            net::rdap_lookup,
+            sysmon::sysmon_snapshot,
+            menubar::monitor_bar,
             media::media_state,
             media::media_control,
             media::calendar_today,

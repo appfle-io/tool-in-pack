@@ -119,7 +119,12 @@ async function newPage(viewport, options = {}, { mock = true } = {}) {
   const context = await browser.newContext({ viewport, locale: 'ko-KR', colorScheme: 'light', acceptDownloads: true, ...options });
   if (mock) await context.addInitScript(MOCK);
   const page = await context.newPage();
-  page.on('console', (message) => { if (message.type() === 'error') consoleErrors.push(message.text()); });
+  // v1.34.0 — 콘솔 문구에는 주소가 없어 favicon.ico 404 를 걸러 내지 못했다. 주소를 함께 적는다.
+  page.on('console', (message) => {
+    if (message.type() !== 'error') return;
+    const where = message.location && message.location().url ? ` @ ${message.location().url}` : '';
+    consoleErrors.push(`${message.text()}${where}`);
+  });
   page.on('pageerror', (error) => consoleErrors.push(`pageerror: ${String(error)}`));
   return { context, page };
 }
@@ -140,7 +145,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
 
   check('v1.30.0 — 상단 글자 TOOL-IN-PACK', (await page.locator('.brand-text').textContent()).trim() === 'TOOL-IN-PACK',
     await page.locator('.brand-text').textContent());
-  check('v1.30.0 — 모듈 카드(36 → v1.31.0 통합 뒤 34)', (await page.locator('.module-card').count()) === 34, String(await page.locator('.module-card').count()));
+  check('v1.30.0 — 모듈 카드(36 → v1.31.0 통합 뒤 34 → v1.34.0 36)', (await page.locator('.module-card').count()) === 36, String(await page.locator('.module-card').count()));
   check('v1.30.0 — 이미지 편집 카드(모자이크 카드 없음)', await page.locator('.module-card[data-module-id="image-editor"]').count() === 1
     && await page.locator('.module-card[data-module-id="photo-privacy"]').count() === 0);
 

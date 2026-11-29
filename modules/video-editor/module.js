@@ -751,7 +751,26 @@ const module = {
       input.click();
     }
 
+    /**
+     * 메타데이터(길이·크기)를 읽는다.
+     * v1.34.0 — 읽히면 풀리는 약속(`item.ready`)을 함께 돌려준다. 예전에는 change 직후 곧바로
+     *  pushClip 이 돌아 길이가 아직 0 이었고, `Number(item.duration) || 4` 가 모든 첫 클립을
+     *  4.0초로 만들었다(6초 영상은 4초로 잘리고 3초 영상은 4초로 늘어남). 이제 클립을 만들기 전에
+     *  이 약속을 기다린다. 메타데이터가 끝내 오지 않아도 4초 뒤에는 풀린다(멈춘 파일로 막히지 않게).
+     */
     function probeLocal(item) {
+      let settle = null;
+      item.ready = new Promise((resolve) => { settle = resolve; });
+      let finished = false;
+      let timer = null;
+      const finish = () => {
+        if (finished) return;
+        finished = true;
+        if (timer) clearTimeout(timer);
+        settle(item);
+      };
+      timer = setTimeout(finish, 4000);
+
       if (item.kind === 'audio') {
         const node = new Audio();
         node.src = item.url;
@@ -761,8 +780,10 @@ const module = {
           item.hasAudio = true;
           renderLeft();
           renderTimeline();
+          finish();
         });
-        return;
+        node.addEventListener('error', finish);
+        return item.ready;
       }
       if (item.kind === 'image') {
         const img = new Image();
@@ -771,9 +792,11 @@ const module = {
           item.height = img.naturalHeight;
           item.duration = 4;
           renderLeft();
+          finish();
         };
+        img.onerror = finish;
         img.src = item.url;
-        return;
+        return item.ready;
       }
       const node = document.createElement('video');
       node.src = item.url;
@@ -785,11 +808,14 @@ const module = {
         item.width = node.videoWidth;
         item.height = node.videoHeight;
         renderLeft();
+        finish();
       });
       node.addEventListener('error', () => {
         item.duration = 0;
         renderLeft();
+        finish();
       });
+      return item.ready;
     }
 
     async function addMediaNative(kind) {
@@ -845,10 +871,13 @@ const module = {
           multiple: true,
           style: 'display:none',
         });
-        input.addEventListener('change', () => {
+        input.addEventListener('change', async () => {
           const files = Array.from(input.files || []);
-          const added = files.map(addMediaFromFile).filter((item) => (kind === 'audio' ? item.kind === 'audio' : item.kind !== 'audio'));
+          const picked = files.map(addMediaFromFile);
+          const added = picked.filter((item) => (kind === 'audio' ? item.kind === 'audio' : item.kind !== 'audio'));
           input.remove();
+          // v1.34.0 — 길이가 확정된 뒤에 돌려준다(첫 가져오기가 늘 4.0초로 고정되던 문제).
+          await Promise.all(picked.map((item) => item.ready || Promise.resolve()));
           renderLeft();
           resolve(added);
         });

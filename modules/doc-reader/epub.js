@@ -168,10 +168,15 @@ export async function openEpub(ctx) {
     }
 
     let html = sanitizeChapter(body.innerHTML || '');
-    stage.innerHTML = html;
+    // v1.34.0 — 그림 경로를 **DOM 에 붙이기 전에** blob URL 로 바꾼다.
+    //  예전에는 stage.innerHTML 로 먼저 붙인 뒤 img[src] 를 돌며 바꿔서, 브라우저가 상대경로
+    //  (예: /images/sample.png)를 그 사이에 요청해 404 와 콘솔 오류가 남았다.
+    //  <template> 안은 화면에 붙지 않아 그림을 요청하지 않는다.
+    const staging = document.createElement('template');
+    staging.innerHTML = html;
 
     // 그림 — 책 안 경로를 blob URL 로
-    const images = Array.from(stage.querySelectorAll('img[src]'));
+    const images = Array.from(staging.content.querySelectorAll('img[src]'));
     for (const image of images) {
       const source = image.getAttribute('src') || '';
       if (/^(data|https?):/i.test(source)) { image.remove(); continue; }
@@ -190,6 +195,8 @@ export async function openEpub(ctx) {
         image.replaceWith(note);
       }
     }
+
+    stage.innerHTML = staging.innerHTML;
 
     // 링크 — 책 안 이동은 이 리더에서, 바깥 링크만 새 창
     stage.querySelectorAll('a[href]').forEach((anchor) => {

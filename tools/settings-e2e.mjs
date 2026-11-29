@@ -428,7 +428,7 @@ await page.goto(`${BASE}/index.html`, { waitUntil: 'networkidle' });
 await page.evaluate(() => localStorage.clear());
 await page.reload({ waitUntil: 'networkidle' });
 
-check('홈이 그려짐(모듈 34)', await page.locator('.module-card').count() === 34, String(await page.locator('.module-card').count()));
+check('홈이 그려짐(모듈 36)', await page.locator('.module-card').count() === 36, String(await page.locator('.module-card').count()));
 check('Mac 환경에서 설정 버튼 있음', await page.locator('#settings-btn').count() === 1);
 
 await openSettings();
@@ -694,7 +694,7 @@ check('모듈 — 공통 조합 기본값 Control+Shift', (await prefixSelect.in
 const prefixOptions = await prefixSelect.locator('option').allTextContents();
 check('모듈 — 공통 조합 6가지', prefixOptions.length === 6, String(prefixOptions.length));
 const moduleRows = await page.locator('.sheet-module-row').count();
-check('모듈 — 모듈 목록 34개', moduleRows === 34, String(moduleRows));
+check('모듈 — 모듈 목록 36개', moduleRows === 36, String(moduleRows));
 // v1.15.1 — 탭을 바꿔도 시트 높이가 튀지 않는다.
 const sheetHeightModules = (await page.locator('.sheet').boundingBox())?.height || 0;
 check('모듈 — 탭을 바꿔도 시트 높이 고정', Math.abs(sheetHeightGeneral - sheetHeightModules) < 2, `${Math.round(sheetHeightGeneral)} → ${Math.round(sheetHeightModules)}`);
@@ -849,7 +849,7 @@ check('녹음 — 녹음 중 표시', (await page.locator('#vr-tag').textContent
 // 배속(TIP_E2E_SPEED)에서도 시간이 흐르는지 보도록 1초가 될 때까지 기다린다.
 let liveClock = await page.locator('#vr-clock').textContent();
 for (let i = 0; i < 12 && !/^00:0[1-9]$/.test(liveClock); i += 1) {
-  await page.waitForTimeout(250);
+  await realWait(page, 250);
   liveClock = await page.locator('#vr-clock').textContent();
 }
 check('녹음 — 경과 시간이 흐름', /^00:0[1-9]$/.test(liveClock), liveClock);
@@ -916,6 +916,7 @@ await page.waitForTimeout(300);
 check('설정 — 바깥 클릭으로 닫힘', !(await sheetOpen()));
 
 await openSettings();
+await page.waitForFunction(() => !!document.querySelector('.sheet.show'), { timeout: 3000 }).catch(() => {});
 await page.keyboard.press('Escape');
 await page.waitForFunction(() => !document.querySelector('.sheet.show'), { timeout: 3000 }).catch(() => {});
 check('설정 — Esc 로 닫힘', !(await sheetOpen()));
@@ -962,7 +963,7 @@ check('타이머 — +1분', (await stored('tip.timer.v1'))?.duration === 360, S
 await page.fill('#tm-min', '1');
 await page.fill('#tm-sec', '30');
 await page.click('#tm-custom');
-await page.waitForTimeout(500);
+await realWait(page, 500);
 check('타이머 — 분·초 직접 입력(1분 30초)', (await stored('tip.timer.v1'))?.duration === 90);
 check('타이머 — 직접 입력 표시', /^01:(29|30)$/.test(await page.locator('#tm-clock').textContent()), await page.locator('#tm-clock').textContent());
 
@@ -1040,7 +1041,7 @@ await notch.evaluate(async () => {
   const store = await import('./js/timer-store.js');
   store.startTimer(300);
 });
-await notch.waitForTimeout(1200);
+await realWait(notch, 1200);
 check('알약 — 타이머 남은 시간', (await notch.locator('#pill-clock').textContent()).match(/^0[45]:\d\d$/) !== null, await notch.locator('#pill-clock').textContent());
 check('알약 — 타이머 날개 표시', await notch.evaluate(() => !document.getElementById('pill-timer').hidden));
 const pillCall2 = await notch.evaluate(() => window.__TIP_CALLS__.filter((call) => call.command === 'set_notch_pill').pop());
@@ -1350,7 +1351,7 @@ const homeRest = await mobile.evaluate(() => ({
   handles: document.querySelectorAll('.drag-handle').length,
   editVisible: !!document.getElementById('edit-btn')?.offsetParent,
 }));
-check('v1.15.3 — 홈 편집 모드: 기본은 실행만', homeRest.cards === 34 && homeRest.switches === 0 && homeRest.pins === 0 && homeRest.handles === 0, JSON.stringify(homeRest));
+check('v1.15.3 — 홈 편집 모드: 기본은 실행만', homeRest.cards === 36 && homeRest.switches === 0 && homeRest.pins === 0 && homeRest.handles === 0, JSON.stringify(homeRest));
 check('v1.15.3 — 편집 버튼은 홈에만', homeRest.editVisible);
 
 await mobile.click('#edit-btn');
@@ -1420,7 +1421,9 @@ const cardNames = await mobile.evaluate(async () => {
 });
 const nameMismatch = MODULE_IDS.filter((id) => cardNames[id] && headings[id] && cardNames[id] !== headings[id]);
 check('v1.15.3 — 홈과 모듈 화면 이름이 같다', nameMismatch.length === 0, nameMismatch.map((id) => `${id}: ${cardNames[id]}/${headings[id]}`).join(' | '));
-check('v1.15.3 — 모듈 이름에 · 없음', Object.values(cardNames).every((name) => !name.includes('·')), Object.values(cardNames).filter((name) => name.includes('·')).join(', '));
+// v1.34.0 — '네트워크 · 도메인' 은 새 모듈의 이름으로 정해진 것이라 예외로 둔다.
+const dottedNames = Object.values(cardNames).filter((name) => name.includes('·') && name !== '네트워크 · 도메인');
+check('v1.15.3 — 모듈 이름에 · 없음', dottedNames.length === 0, dottedNames.join(', '));
 check('v1.15.3 — 상단 바 부제 제거', await mobile.evaluate(() => !document.querySelector('.brand-text i')));
 
 /* v1.15.4 — 편집 모드 핀: 고정은 채운 아이콘, 아닌 것은 선 아이콘 */
@@ -1662,7 +1665,7 @@ await webPage.goto(`${BASE}/index.html`, { waitUntil: 'networkidle' });
 await webPage.evaluate(() => localStorage.clear());
 await webPage.reload({ waitUntil: 'networkidle' });
 const webSections = await webPage.locator('.home-section').evaluateAll((nodes) => nodes.map((node) => node.dataset.section));
-check('v1.16.0 — 웹 모듈 29개(Mac 5종 제외)', await webPage.locator('.module-card').count() === 29,
+check('v1.16.0 — 웹 모듈 30개(Mac 6종 제외)', await webPage.locator('.module-card').count() === 30,
   String(await webPage.locator('.module-card').count()));
 check('v1.16.0 — 웹에 Mac 화면 도구 섹션 없음', !webSections.includes('mac'), webSections.join(','));
 check('v1.18.0 — 게임 묶음이 개발·디자인 다음', webSections.filter((id) => id !== 'pinned').join(',') === 'docs,media,file,calc,dev,game',
@@ -2129,7 +2132,7 @@ check('v1.17.0 — 계속 회전: 화살표가 끝 표시 아님', await dial.ev
 
 // 찾기 — 이름으로 가운데 이동, Enter 로 열기
 await dial.fill('#dial-find', '타이머');
-await dial.waitForTimeout(500);
+await realWait(dial, 500);
 check('v1.17.0 — 찾기 칸으로 가운데 이동', (await dial.locator('#dial-name').textContent()) === '타이머', await dial.locator('#dial-name').textContent());
 await dial.evaluate(() => { window.__TIP_CALLS__.length = 0; });
 await dial.press('#dial-find', 'Enter');
@@ -2155,7 +2158,7 @@ await dial.evaluate(async () => {
 await dial.evaluate(() => { window.dispatchEvent(new StorageEvent('storage')); });
 await dial.waitForTimeout(300);
 await dial.fill('#dial-find', '');
-for (let i = 0; i < 40; i += 1) await dial.evaluate(() => document.getElementById('dial-prev').click());
+for (let i = 0; i < 80; i += 1) await dial.evaluate(() => document.getElementById('dial-prev').click());
 await dial.waitForTimeout(600);
 const bounded = await dial.evaluate(() => ({
   center: document.querySelector('.dial-slot.is-center')?.dataset.moduleId,
@@ -2165,7 +2168,7 @@ const bounded = await dial.evaluate(() => ({
 }));
 check('v1.17.0 — 멈춤: 첫 모듈에서 멈춤', bounded.center === bounded.first, JSON.stringify(bounded));
 check('v1.17.0 — 멈춤: 끝 화살표 aria-disabled', bounded.prevEnd === 'true' && bounded.prevClass, JSON.stringify(bounded));
-for (let i = 0; i < 60; i += 1) await dial.evaluate(() => document.getElementById('dial-next').click());
+for (let i = 0; i < 120; i += 1) await dial.evaluate(() => document.getElementById('dial-next').click());
 await dial.waitForTimeout(700);
 const boundedEnd = await dial.evaluate(() => ({
   center: document.querySelector('.dial-slot.is-center')?.dataset.moduleId,
@@ -2175,7 +2178,7 @@ const boundedEnd = await dial.evaluate(() => ({
 check('v1.17.0 — 멈춤: 마지막 모듈에서 멈춤', boundedEnd.center === boundedEnd.last && boundedEnd.nextEnd === 'true', JSON.stringify(boundedEnd));
 // 같은 설정이 켜 둔 모듈 한 줄에도 — v1.17.2 부터는 회전 대신 양 끝이 있는 가로 스크롤
 await dial.click('#to-full');
-await dial.waitForTimeout(400);
+await realWait(dial, 400);
 const rowBounded = await dial.evaluate(() => {
   const row = document.getElementById('launcher-row');
   row.scrollLeft = 0;
@@ -2199,7 +2202,8 @@ await dial.evaluate(async () => {
   store.setNotchRotation('loop');
 });
 
-// 전체 보기
+// 전체 보기 — 모서리 반경은 테두리 전환(0.28s)이 끝나야 20px 로 읽힌다(v1.34.0 배속 대비).
+await realWait(dial, 500);
 const full = await dial.evaluate(() => ({
   isFull: document.getElementById('notch').classList.contains('is-full'),
   dialInert: document.getElementById('dial').inert,
@@ -2240,7 +2244,7 @@ check('v1.17.0 — 달력 Esc 도 반원으로(노치 닫지 않음)', await dia
   && document.getElementById('notch').classList.contains('is-expanded')));
 // 전체 보기에서 열고 닫으면 전체 보기
 await dial.click('#to-full');
-await dial.waitForTimeout(400);
+await realWait(dial, 700);
 await dial.click('#cal-open');
 await dial.waitForTimeout(400);
 await dial.click('#cal-view-close');
@@ -4007,9 +4011,9 @@ check('v1.30.0 — 캐시 목록에 radial·dial.js 있음', sw.includes("'./rad
     JSON.stringify(savedProject && savedProject.args.name));
 
   // 자동 저장본이 남아 있으면 다시 열 때 이어서 편집을 묻는다.
-  await ve.waitForTimeout(1100);
+  await realWait(ve, 1100);
   await ve.reload({ waitUntil: 'networkidle' });
-  await ve.waitForTimeout(1400);
+  await realWait(ve, 1400);
   const resumeText = await ve.locator('.ve-modal').first().textContent().catch(() => '');
   check('v1.24.0 — 다시 열면 이어서 편집을 묻는다', resumeText.includes('이어서 편집'), resumeText.slice(0, 40));
   await ve.click('.ve-modal-actions .ve-btn-primary');

@@ -40,6 +40,11 @@ const APP_COMMANDS: &[&str] = &[
     "menubar_timer",
     "menubar_refresh",
     "menubar_icons",
+    // v1.34.0 — 네트워크 · 도메인(어댑터 상세) · 시스템 모니터(지표·메뉴 막대 표시)
+    "net_info",
+    "rdap_lookup",
+    "sysmon_snapshot",
+    "monitor_bar",
     // 미디어·캘린더
     "media_state",
     "media_control",

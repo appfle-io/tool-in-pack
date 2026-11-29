@@ -114,6 +114,17 @@ def shelf():
     return image
 
 
+def monitor():
+    """시스템 모니터 — 화면 + 안의 막대 그래프 + 받침 (v1.34.0)."""
+    image, draw = canvas()
+    rounded(draw, (5, 7, 39, 31), 4, 2.6)
+    for x, top in ((12.5, 22), (19, 18), (25.5, 20.5), (32, 16)):
+        line(draw, [(x, 26.5), (x, top)], 2.4)
+    line(draw, [(17, 36), (27, 36)], 2.6)
+    line(draw, [(22, 31), (22, 36)], 2.4)
+    return image
+
+
 ICONS = {
     "snap": snap,
     "calendar": calendar,
@@ -122,6 +133,7 @@ ICONS = {
     "timer": timer,
     "voice": voice,
     "shelf": shelf,
+    "monitor": monitor,
 }
 
 

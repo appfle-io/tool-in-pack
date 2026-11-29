@@ -26,9 +26,11 @@ use tauri::{
     AppHandle, Emitter, Manager,
 };
 
-/// 메뉴 막대에 붙일 수 있는 모듈 7종 — (모듈 id, 이름, 설명).
+/// 메뉴 막대에 붙일 수 있는 모듈 8종 — (모듈 id, 이름, 설명).
 pub const MODULES: &[(&str, &str, &str)] = &[
     ("window-snap", "화면 분할", "창 분할 레이아웃"),
+    // v1.34.0 — 시스템 모니터(고른 지표를 아이콘 옆에 표시)
+    ("system-monitor", "시스템 모니터", "CPU·RAM·SSD·배터리·네트워크"),
     ("calendar", "캘린더", "오늘·예정 일정"),
     ("clipboard-history", "클립보드", "최근 복사한 항목"),
     ("snippets", "스니펫", "자주 쓰는 문구"),
@@ -94,6 +96,10 @@ pub struct TimerState {
 
 static STATE: Mutex<Option<TrayState>> = Mutex::new(None);
 static TIMER: Mutex<Option<TimerState>> = Mutex::new(None);
+/// 시스템 모니터가 아이콘 옆에 표시할 지표(cpu·ram·disk·battery·net) — 화면이 정한다(v1.34.0).
+static MONITOR: Mutex<Option<Vec<String>>> = Mutex::new(None);
+/// 지금 당장 다시 그려야 할 때 1초 시계를 기다리지 않게 하는 깃발.
+static MONITOR_DIRTY: AtomicBool = AtomicBool::new(false);
 /// 아이콘 옆에 지금 적혀 있는 글자 — 같은 값을 다시 쓰지 않으려고 둔다.
 static TITLES: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
 /// 메뉴 이벤트 처리기를 한 번만 붙였는지.
@@ -124,6 +130,7 @@ fn module_tooltip(module: &str) -> &'static str {
 fn icon_bytes(module: &str) -> Option<&'static [u8]> {
     Some(match module {
         "window-snap" => include_bytes!("../icons/menubar/snap.png"),
+        "system-monitor" => include_bytes!("../icons/menubar/monitor.png"),
         "calendar" => include_bytes!("../icons/menubar/calendar.png"),
         "clipboard-history" => include_bytes!("../icons/menubar/clipboard.png"),
         "snippets" => include_bytes!("../icons/menubar/snippets.png"),
@@ -320,7 +327,9 @@ fn handle_menu(app: &AppHandle, id: &str) {
     }
 
     // 창 분할은 Rust 가 바로 실행한다 — 화면이 잠들어 있어도 단축키와 같은 속도로.
-    if module == "window-snap" {
+    // v1.34.0 — 단, 「단축키 설정…」은 배치가 아니라 설정 화면을 여는 신호다. 예전에는 이것까지
+    //  snap_blocking 으로 보내 "알 수 없는 배치입니다"만 떴고, 화면의 settings 처리는 닿지 못했다.
+    if module == "window-snap" && action != "settings" {
         let preset = action.to_string();
         let handle = app.clone();
         std::thread::spawn(move || {
@@ -395,15 +404,65 @@ fn refresh_titles(app: &AppHandle) {
     // 녹음 — 녹음 중이면 REC.
     let recording = crate::voice::menubar_recording();
     set_title(app, "voice-recorder", if recording { "REC" } else { "" });
+
+    // 시스템 모니터는 여기서 재지 않는다 — top 이 1초를 쓰므로 전용 스레드가 따로 맡는다.
+}
+
+/// 시스템 모니터 지표를 재서 아이콘 옆 글자를 쓴다.
+/// top·vm_stat 이 1초 남짓 걸리므로 **부른 스레드에서만** 잰다 — 커맨드(메인) 스레드에서는
+/// 늘 새 스레드로 넘긴다(set_title 은 Mutex 라 여러 스레드가 불러도 안전하다).
+fn refresh_monitor_title(app: &AppHandle) {
+    // 아이콘이 꺼져 있으면 잴 이유가 없다.
+    if app.tray_by_id(&tray_id("system-monitor")).is_none() {
+        set_title(app, "system-monitor", "");
+        return;
+    }
+    let items = MONITOR
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .clone()
+        .unwrap_or_default();
+    if items.is_empty() {
+        set_title(app, "system-monitor", "");
+        return;
+    }
+    set_title(app, "system-monitor", &crate::sysmon::bar_text(&items));
+}
+
+/// 커맨드 스레드를 붙잡지 않게 새 스레드에서 한 번 갱신한다.
+fn refresh_monitor_soon(app: &AppHandle) {
+    let handle = app.clone();
+    MONITOR_DIRTY.store(false, Ordering::Relaxed);
+    std::thread::spawn(move || refresh_monitor_title(&handle));
 }
 
 fn start_ticker(app: AppHandle) {
     if TICKING.swap(true, Ordering::Relaxed) {
         return;
     }
+    // 타이머 남은 시간·REC — 1초 시계(top 을 재지 않아 곧바로 돈다).
+    let clock_handle = app.clone();
     std::thread::spawn(move || loop {
         std::thread::sleep(Duration::from_millis(1000));
-        refresh_titles(&app);
+        let timer = TIMER
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .clone()
+            .unwrap_or_default();
+        set_title(&clock_handle, "timer", &timer_title(&timer));
+        let recording = crate::voice::menubar_recording();
+        set_title(&clock_handle, "voice-recorder", if recording { "REC" } else { "" });
+    });
+
+    // 시스템 모니터 — top 이 1초를 쓰므로 별도 스레드에서 2초마다. 값이 바뀌면(DIRTY) 바로 한 번 더.
+    let monitor_handle = app.clone();
+    std::thread::spawn(move || loop {
+        if MONITOR_DIRTY.swap(false, Ordering::Relaxed) {
+            refresh_monitor_title(&monitor_handle);
+            continue;
+        }
+        std::thread::sleep(Duration::from_millis(2000));
+        refresh_monitor_title(&monitor_handle);
     });
 }
 
@@ -452,4 +511,18 @@ pub fn menubar_icons(app: AppHandle) -> Vec<String> {
         .filter(|(module, _, _)| app.tray_by_id(&tray_id(module)).is_some())
         .map(|(module, _, _)| (*module).to_string())
         .collect()
+}
+
+/// 시스템 모니터가 아이콘 옆에 표시할 지표 — 화면이 켜고 끌 때마다 부른다(v1.34.0).
+/// 값을 받는 즉시 한 번 다시 그려 2초 시계를 기다리지 않게 한다.
+#[tauri::command]
+pub fn monitor_bar(app: AppHandle, items: Vec<String>) {
+    {
+        let mut guard = MONITOR
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        *guard = Some(items);
+    }
+    // 받자마자 새 스레드에서 한 번 그린다 — 2초 시계를 기다리지 않고, 메인 스레드는 붙잡지 않는다.
+    refresh_monitor_soon(&app);
 }

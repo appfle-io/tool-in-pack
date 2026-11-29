@@ -6,6 +6,18 @@
 
 import qrcode from '../../vendor/qrcode/qrcode.mjs';
 
+/**
+ * v1.34.0 — 한글이 깨지던 문제.
+ * vendor 의 기본 stringToBytes 는 UTF-16 코드유닛의 아래 1바이트만 취한다(안 U+C548 → 0x48 'H',
+ * 녕 U+B155 → 0x55 'U'). 그래서 `안녕` QR 이 `HU` QR 과 픽셀까지 같았다(와이파이 SSID 도 같은 방식).
+ * QR 바이트 모드는 UTF-8 을 그대로 담을 수 있으므로 UTF-8 바이트로 바꾼다(폰 카메라는 UTF-8 로 읽는다).
+ * qr8BitByte 가 addData 하는 순간 이 함수를 쓰므로, 모듈을 불러올 때 한 번만 바꿔 두면 된다.
+ */
+function utf8Bytes(text) {
+  return Array.from(new TextEncoder().encode(String(text)));
+}
+qrcode.stringToBytes = utf8Bytes;
+
 const ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M14 14h3v3h-3zM20 14v3M14 20h3M20 20h1"/></svg>`;
 
 const TYPES = [

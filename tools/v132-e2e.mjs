@@ -506,7 +506,7 @@ mkdirSync(join(ROOT, 'browser'), { recursive: true });
   const manifest = await page.evaluate(() => fetch('./sw.js').then((res) => res.text()));
   check('v1.32.0 — sw.js 가 글꼴 7종을 미리 받음',
     ['TipMyeongjo', 'TipBlack', 'TipRound', 'TipBrush', 'TipPixel', 'TipMono', 'TipGowun'].every((name) => manifest.includes(`./vendor/fonts/${name}.woff2`))
-    && manifest.includes("tip-v1.32.0"));
+    && /tip-v\d+\.\d+\.\d+/.test(manifest));
   check('v1.32.0 — 페이지 확대 제스처 차단', await page.evaluate(() => {
     const event = new Event('gesturestart', { bubbles: true, cancelable: true });
     document.dispatchEvent(event);

@@ -199,16 +199,16 @@ const EXPECTED = {
   media: ['img-converter', 'image-editor', 'video-editor', 'icon-gen', 'qr-gen', 'voice-recorder'],
   file: ['file-compress', 'bulk-rename'],
   calc: ['unit-converter', 'currency-calc', 'address-search', 'parcel-tracker', 'timer', 'date-calc'],
-  dev: ['dev-tools', 'regex-tester', 'color-tools', 'snippets'],
+  dev: ['dev-tools', 'regex-tester', 'color-tools', 'snippets', 'network-domain'],
   game: ['draw-lots', 'ladder-game', 'race-game', 'taxi-meter'],
-  mac: ['screen-picker', 'window-snap', 'sticky-notes', 'clipboard-history', 'screenshot-annotate'],
+  mac: ['screen-picker', 'window-snap', 'sticky-notes', 'clipboard-history', 'screenshot-annotate', 'system-monitor'],
 };
 
 // registry 목록에 적힌 모듈만 센다(파일 시스템 탐색에 기대지 않는다).
 const listed = [...registry.matchAll(/^import\s+(\w+)\s+from\s+'\.\/([^/]+)\/module\.js';/gm)].map((m) => m[2]);
 const total = Object.values(EXPECTED).flat();
-check('registry 모듈 34개', listed.length === 34 && total.length === 34, `${listed.length}/${total.length}`);
-check('registry 가 34개 모듈을 모두 담음', total.every((id) => listed.includes(id)));
+check('registry 모듈 36개', listed.length === 36 && total.length === 36, `${listed.length}/${total.length}`);
+check('registry 가 36개 모듈을 모두 담음', total.every((id) => listed.includes(id)));
 check('v1.31.0 통합 — 옛 모듈 폴더가 없다', ['video-gif', 'video-mosaic', 'text-counter', 'text-diff'].every((id) => !exists(`modules/${id}/module.js`)));
 check('모든 모듈이 정확히 한 분류', new Set(total).size === total.length && listed.every((id) => total.filter((entry) => entry === id).length === 1));
 check('registry 에 drag-ocr 없음(OCR 하나로 합침)', !listed.includes('drag-ocr') && !exists('modules/drag-ocr/module.js'));
@@ -852,7 +852,10 @@ moduleFiles.forEach((id) => {
   if (subtitle.includes('EXIF') || description.includes('EXIF')) jargon.push(`${id}:EXIF`);
 });
 check('모든 모듈에 이름이 있다', names.every(Boolean));
-check('모듈 이름에 · 없음', dotted.length === 0, dotted.join(', '));
+// v1.34.0 — '네트워크 · 도메인' 은 유동규 님이 새 모듈 이름으로 직접 적어 준 이름이라 그대로 둔다.
+const DOTTED_ALLOWED = ['network-domain'];
+const dottedRest = dotted.filter((item) => !DOTTED_ALLOWED.some((id) => item.startsWith(`${id}:`)));
+check('모듈 이름에 · 없음', dottedRest.length === 0, dottedRest.join(', '));
 check('모든 모듈 이름이 다르다', new Set(names).size === names.length, names.join(' '));
 check('모듈 부제·설명에서 어려운 용어 제거', jargon.length === 0, jargon.join(', '));
 check('홈·검색·설정이 같은 이름(mod.name)', !/mod\.shortName \|\| mod\.name/.test(stripComments(appJs))
@@ -2856,8 +2859,8 @@ check('v1.33.0 — 창 분할 단축키가 모듈 단축키와 분리 저장', v
   && v133Settings.includes('globalShortcutEntries') && v133Settings.includes('snapShortcutEntries'));
 check('v1.33.0 — 예전 snap:* 직접 조합을 새 저장소로 옮긴다', v133Settings.includes('ensureSnapShortcuts')
   && v133Settings.includes("tip.shortcutMigration.v1330"));
-check('v1.33.0 — 설정 화면에 창 분할 표·메뉴 막대 7종', v133App.includes('function snapShortcutSection')
-  && v133App.includes('snap-set-row') && v133App.includes('모듈 아이콘 7종') && v133App.includes('menubar-row'));
+check('v1.33.0 — 설정 화면에 창 분할 표·메뉴 막대 8종', v133App.includes('function snapShortcutSection')
+  && v133App.includes('snap-set-row') && v133App.includes('모듈 아이콘 8종') && v133App.includes('menubar-row'));
 check('v1.33.0 — 설정에서 키를 누르면 그 키로 바뀐다', v133App.includes('function patchSnapRow') && v133App.includes('setSnapKey(action.id, event.code)'));
 check('v1.33.0 — 임시 보관함 목록이 메뉴 막대에 보인다', read('js/notch.js').includes('tip.shelf.summary.v1') && read('js/notch.js').includes('tip://shelf-changed'));
 check('v1.33.0 — 카드 그리드 CSS', v133Css.includes('.snap-board-row') && v133Css.includes('.snap-mini-part') && v133Css.includes('.snap-set-key'));
@@ -2867,7 +2870,7 @@ check('v1.33.0 — 전용 E2E 가 실제로 눌러 본다',
   v133E2e.includes('v1.33.0 — 배치 카드 23장이 모두 있고 빠진 것·중복이 없음')
   && v133E2e.includes('v1.33.0 — 카드 23장을 누르면 23가지 배치가 그대로 전달')
   && v133E2e.includes('v1.33.0 — 겹치는 키는 저장되지 않음')
-  && v133E2e.includes('v1.33.0 — 7종을 모두 켜면 icons 7개')
+  && v133E2e.includes('v1.33.0 — 8종을 모두 켜면 icons 8개')
   && v133E2e.includes('v1.33.0 — 390px 창 분할 화면 가로 넘침 0'));
 
 /* ================================================================
@@ -2891,7 +2894,7 @@ check('v1.33.1 — 서류 스캔 PDF 가 A4(595.28×841.89pt)에 앉힌다',
   && /const size = image\.height >= image\.width \? A4 : \[A4\[1\], A4\[0\]\]/.test(v1331Scanner)
   && /doc\.addPage\(size\)/.test(v1331Scanner)
   && !/doc\.addPage\(\[width, height\]\)/.test(v1331Scanner));
-check('v1.33.1 — 서류 스캔 저장 안내에 A4 표시', v1331Scanner.includes('A4 ${pages.filter(Boolean).length}페이지'));
+check('v1.33.1 — 서류 스캔 저장 안내에 A4 표시', v1331Scanner.includes('A4 ${built}페이지') || v1331Scanner.includes('A4 ${pages.filter(Boolean).length}페이지'));
 check('v1.33.1 — 파일 압축이 형식을 가려 맞는 탭으로 보낸다',
   v1331Compress.includes('function isPdfFile') && v1331Compress.includes('function isZipFile')
   && /if \(pdfs\.length\) \{\s*if \(tab !== 'pdf'\) setTab\('pdf'\)/.test(v1331Compress)
@@ -2955,6 +2958,122 @@ check('v1.33.2 — 웹 E2E 가 탭 2개·안내 없음을 잰다',
   && v1332E2e.includes('v1.33.2 — 웹 설정 검색에 바로가기 안내 없음'));
 check('v1.33.2 — README 버전·기능', read('README.md').includes('| v1.33.2 |')
   && read('README.md').includes('바로가기'));
+
+/* ================================================================
+   v1.34.0 — 버그 9건 + 네트워크 · 도메인 + 시스템 모니터
+   ================================================================ */
+
+const v134Video = read('modules/video-editor/module.js');
+const v134Scan = read('modules/doc-scanner/module.js');
+const v134Qr = read('modules/qr-gen/module.js');
+const v134Epub = read('modules/doc-reader/epub.js');
+const v134Editor = read('modules/image-editor/module.js');
+const v134MenubarJs = read('js/menubar.js');
+const v134MenubarRs = read('mac/src-tauri/src/menubar.rs');
+const v134Net = read('mac/src-tauri/src/net.rs');
+const v134Sysmon = read('mac/src-tauri/src/sysmon.rs');
+const v134BuildRs = read('mac/src-tauri/build.rs');
+const v134Capability = read('mac/src-tauri/capabilities/default.json');
+const v134Backup = read('js/backup.js');
+const v134Network = read('modules/network-domain/module.js');
+const v134Monitor = read('modules/system-monitor/module.js');
+const v134E2e = exists('tools/v1340-e2e.mjs') ? read('tools/v1340-e2e.mjs') : '';
+
+// ① 영상 편집 — 첫 가져오기가 4.0초로 고정되던 문제(메타데이터를 기다린다)
+check('v1.34.0 — 영상 편집: 메타데이터 준비를 기다리는 약속(item.ready)', v134Video.includes('item.ready = new Promise')
+  && v134Video.includes('await Promise.all(picked.map((item) => item.ready'));
+check('v1.34.0 — 영상 편집: 메타데이터가 안 와도 4초 뒤 풀린다(멈춘 파일 방지)', /setTimeout\(finish, 4000\)/.test(v134Video));
+
+// ②③⑥ 서류 스캔 — 드롭이 페이지를 지우지 않고, 썸네일이 그 페이지를 열고, 다중 선택이 전부 들어간다
+check('v1.34.0 — 서류 스캔: 페이지 칸이 자기 사진·꼭짓점·필터를 들고 있음', v134Scan.includes('function commitActive')
+  && v134Scan.includes('function loadActive') && v134Scan.includes('slot.quad = quad.map'));
+check('v1.34.0 — 서류 스캔: 드롭은 한 장이어도 append', /openFiles\(images, 'append'\)/.test(v134Scan));
+check('v1.34.0 — 서류 스캔: 다중 선택을 차례로 처리', /for \(const file of list\)/.test(v134Scan)
+  && !/files\.forEach\(\(file, index\) => openFile/.test(v134Scan));
+check('v1.34.0 — 서류 스캔: 썸네일 클릭이 그 페이지를 연다', /button\.addEventListener\('click', \(\) => \{[\s\S]{0,220}loadActive\(\)/.test(v134Scan));
+check('v1.34.0 — 서류 스캔: 저장이 페이지 칸마다 자기 사진으로 만든다', v134Scan.includes('function renderPage(slot)')
+  && /for \(const slot of pages\)/.test(v134Scan));
+check('v1.34.0 — 서류 스캔: 예전 pageIndex 덮어쓰기가 없다', !/pages\[pageIndex\] =/.test(v134Scan));
+
+// ④ QR — 한글 UTF-8
+check('v1.34.0 — QR: UTF-8 바이트로 인코딩', v134Qr.includes("qrcode.stringToBytes = utf8Bytes")
+  && v134Qr.includes('new TextEncoder().encode'));
+
+// ⑤ 창 분할 「단축키 설정…」이 배치로 취급되지 않는다
+check('v1.34.0 — 창 분할 settings 는 snap_blocking 을 타지 않는다', /module == "window-snap" && action != "settings"/.test(v134MenubarRs));
+
+// ⑦ 이미지 편집 — 콜라주 사진 삭제 되돌리기
+check('v1.34.0 — 이미지 편집: 되돌리기 칸에 사진 id 가 함께 저장된다', /snapshot\(\) \{[\s\S]{0,200}sourceIds: sources\.map/.test(v134Editor));
+check('v1.34.0 — 이미지 편집: 지운 사진을 닫지 않고 보관소에 둔다', v134Editor.includes('sourcePool')
+  && !/const \[removed\] = sources\.splice\(index, 1\);\s*\n\s*if \(removed && typeof removed\.image\?\.close/.test(v134Editor)
+  && v134Editor.includes('function pruneSources'));
+check('v1.34.0 — 이미지 편집: 되돌리면 그 칸 사진이 다시 꽂힌다', /saved\.sourceIds\.map\(\(id\) => sourcePool\.get\(id\)\)/.test(v134Editor));
+
+// ⑧ 녹음 메뉴 ✓가 모드에 붙는다
+check('v1.34.0 — 녹음 메뉴: 모드를 읽어 그 항목에 ✓', v134MenubarJs.includes('function voiceModeOf')
+  && /current === 'inperson'/.test(v134MenubarJs) && v134MenubarJs.includes('voiceMenu(voiceMode)'));
+check('v1.34.0 — 녹음 메뉴: voice-state 이벤트의 mode 도 따른다', /nextMode !== voiceMode/.test(v134MenubarJs));
+
+// ⑨ EPUB 그림 404
+check('v1.34.0 — EPUB: DOM 에 붙이기 전에 blob 으로 바꾼다', /const staging = document\.createElement\('template'\)/.test(v134Epub)
+  && v134Epub.includes('staging.content.querySelectorAll') && /stage\.innerHTML = staging\.innerHTML/.test(v134Epub));
+
+// ---- 네트워크 · 도메인 ----
+check('v1.34.0 — 네트워크 모듈: 공인 IP·DNS·RDAP 세 갈래', v134Network.includes('api.ipify.org')
+  && v134Network.includes('cloudflare-dns.com/dns-query') && v134Network.includes("invoke('net_info'"));
+check('v1.34.0 — 네트워크 모듈: Mac 은 RDAP 를 Rust 로', v134Network.includes("invoke('rdap_lookup'"));
+check('v1.34.0 — 네트워크 모듈: 웹에서는 어댑터 상세 대신 안내', v134Network.includes('Mac 앱에서 확인할 수 있습니다'));
+check('v1.34.0 — Rust 네트워크: ifconfig·networksetup·scutil·netstat 파싱', v134Net.includes('"ifconfig"')
+  && v134Net.includes('"-listallhardwareports"') && v134Net.includes('"--dns"') && v134Net.includes('"-rn"'));
+check('v1.34.0 — Rust RDAP: 도메인 글자 제한(SSRF 방지)', v134Net.includes('fn valid_domain') && v134Net.includes('rdap.org/domain/'));
+check('v1.34.0 — CSP: ipify·cloudflare-dns 허용', (JSON.parse(read('mac/src-tauri/tauri.conf.json')).app.security.csp || '').includes('https://cloudflare-dns.com')
+  && (JSON.parse(read('mac/src-tauri/tauri.conf.json')).app.security.csp || '').includes('https://api.ipify.org'));
+
+// ---- 시스템 모니터 ----
+check('v1.34.0 — 시스템 모니터: Mac 전용(macOnly)', /macOnly: true/.test(v134Monitor) && v134Monitor.includes("category: 'mac'"));
+check('v1.34.0 — 시스템 모니터: 관리자 권한 없이 읽는 명령만', ['"top"', '"-l", "2"'].every((token) => v134Sysmon.includes(token))
+  && v134Sysmon.includes('"vm_stat"') && v134Sysmon.includes('"-g", "batt"') && v134Sysmon.includes('SPPowerDataType')
+  && v134Sysmon.includes('"-ib"'));
+check('v1.34.0 — 시스템 모니터: 1.2초 캐시(메뉴 막대·화면이 함께 써도 top 한 번)', /CACHE_TTL: Duration = Duration::from_millis\(1200\)/.test(v134Sysmon));
+check('v1.34.0 — 시스템 모니터: 메뉴 막대 글자(C·R·S·B·↓↑)', v134Sysmon.includes('pub fn bar_text')
+  && v134Sysmon.includes('"cpu"') && v134Sysmon.includes('"net"'));
+check('v1.34.0 — 메뉴 막대에 system-monitor 8번째 아이콘', v134MenubarRs.includes('("system-monitor", "시스템 모니터"')
+  && v134MenubarRs.includes('menubar/monitor.png'));
+check('v1.34.0 — monitor_bar 커맨드·2초 갱신', v134MenubarRs.includes('pub fn monitor_bar') && v134MenubarRs.includes('refresh_monitor_title'));
+check('v1.34.0 — 앱 커맨드 4개가 build.rs·capabilities·invoke_handler 에 있다',
+  ['net_info', 'rdap_lookup', 'sysmon_snapshot', 'monitor_bar'].every((name) => v134BuildRs.includes(`"${name}"`))
+  && ['allow-net-info', 'allow-rdap-lookup', 'allow-sysmon-snapshot', 'allow-monitor-bar'].every((name) => v134Capability.includes(`"${name}"`))
+  && ['net::net_info,', 'net::rdap_lookup,', 'sysmon::sysmon_snapshot,', 'menubar::monitor_bar,'].every((name) => lib.includes(name)));
+check('v1.34.0 — 메뉴 막대 표시 항목 5종 설정·저장', v134MenubarJs.includes('tip.monitorBar.v1')
+  && v134MenubarJs.includes('MONITOR_ITEMS') && v134MenubarJs.includes("invoke('monitor_bar'"));
+check('v1.34.0 — 설정 화면에서도 표시 항목을 켠다', v133App.includes('function monitorBarRows') && v133App.includes('monitorBarRows(rerenderSheet)'));
+check('v1.34.0 — 백업 키에 새 설정 2종', v134Backup.includes("'tip.monitorBar.v1'") && v134Backup.includes("'tip.monitorBatteryNotify.v1'"));
+check('v1.34.0 — 두 모듈이 오프라인 캐시에 들어감', read('sw.js').includes("'./modules/network-domain/module.js'")
+  && read('sw.js').includes("'./modules/system-monitor/module.js'"));
+check('v1.34.0 — 메뉴 막대 템플릿 아이콘 monitor.png 동봉', exists('mac/src-tauri/icons/menubar/monitor.png'));
+check('v1.34.0 — README 버전·기능', read('README.md').includes('| v1.34.0 |')
+  && read('README.md').includes('시스템 모니터') && read('README.md').includes('DNS'));
+
+// ---- 전용 E2E 가 실제로 재는지 ----
+check('v1.34.0 — 전용 E2E 가 버그 9건을 직접 잰다', [
+  'v1.34.0 — 첫 가져오기 6초 영상은 6.0초 클립',
+  'v1.34.0 — 3초 영상은 3.0초 클립',
+  'v1.34.0 — 사진 1장 드롭이 기존 페이지를 지우지 않음',
+  'v1.34.0 — 썸네일 클릭으로 그 페이지가 열리고 저장해도 유지',
+  'v1.34.0 — 다중 선택 3장이 모두 페이지로',
+  'v1.34.0 — QR 한글 UTF-8이 HU와 다른 QR',
+  'v1.34.0 — 콜라주 사진 삭제 후 되돌리면 3장',
+  'v1.34.0 — EPUB 그림이 상대경로 404 없이 blob',
+  'v1.34.0 — 녹음 메뉴 ✓가 대면 회의 항목에',
+].every((marker) => v134E2e.includes(marker)));
+check('v1.34.0 — 전용 E2E 가 새 모듈 2종을 직접 잰다', [
+  'v1.34.0 — 네트워크 · 도메인: 공인 IP 카드',
+  'v1.34.0 — DNS 조회 A 레코드 표',
+  'v1.34.0 — 도메인 정보 RDAP 등록기관',
+  'v1.34.0 — 시스템 모니터: CPU·RAM·SSD 카드',
+  'v1.34.0 — 시스템 모니터: 메뉴 막대 토글이 monitor_bar 로',
+  'v1.34.0 — 390px 넘침 0',
+].every((marker) => v134E2e.includes(marker)));
 
 /* ------------------------------ 결과 ------------------------------ */
 

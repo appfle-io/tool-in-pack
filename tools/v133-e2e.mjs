@@ -329,7 +329,7 @@ async function openSnapSettings(page) {
   await context.close();
 }
 
-/* ======================= ③ 메뉴 막대 아이콘 7종 ======================= */
+/* ======================= ③ 메뉴 막대 아이콘 8종 ======================= */
 
 {
   const { context, page } = await newPage({ width: 1180, height: 800 });
@@ -337,10 +337,10 @@ async function openSnapSettings(page) {
   await openSettingsTab(page, 'menunotch');
 
   const rows = await page.locator('.menubar-row').count();
-  check('v1.33.0 — 메뉴 막대 아이콘 7종 토글', rows === 7, String(rows));
+  check('v1.33.0 — 메뉴 막대 아이콘 8종 토글', rows === 8, String(rows));
   const labels = await page.locator('.menubar-row b').evaluateAll((nodes) => nodes.map((node) => node.textContent.trim()));
-  check('v1.33.0 — 순서(화면 분할·캘린더·클립보드·스니펫·타이머·녹음·임시 보관함)',
-    labels.join(',') === '화면 분할,캘린더,클립보드,스니펫,타이머,녹음,임시 보관함', labels.join(','));
+  check('v1.33.0 — 순서(화면 분할·시스템 모니터·캘린더·클립보드·스니펫·타이머·녹음·임시 보관함)',
+    labels.join(',') === '화면 분할,시스템 모니터,캘린더,클립보드,스니펫,타이머,녹음,임시 보관함', labels.join(','));
   const initial = await lastCall(page, 'menubar_sync');
   check('v1.33.0 — 기본은 모두 꺼짐', !!initial && Array.isArray(initial.args.state.icons) && initial.args.state.icons.length === 0,
     JSON.stringify(initial && initial.args.state.icons));
@@ -358,6 +358,7 @@ async function openSnapSettings(page) {
     && layoutEntries[0].label === '왼쪽 절반' && layoutEntries[0].hint === '⌃⌥←'
     && layoutEntries[layoutEntries.length - 1].label === '단축키 설정…', `${layoutEntries.length}개`);
 
+  await rowFor('시스템 모니터').click();
   await rowFor('캘린더').click();
   await rowFor('클립보드').click();
   await rowFor('스니펫').click();
@@ -366,8 +367,8 @@ async function openSnapSettings(page) {
   await rowFor('임시 보관함').click();
   await page.waitForTimeout(700);
   const allState = (await lastCall(page, 'menubar_sync')) && (await lastCall(page, 'menubar_sync')).args.state;
-  check('v1.33.0 — 7종을 모두 켜면 icons 7개', !!allState && allState.icons.length === 7, JSON.stringify(allState && allState.icons));
-  check('v1.33.0 — 켠 모듈마다 메뉴가 하나씩', !!allState && (allState.menus || []).length === 7, String((allState && allState.menus || []).length));
+  check('v1.33.0 — 8종을 모두 켜면 icons 8개', !!allState && allState.icons.length === 8, JSON.stringify(allState && allState.icons));
+  check('v1.33.0 — 켠 모듈마다 메뉴가 하나씩', !!allState && (allState.menus || []).length === 8, String((allState && allState.menus || []).length));
 
   const menuOf = (id) => (allState.menus || []).find((menu) => menu.module === id);
   const calMenu = menuOf('calendar');
@@ -437,7 +438,7 @@ async function openSnapSettings(page) {
   });
   await page.waitForTimeout(200);
   await openSettingsTab(page, 'menunotch');
-  for (const label of ['화면 분할', '캘린더', '클립보드', '스니펫', '타이머', '녹음', '임시 보관함']) {
+  for (const label of ['화면 분할', '시스템 모니터', '캘린더', '클립보드', '스니펫', '타이머', '녹음', '임시 보관함']) {
     await page.locator('.menubar-row', { hasText: label }).first().locator('.switch').click();
   }
   await page.waitForTimeout(600);

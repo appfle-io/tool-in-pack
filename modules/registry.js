@@ -62,6 +62,9 @@ import ladderGame from './ladder-game/module.js';
 import raceGame from './race-game/module.js';
 // v1.27.0 — 택시 미터기(지역 요금표 · 심야/시계외 할증 · 1/N 정산)
 import taxiMeter from './taxi-meter/module.js';
+// v1.34.0 — 네트워크 · 도메인(공인 IP·DNS 조회·RDAP)과 시스템 모니터(Mac 전용)
+import networkDomain from './network-domain/module.js';
+import systemMonitor from './system-monitor/module.js';
 
 /**
  * 홈 화면 섹션 순서. 여기에 적은 순서대로 홈이 그려진다.
@@ -148,6 +151,9 @@ export const registry = [
   raceGame,
   // v1.27.0
   taxiMeter,
+  // v1.34.0
+  networkDomain,
+  systemMonitor,
 ];
 
 const TAURI = typeof window !== 'undefined' && !!(window.__TAURI__ && window.__TAURI__.core);

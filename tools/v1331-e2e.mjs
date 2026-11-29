@@ -526,7 +526,9 @@ async function scanPdf(page, loader, tag) {
   const iso = (offset) => {
     const date = new Date();
     date.setDate(date.getDate() + offset);
-    return date.toISOString().slice(0, 10);
+    // v1.34.0 — toISOString 은 UTC 라 밤(00:00~09:00 KST)에 하루 어긋났다. 기기 날짜로 만든다.
+    const pad = (value) => String(value).padStart(2, '0');
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
   };
 
   await page.fill('#dc-dday-date', iso(10));

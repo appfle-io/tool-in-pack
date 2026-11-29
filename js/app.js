@@ -26,7 +26,7 @@ import {
 } from './feature-settings.js';
 import { listSnippets } from './snippets.js';
 // v1.33.0 — 메뉴 막대 모듈별 아이콘 7종 + 창 분할 전용 단축키
-import { startMenubar, getMenubarIcons, applyMenubarIcon, menubarIconCount, MENUBAR_MODULES } from './menubar.js';
+import { startMenubar, getMenubarIcons, applyMenubarIcon, menubarIconCount, MENUBAR_MODULES, MONITOR_ITEMS, getMonitorBar, setMonitorBar } from './menubar.js';
 import {
   SNAP_PREFIXES, getSnapPrefix, setSnapPrefix, getSnapKeys, setSnapKey, clearSnapKey,
   resetSnapShortcuts, snapShortcutLabel, prettyAccelerator,
@@ -1534,7 +1534,7 @@ function startQuickbarDrag(event, row, handle, save) {
 /* --------------------------- 앱 업데이트 (v1.10.0) --------------------------- */
 
 /** 현재 버전 — sw.js 의 CACHE_VERSION·mac/Cargo.toml 과 함께 올린다. */
-const APP_VERSION = '1.33.2';
+const APP_VERSION = '1.34.0';
 
 /* v1.32.0 — iOS PWA 헛확대 방지: 페이지 전체에서 두 손가락 확대 제스처를 막는다.
    편집·서명·스캔 캔버스는 각자 touch-action: none 으로 한 손가락 그리기를 살린다. */
@@ -1611,15 +1611,45 @@ function menubarIconsSection(rerenderSheet) {
   });
 
   return el('div', { class: 'sheet-section mb-section menubar-icons-section' }, [
-    el('h3', { text: '모듈 아이콘 7종' }),
+    el('h3', { text: '모듈 아이콘 8종' }),
     el('p', {
       class: 'mb-note',
-      text: '켜면 화면 위 메뉴 막대에 그 모듈의 작은 아이콘이 붙습니다(기본은 모두 꺼짐). 아이콘을 누르면 새 창 없이 바로 아래 메뉴가 열리고, 항목을 누르면 그 자리에서 실행됩니다. 타이머는 남은 시간이, 녹음 중에는 REC 가 아이콘 옆에 표시됩니다.',
+      text: '켜면 화면 위 메뉴 막대에 그 모듈의 작은 아이콘이 붙습니다(기본은 모두 꺼짐). 아이콘을 누르면 새 창 없이 바로 아래 메뉴가 열리고, 항목을 누르면 그 자리에서 실행됩니다. 타이머는 남은 시간이, 녹음 중에는 REC 가, 시스템 모니터는 고른 지표가 아이콘 옆에 표시됩니다.',
     }),
     ...rows,
+    monitorBarRows(rerenderSheet),
     el('p', {
       class: 'op-note',
       text: `지금 켜 둔 아이콘은 ${menubarIconCount()}개입니다. 바꾸면 바로 적용되고 앱을 다시 켤 필요가 없습니다.`,
+    }),
+  ]);
+}
+
+/** v1.34.0 — 메뉴 막대 시스템 모니터 표시 항목 5종(CPU·RAM·SSD·배터리·네트워크).
+ *  켠 항목만 아이콘 옆에 붙고, 값이 바뀌면 Rust 가 2초마다 새로 쓴다. */
+function monitorBarRows(rerender) {
+  if (!getMenubarIcons()['system-monitor']) {
+    return el('p', {
+      class: 'mb-note mb-subnote',
+      text: '시스템 모니터 아이콘을 켜면 아래에서 아이콘 옆에 보일 지표(CPU·RAM·SSD·배터리·네트워크)를 하나씩 고를 수 있습니다.',
+    });
+  }
+  const state = getMonitorBar();
+  return el('div', { class: 'mb-monitor' }, [
+    el('h4', { class: 'mb-subtitle', text: '시스템 모니터 표시 항목' }),
+    ...MONITOR_ITEMS.map((item) => {
+      const toggle = sheetSwitch(state[item.id] === true, `메뉴 막대에 ${item.label} 표시`, (next) => {
+        setMonitorBar({ [item.id]: next });
+        toast(next ? `메뉴 막대에 ${item.label}을(를) 표시합니다` : `메뉴 막대에서 ${item.label}을(를) 뺐습니다`);
+        if (rerender) rerender();
+      });
+      return el('div', { class: 'mb-row monitor-row' }, [
+        el('span', { class: 'mb-label' }, [
+          el('b', { text: item.label }),
+          el('i', { class: 'notch-hint', text: item.hint }),
+        ]),
+        toggle,
+      ]);
     }),
   ]);
 }

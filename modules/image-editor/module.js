@@ -239,6 +239,13 @@ const module = {
 
     /** 원본 사진들 — { id, name, image, width, height, size } */
     const sources = [];
+    /**
+     * 되돌리기를 위해 살려 두는 사진 보관소 — id → 사진(v1.34.0).
+     * 예전에는 히스토리가 `state` 만 담아 콜라주 사진 삭제를 되돌리면 빈칸만 남았고,
+     * 삭제할 때 `ImageBitmap.close()` 까지 해 원본도 이미 풀려 있었다.
+     * 이제 지운 사진도 히스토리에서 더 이상 쓰지 않을 때까지 여기에 두고, 되돌리면 다시 꺼낸다.
+     */
+    const sourcePool = new Map();
     let primaryMeta = null;
 
     const defaultState = () => ({
@@ -440,19 +447,40 @@ const module = {
 
     /* ------------------------------ history ------------------------------ */
 
+    /** 되돌리기 한 칸 — 그림 상태(state) + 그때 열려 있던 사진 id 순서. */
     function snapshot() {
-      return JSON.stringify(state);
+      return JSON.stringify({ state, sourceIds: sources.map((src) => src.id) });
+    }
+
+    /** 지금 화면과 히스토리 어디에서도 쓰지 않는 사진만 닫아 메모리를 돌려준다. */
+    function pruneSources() {
+      const live = new Set(sources.map((src) => src.id));
+      history.forEach((entry) => {
+        try {
+          const parsed = JSON.parse(entry);
+          const ids = parsed && Array.isArray(parsed.sourceIds) ? parsed.sourceIds : [];
+          ids.forEach((id) => live.add(id));
+        } catch { /* 깨진 기록은 버린다 */ }
+      });
+      for (const [id, src] of sourcePool) {
+        if (live.has(id)) continue;
+        if (typeof src.image?.close === 'function') src.image.close();
+        sourcePool.delete(id);
+      }
     }
 
     function commit() {
       history.splice(historyIndex + 1);
       history.push(snapshot());
       historyIndex = history.length - 1;
+      pruneSources();
       syncHistoryButtons();
     }
 
     function restore(json) {
       const parsed = JSON.parse(json);
+      // 예전 모양(그림 상태만)도 받아 준다.
+      const saved = parsed && parsed.state ? parsed : { state: parsed, sourceIds: null };
       // 되돌리기가 보고 있던 탭·고른 것을 바꾸지 않게 지금 값을 지킨다(그림만 되돌린다).
       const keep = {
         tab: state.tab,
@@ -461,7 +489,14 @@ const module = {
         selectedShape: state.selectedShape,
         selectedCell: state.selectedCell,
       };
-      Object.assign(state, parsed, keep);
+      Object.assign(state, saved.state, keep);
+      // 사진 — 지운 사진도 보관소에 남아 있으므로 그 칸의 순서대로 다시 꺼낸다(v1.34.0).
+      if (Array.isArray(saved.sourceIds)) {
+        const next = saved.sourceIds.map((id) => sourcePool.get(id)).filter(Boolean);
+        sources.length = 0;
+        sources.push(...next);
+        baseKey = '';
+      }
       // 사진 얹기 레이어는 그림을 따로 보관하므로 상태에 없던 id 는 버린다.
       state.photoStickers = (state.photoStickers || []).filter((sticker) => photoLayers.has(sticker.id));
       if (!state.texts.some((item) => item.id === state.selectedText)) state.selectedText = null;
@@ -522,6 +557,9 @@ const module = {
       if (mode === 'replace') {
         sources.forEach((src) => { if (typeof src.image?.close === 'function') src.image.close(); });
         sources.length = 0;
+        // v1.34.0 — 새 사진으로 갈아타면 되돌리기 기록도 비므로 보관소의 사진도 함께 정리한다.
+        sourcePool.forEach((src) => { if (typeof src.image?.close === 'function') src.image.close(); });
+        sourcePool.clear();
         primaryMeta = null;
         baseKey = '';
         state.collage.zoom = {};
@@ -542,6 +580,8 @@ const module = {
         baseKey = '';
         photoLayers.forEach((layer) => { if (typeof layer.image?.close === 'function') layer.image.close(); });
         photoLayers.clear();
+        sourcePool.forEach((src) => { if (typeof src.image?.close === 'function') src.image.close(); });
+        sourcePool.clear();
         history.length = 0;
         historyIndex = -1;
         Object.assign(state, defaultState());
@@ -555,7 +595,9 @@ const module = {
       }
       const index = Math.max(0, Math.min(sources.length - 1, Number(state.selectedCell) || 0));
       const [removed] = sources.splice(index, 1);
-      if (removed && typeof removed.image?.close === 'function') removed.image.close();
+      // v1.34.0 — 지운 사진은 닫지 않는다. 되돌리기에서 다시 꺼내야 하므로 보관소에 그대로 둔다.
+      //  히스토리에서도 더 이상 쓰지 않을 때만 commit → pruneSources 가 닫는다.
+      if (removed && !sourcePool.has(removed.id)) sourcePool.set(removed.id, removed);
 
       // 콜라주 칸별 확대·위치값을 한 칸씩 앞으로 당긴다(지운 칸의 상태가 다른 칸에 붙지 않게).
       const zoom = {};
@@ -584,14 +626,16 @@ const module = {
     async function addSource(file, keep) {
       try {
         const bitmap = await decodeFile(file);
-        sources.push({
+        const next = {
           id: `src-${sources.length}-${Date.now()}`,
           name: file.name || 'photo',
           image: bitmap,
           width: bitmap.width || bitmap.naturalWidth,
           height: bitmap.height || bitmap.naturalHeight,
           size: file.size,
-        });
+        };
+        sources.push(next);
+        sourcePool.set(next.id, next);
         if (!primaryMeta && file.size) {
           try { primaryMeta = parseMetadata(new Uint8Array(await file.arrayBuffer())); } catch { primaryMeta = null; }
         }

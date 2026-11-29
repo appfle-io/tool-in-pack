@@ -48,6 +48,9 @@ export const BACKUP_KEYS = [
   //  둘 다 JSON 객체로 저장되고, 되돌린 뒤 새로 고치면 화면·Rust 가 저장값을 다시 읽는다.
   'tip.menubarIcons.v1',
   'tip.snapShortcuts.v1',
+  // v1.34.0 — 메뉴 막대 시스템 모니터 표시 항목(CPU·RAM·SSD·배터리·네트워크)과 배터리 80% 알림.
+  'tip.monitorBar.v1',
+  'tip.monitorBatteryNotify.v1',
 ];
 
 const MAX_CLIPBOARD_BYTES = 6 * 1024 * 1024;

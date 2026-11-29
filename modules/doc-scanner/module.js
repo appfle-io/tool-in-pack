@@ -266,6 +266,11 @@ function applyScanFilter(context, width, height, kind) {
 
 /* -------------------------------- module ------------------------------- */
 
+/** 처음 꼭짓점 — 종이 테두리 안쪽으로 조금 들어간 네 모서리. */
+function defaultQuad() {
+  return [[0.06, 0.06], [0.94, 0.06], [0.94, 0.94], [0.06, 0.94]];
+}
+
 const module = {
   id: 'doc-scanner',
   name: '서류 스캔',
@@ -286,11 +291,16 @@ const module = {
     const { signal } = controller;
 
     /** 지금 편집 중인 사진 */ let source = null;
-    /** 꼭짓점(0~1, 사진 좌표) — 좌상·우상·우하·좌하 */ let quad = [[0.06, 0.06], [0.94, 0.06], [0.94, 0.94], [0.06, 0.94]];
-    /** 저장할 페이지들 — [{ canvas, name }] */
+    /** 꼭짓점(0~1, 사진 좌표) — 좌상·우상·우하·좌하 */ let quad = defaultQuad();
+    /**
+     * 페이지 칸들 — 각 칸이 자기 편집 상태(원본 사진·꼭짓점·필터)를 들고 있다(v1.34.0).
+     * 예전에는 `{ canvas, name }` 만 들어 있어 썸네일을 눌러도 그 페이지가 열리지 않았고,
+     * 저장할 때 지금 열려 있던 사진이 그 칸을 덮어썼다(다른 페이지 유실).
+     */
     const pages = [];
+    /** 지금 편집 중인 페이지 칸 — -1 이면 아직 칸이 없다. */
+    let activeIndex = -1;
     let filter = 'color';
-    let pageIndex = 0;
     let dragIndex = -1;
     let busy = false;
 
@@ -403,50 +413,116 @@ const module = {
     capture.addEventListener('change', () => {
       const file = capture.files && capture.files[0];
       capture.value = '';
-      if (file) openFile(file);
+      if (file) openFiles([file], 'append');
     }, { signal });
     input.addEventListener('change', () => {
       const files = Array.from(input.files || []);
       input.value = '';
-      if (!files.length) return;
-      const append = appendNext;
+      const mode = appendNext ? 'append' : 'new';
       appendNext = false;
-      files.forEach((file, index) => openFile(file, append || index > 0));
+      // v1.34.0 — 여러 장을 한 번에 골라도 **차례대로** 다 들어간다.
+      //  예전에는 forEach 로 동시에 디코드해 마지막 1장만 남았다(나머지는 조용히 사라짐).
+      openFiles(files, mode);
     }, { signal });
     $('#ds-reset').addEventListener('click', () => {
       source = null;
       pages.length = 0;
-      pageIndex = 0;
+      activeIndex = -1;
+      quad = defaultQuad();
+      filter = 'color';
+      syncFilterBar();
       main.hidden = true;
       empty.hidden = false;
       renderPages();
       say('');
     }, { signal });
 
-    async function openFile(file, append = false) {
-      try {
-        const bitmap = await decodeFile(file);
-        if (append && pages.length) {
-          // 이미 저장한 페이지는 그대로 두고 새 사진을 연다 — 저장하면 다음 칸에 쌓인다.
-          pageIndex = pages.length;
-          source = { image: bitmap, width: bitmap.width || bitmap.naturalWidth, height: bitmap.height || bitmap.naturalHeight, name: file.name || 'scan' };
-          quad = [[0.06, 0.06], [0.94, 0.06], [0.94, 0.94], [0.06, 0.94]];
-        } else {
-          source = { image: bitmap, width: bitmap.width || bitmap.naturalWidth, height: bitmap.height || bitmap.naturalHeight, name: file.name || 'scan' };
-          quad = [[0.06, 0.06], [0.94, 0.06], [0.94, 0.94], [0.06, 0.94]];
-          pages.length = 0;
-          pageIndex = 0;
+    /** 스캔 필터 버튼의 켜짐 표시를 지금 filter 값에 맞춘다. */
+    function syncFilterBar() {
+      filterBar.querySelectorAll('.ds-filter').forEach((node) => {
+        const on = node.dataset.filter === filter;
+        node.classList.toggle('is-on', on);
+        node.setAttribute('aria-pressed', String(on));
+      });
+    }
+
+    /** 지금 편집 중인 판을 그 페이지 칸에 되쓴다 — 다른 페이지로 넘어가기 전에 부른다. */
+    function commitActive() {
+      const slot = pages[activeIndex];
+      if (!slot || !source) return;
+      slot.source = source;
+      slot.quad = quad.map(([x, y]) => [x, y]);
+      slot.filter = filter;
+      slot.thumb = buildThumb(slot);
+    }
+
+    /** 그 페이지 칸을 편집 화면으로 올린다 — 사진·꼭짓점·필터가 그 페이지의 것으로 바뀐다. */
+    function loadActive() {
+      const slot = pages[activeIndex];
+      if (!slot) return;
+      source = slot.source;
+      quad = slot.quad.map(([x, y]) => [x, y]);
+      filter = slot.filter || 'color';
+      syncFilterBar();
+      render();
+    }
+
+    /** 그 페이지 칸의 작은 미리보기 캔버스 — 목록(썸네일)에 쓴다. */
+    function buildThumb(slot) {
+      const quadPx = slot.quad.map(([x, y]) => [x * slot.source.width, y * slot.source.height]);
+      const size = quadOutputSize(quadPx);
+      const scale = Math.min(1, 160 / Math.max(1, Math.max(size.width, size.height)));
+      const out = warpQuad(
+        slot.source.image,
+        quadPx,
+        Math.max(2, Math.round(size.width * scale)),
+        Math.max(2, Math.round(size.height * scale)),
+      );
+      if (slot.filter !== 'original') applyScanFilter(out.getContext('2d'), out.width, out.height, slot.filter);
+      return out;
+    }
+
+    /**
+     * 고른 사진들을 차례로 페이지로 연다.
+     *  mode 'new'    — 지금 페이지를 모두 지우고 이 사진으로 새로 시작
+     *  mode 'append' — 저장해 둔 페이지 뒤에 이어 쌓기(한 장만 끌어다 놓아도 기존 페이지는 그대로)
+     *  페이지가 하나도 없으면 'append' 도 새로 시작이다.
+     */
+    async function openFiles(files, mode) {
+      const list = Array.from(files || []).filter(Boolean);
+      if (!list.length) return;
+      if (mode !== 'append' || !pages.length) {
+        pages.length = 0;
+        activeIndex = -1;
+      } else {
+        commitActive();
+      }
+      for (const file of list) {
+        try {
+          const bitmap = await decodeFile(file);
+          const next = {
+            image: bitmap,
+            width: bitmap.width || bitmap.naturalWidth,
+            height: bitmap.height || bitmap.naturalHeight,
+            name: file.name || 'scan',
+          };
+          pages.push({ source: next, quad: defaultQuad(), filter: 'color', name: baseName(next.name), thumb: null });
+          activeIndex = pages.length - 1;
+          empty.hidden = true;
+          main.hidden = false;
+          setStep(2);
+          loadActive();
+          const slot = pages[activeIndex];
+          slot.thumb = buildThumb(slot);
           renderPages();
+          say(pages.length > 1
+            ? `${activeIndex + 1}번째 페이지를 여는 중입니다(모두 ${pages.length}장)`
+            : '모서리를 맞춘 뒤 필터를 고르고 저장하세요');
+        } catch (error) {
+          console.error('[TIP doc-scanner]', error);
+          msgEl.innerHTML = '';
+          msgEl.append(notice('사진을 열지 못했습니다', String((error && error.message) || error)));
         }
-        empty.hidden = true;
-        main.hidden = false;
-        setStep(2);
-        say('모서리를 맞춘 뒤 필터를 고르고 저장하세요');
-        render();
-      } catch (error) {
-        console.error('[TIP doc-scanner]', error);
-        msgEl.innerHTML = '';
-        msgEl.append(notice('사진을 열지 못했습니다', String((error && error.message) || error)));
       }
     }
 
@@ -613,14 +689,18 @@ const module = {
     }, { signal });
 
     /** 지금 꼭짓점·필터로 펴진 판을 만든다(저장·페이지 추가가 함께 쓴다). */
-    function buildPage() {
-      const quadPx = quad.map(([x, y]) => [x * source.width, y * source.height]);
+    function renderPage(slot) {
+      const quadPx = slot.quad.map(([x, y]) => [x * slot.source.width, y * slot.source.height]);
       const size = quadOutputSize(quadPx);
       const scale = Math.min(1, EXPORT_MAX / Math.max(size.width, size.height));
-      const out = warpQuad(source.image, quadPx, Math.max(2, Math.round(size.width * scale)), Math.max(2, Math.round(size.height * scale)));
+      const out = warpQuad(slot.source.image, quadPx, Math.max(2, Math.round(size.width * scale)), Math.max(2, Math.round(size.height * scale)));
       const octx2 = out.getContext('2d');
-      if (filter !== 'original') applyScanFilter(octx2, out.width, out.height, filter);
+      if (slot.filter !== 'original') applyScanFilter(octx2, out.width, out.height, slot.filter);
       return out;
+    }
+
+    function buildPage() {
+      return renderPage({ source, quad, filter });
     }
 
     function download(blob, name) {
@@ -647,10 +727,10 @@ const module = {
         const page = buildPage();
         const blob = await new Promise((resolve) => page.toBlob(resolve, 'image/jpeg', 0.92));
         if (!blob) throw new Error('JPG를 만들지 못했습니다');
-        if (pageIndex >= pages.length) pages.push({ canvas: page, name: `${baseName(source.name)}_${pages.length + 1}` });
-        else pages[pageIndex] = { canvas: page, name: `${baseName(source.name)}_${pages.length + 1}` };
+        commitActive();
+        const slot = pages[activeIndex];
         download(blob, `${baseName(source.name)}_scan.jpg`);
-        say(`JPG 저장 완료 · ${page.width}×${page.height} · ${formatBytes(blob.size)}`);
+        say(`JPG 저장 완료 · ${page.width}×${page.height} · ${formatBytes(blob.size)}${slot ? ` · ${pages.filter(Boolean).length}장 중 ${activeIndex + 1}장` : ''}`);
         renderPages();
       } catch (error) {
         console.error('[TIP doc-scanner]', error);
@@ -667,9 +747,7 @@ const module = {
       setStep(3);
       say('PDF로 만드는 중…');
       try {
-        const current = buildPage();
-        if (pageIndex >= pages.length) pages.push({ canvas: current, name: baseName(source.name) });
-        else pages[pageIndex] = { canvas: current, name: baseName(source.name) };
+        commitActive();
         const { PDFDocument } = window.PDFLib || {};
         if (!PDFDocument) throw new Error('PDF 엔진(pdf-lib)을 불러오지 못했습니다.');
         const doc = await PDFDocument.create();
@@ -677,9 +755,12 @@ const module = {
         // 인쇄·공유가 되는 A4(595.28×841.89pt)에 여백을 두고 비율을 지켜 앉힌다(사진→PDF 와 같다).
         const A4 = [595.28, 841.89];
         const MARGIN = 24;
-        for (const page of pages) {
-          if (!page) continue;
-          const blob = await new Promise((resolve) => page.canvas.toBlob(resolve, 'image/jpeg', 0.92));
+        // v1.34.0 — 페이지 칸마다 그 칸의 사진·꼭짓점·필터로 한 장씩 만든다(지금 사진으로 덮어쓰지 않는다).
+        let built = 0;
+        for (const slot of pages) {
+          if (!slot || !slot.source) continue;
+          const canvas = renderPage(slot);
+          const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92));
           const bytes = new Uint8Array(await blob.arrayBuffer());
           const image = await doc.embedJpg(bytes);
           // 세로 사진은 세로 A4, 가로 사진은 가로 A4 로 종이를 돌린다.
@@ -694,11 +775,12 @@ const module = {
             width,
             height,
           });
+          built += 1;
         }
         const bytes = await doc.save();
         const name = `${baseName(source.name)}_scan.pdf`;
         download(new Blob([bytes], { type: 'application/pdf' }), name);
-        say(`PDF 저장 완료 · A4 ${pages.filter(Boolean).length}페이지 · ${formatBytes(bytes.length)}`);
+        say(`PDF 저장 완료 · A4 ${built}페이지 · ${formatBytes(bytes.length)}`);
         renderPages();
       } catch (error) {
         console.error('[TIP doc-scanner]', error);
@@ -719,17 +801,27 @@ const module = {
       pages.forEach((page, index) => {
         if (!page) return;
         const button = el('button', {
-          class: `ds-page${index === pageIndex ? ' is-on' : ''}`,
+          class: `ds-page${index === activeIndex ? ' is-on' : ''}`,
           type: 'button',
           'aria-label': `${index + 1}번째 스캔 페이지`,
         });
         const thumb = document.createElement('canvas');
-        const scale = Math.min(1, 120 / Math.max(1, page.canvas.width));
-        thumb.width = Math.max(1, Math.round(page.canvas.width * scale));
-        thumb.height = Math.max(1, Math.round(page.canvas.height * scale));
-        thumb.getContext('2d').drawImage(page.canvas, 0, 0, thumb.width, thumb.height);
+        if (!page.thumb) page.thumb = buildThumb(page);
+        const scale = Math.min(1, 120 / Math.max(1, page.thumb.width));
+        thumb.width = Math.max(1, Math.round(page.thumb.width * scale));
+        thumb.height = Math.max(1, Math.round(page.thumb.height * scale));
+        thumb.getContext('2d').drawImage(page.thumb, 0, 0, thumb.width, thumb.height);
         button.append(thumb, el('span', { text: String(index + 1) }));
-        button.addEventListener('click', () => { pageIndex = index; renderPages(); });
+        // v1.34.0 — 누르면 그 페이지가 편집 화면에 실제로 열린다.
+        button.addEventListener('click', () => {
+          if (index === activeIndex) return;
+          commitActive();
+          activeIndex = index;
+          loadActive();
+          setStep(3);
+          renderPages();
+          say(`${index + 1}번째 페이지를 열었습니다`);
+        });
         list.append(button);
       });
     }
@@ -756,7 +848,9 @@ const module = {
         msgEl.append(notice('사진이 아닙니다', 'JPG, PNG, WEBP, HEIC 사진을 끌어다 놓아 주세요.'));
         return;
       }
-      images.forEach((file, index) => openFile(file, index > 0));
+      // v1.34.0 — 한 장만 끌어다 놓아도 저장해 둔 페이지 뒤에 **더한다**.
+      //  예전에는 첫 파일만 '새로 시작'으로 보내 기존 페이지가 전부 지워졌다.
+      openFiles(images, 'append');
     }, { signal });
 
     // 창 크기가 바뀌면 미리보기도 따라간다.
@@ -766,7 +860,7 @@ const module = {
     // '이어서 하기'로 넘어온 사진.
     const continued = ctx?.takeContinue ? ctx.takeContinue() : null;
     if (continued && Array.isArray(continued.files)) {
-      continued.files.forEach((file, index) => openFile(file, index > 0));
+      openFiles(continued.files, 'append');
     }
 
     return () => {
