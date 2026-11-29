@@ -172,10 +172,11 @@ fn menu_item(
     module: &str,
     entry: &Entry,
 ) -> Result<MenuItem<tauri::Wry>, tauri::Error> {
+    // 단축키 힌트는 탭 뒤에 둔다 — macOS 메뉴가 오른쪽 열로 붙여 준다.
     let label = if entry.hint.is_empty() {
         entry.label.clone()
     } else {
-        format!("{}    {}", entry.label, entry.hint)
+        format!("{}\t{}", entry.label, entry.hint)
     };
     let label = if entry.checked {
         format!("✓ {label}")

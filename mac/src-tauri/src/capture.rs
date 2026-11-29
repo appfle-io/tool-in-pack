@@ -313,6 +313,91 @@ pub(crate) fn screen_areas() -> Vec<snapgeom::Rect> {
         .collect()
 }
 
+fn ax_string(name: &str) -> Option<*const std::ffi::c_void> {
+    let cstr = CString::new(name).ok()?;
+    let value = unsafe { CFStringCreateWithCString(std::ptr::null(), cstr.as_ptr(), CF_STRING_ENCODING_UTF8) };
+    if value.is_null() {
+        None
+    } else {
+        Some(value)
+    }
+}
+
+fn ax_copy(element: *mut std::ffi::c_void, name: &str) -> Option<*mut std::ffi::c_void> {
+    let attribute = ax_string(name)?;
+    let mut value: *mut std::ffi::c_void = std::ptr::null_mut();
+    let result = unsafe { AXUIElementCopyAttributeValue(element, attribute, &mut value) };
+    unsafe { CFRelease(attribute) };
+    if result == 0 && !value.is_null() {
+        Some(value)
+    } else {
+        None
+    }
+}
+
+fn ax_set(element: *mut std::ffi::c_void, name: &str, value: *mut std::ffi::c_void) -> bool {
+    let Some(attribute) = ax_string(name) else { return false };
+    let result = unsafe { AXUIElementSetAttributeValue(element, attribute, value) };
+    unsafe { CFRelease(attribute) };
+    result == 0
+}
+
+fn ax_rect(element: *mut std::ffi::c_void) -> Option<(f64, f64, f64, f64)> {
+    let position = ax_copy(element, "AXPosition")?;
+    let size = ax_copy(element, "AXSize")?;
+    let mut point = CGPoint::default();
+    let mut area = CGSize::default();
+    let ok_point = unsafe {
+        AXValueGetValue(position, AX_VALUE_CG_POINT, &mut point as *mut CGPoint as *mut std::ffi::c_void) != 0
+    };
+    let ok_size = unsafe {
+        AXValueGetValue(size, AX_VALUE_CG_SIZE, &mut area as *mut CGSize as *mut std::ffi::c_void) != 0
+    };
+    unsafe {
+        CFRelease(position);
+        CFRelease(size);
+    }
+    if ok_point && ok_size {
+        Some((point.x, point.y, area.width, area.height))
+    } else {
+        None
+    }
+}
+
+fn ax_move(element: *mut std::ffi::c_void, x: f64, y: f64, width: f64, height: f64) -> bool {
+    let point = CGPoint { x, y };
+    let size = CGSize { width, height };
+    let size_value = unsafe {
+        AXValueCreate(AX_VALUE_CG_SIZE, &size as *const CGSize as *const std::ffi::c_void)
+    };
+    let point_value = unsafe {
+        AXValueCreate(AX_VALUE_CG_POINT, &point as *const CGPoint as *const std::ffi::c_void)
+    };
+    if size_value.is_null() || point_value.is_null() {
+        return false;
+    }
+    // 크기 → 위치 → 크기 순서로 두 번 건다. 앱마다 위치를 옮길 때 창을 화면 안으로 다시
+    // 잘라 내서, 한 번만 걸면 오른쪽·아래 절반이 정확히 붙지 않는다.
+    let _ = ax_set(element, "AXSize", size_value);
+    let moved = ax_set(element, "AXPosition", point_value);
+    let _ = ax_set(element, "AXSize", size_value);
+    unsafe {
+        CFRelease(size_value);
+        CFRelease(point_value);
+    }
+    moved
+}
+
+/// 지금 앞에 있는 앱의 pid — NSWorkspace 가 알려 준다.
+/// v1.17.1 — 노치 커서 감시(lib.rs)도 쓴다.
+pub(crate) fn frontmost_pid() -> Option<i32> {
+    use objc2_app_kit::NSWorkspace;
+
+    let workspace = NSWorkspace::sharedWorkspace();
+    let app = workspace.frontmostApplication()?;
+    Some(app.processIdentifier())
+}
+
 /// 창마다 '되돌리기' 한 칸 — (창 열쇠, 방금 놓은 사각형, 그 전 사각형).
 /// 창 열쇠는 pid + 창 제목이다(AXUIElement 는 부를 때마다 새 값이라 열쇠로 쓸 수 없다).
 static SNAP_HISTORY: Mutex<Vec<(String, snapgeom::Rect, snapgeom::Rect)>> = Mutex::new(Vec::new());
