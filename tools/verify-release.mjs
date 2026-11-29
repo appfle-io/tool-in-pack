@@ -3117,6 +3117,19 @@ check('v1.34.1 — 권한 상태 privacy_status (팝업 없이 읽기)', /fn pri
     && v1333Lib.includes('notch::set_dock_shown(main_handle.app_handle(), false)')
     && v1333Lib.includes('WindowEvent::Focused(true) => {\n                        notch::set_dock_shown(main_handle.app_handle(), true)'));
 }
+check('v1.34.1 — 노치 반원: 녹음 칩은 미디어 칸과 한 자리(가운데 눌림 방지)',
+  read('css/notch.css').includes('.dial-top > .dial-rec[hidden] { display: none !important; }')
+  && read('css/notch.css').includes('.dial-top > .dial-media[hidden]:has(~ .dial-rec:not([hidden])) { display: none !important; }')
+  && v1333E2e.includes('v1.34.1 — 반원 가운데 칸이 눌리지 않고 정가운데(평소·녹음 중)'));
+check('v1.34.1 — 클립보드: 어디서 열든 단축키 패널(Rust open_tool · 메인 창 route)',
+  /fn open_tool\([^)]*\)[^{]*\{\s*\/\/[^\n]*\n\s*\/\/[^\n]*\n\s*if id == "clipboard-history" \{\s*show_clipboard\(&app\);/.test(v1333Lib)
+  && v1333App.includes("const CLIPBOARD_PANEL_MODULE = 'clipboard-history';")
+  && v1333App.includes("invokeTauri('open_clipboard')"));
+check('v1.34.1 — 클립보드 패널 미리보기(이미지·글)', read('clipboard.html').includes('id="clip-preview"')
+  && read('js/clipboard-panel.js').includes('function paintPreview()') && read('js/clipboard-panel.js').includes("img.className = 'clip-preview-img'")
+  && read('css/clipboard.css').includes('.clip-preview.is-image .clip-preview-frame')
+  && v1333E2e.includes('v1.34.1 — 클립보드 이미지 미리보기(크게·크기 표시)')
+  && v1333E2e.includes('v1.34.1 — Mac 앱: 클립보드 모듈은 단축키 패널로 연다'));
 check('v1.34.1 — 스티커 색 설명에 auto 없음', !v1333Fs.includes('auto 는 환경설정의 기본 색을 따라갑니다'));
 check('v1.34.1 — E2E 가 Ctrl·한글 입력·겹침을 잰다',
   v1333E2e.includes('v1.34.1 — 검색 단축키 Ctrl 은 Control 로 등록')

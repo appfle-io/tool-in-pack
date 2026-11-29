@@ -1245,6 +1245,9 @@ function deliverFilesTo(root, files) {
 
 /* -------------------------------- router ------------------------------- */
 
+/** Mac 앱에서 모듈 화면 대신 Spotlight형 패널로 여는 모듈(v1.34.1). */
+const CLIPBOARD_PANEL_MODULE = 'clipboard-history';
+
 function route() {
   // v1.23.0 — 화면을 옮기면 설정 시트를 먼저 닫는다. 단축키로 모듈 창을 다시 열었을 때
   // 420×680 창 위에 낡은 설정 화면이 덮여 있던 버그의 화면 쪽 수정이다.
@@ -1274,6 +1277,15 @@ function route() {
   if (redirect) {
     // 주소도 새 모듈로 바꿔 둔다 — 새로고침·공유·뒤로가기가 같은 화면을 가리키게.
     try { history.replaceState(null, '', `#/${redirect.id}`); } catch { /* 해시만 못 바꿔도 화면은 뜬다 */ }
+  }
+  // v1.34.1 — Mac 앱에서는 클립보드 히스토리를 단축키와 같은 패널로 연다(모듈 화면을 따로 두지 않는다).
+  // 홈 카드·최근 사용·즐겨찾기 어디서 눌러도 같은 패널이 뜨고, 이 창은 홈에 그대로 남는다.
+  if (TAURI && mod && mod.id === CLIPBOARD_PANEL_MODULE && moduleState(mod).enabled) {
+    invokeTauri('open_clipboard').catch((error) => console.warn('[TIP] 클립보드 패널:', error));
+    try { history.replaceState(null, '', '#/'); } catch { /* 해시만 못 바꿔도 홈은 그린다 */ }
+    renderHome();
+    syncEditButton();
+    return;
   }
   if (mod && moduleState(mod).enabled) {
     renderModule(mod, intent);

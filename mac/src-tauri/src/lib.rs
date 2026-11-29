@@ -1669,6 +1669,12 @@ fn attach_file_drop(win: &WebviewWindow) {
 
 #[tauri::command]
 fn open_tool(app: AppHandle, id: String, title: Option<String>) -> Result<(), String> {
+    // v1.34.1 — 클립보드 히스토리는 어디서 열든(노치·검색·원형 런처·메뉴 막대) 단축키와 같은
+    // Spotlight형 패널로 연다. 모듈 창(420×680)과 패널이 서로 다른 화면이던 것을 하나로 맞춘다.
+    if id == "clipboard-history" {
+        show_clipboard(&app);
+        return Ok(());
+    }
     let label = title.unwrap_or_else(|| "TIP".to_string());
     let (width, height, min_w, min_h) = tool_size_for(&id);
     // v1.34.1 — 모듈 창도 전체화면 앱 위에 뜨려면 앱이 에이전트(Dock 아이콘 없음)여야 한다.

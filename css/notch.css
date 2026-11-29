@@ -1264,6 +1264,11 @@ html, body {
 }
 /* app.css 의 [hidden] { display: none !important } 보다 강해야 자리를 지킨다(v1.17.0 검수 C6). */
 .dial-top > [hidden] { display: flex !important; visibility: hidden; }
+/* v1.34.1 — 녹음 칩(v1.22.0)은 미디어 칸과 **같은 자리**를 쓴다. 둘 다 자리를 지키면 왼쪽이
+   132px 칸 두 개, 오른쪽이 타이머 하나가 되어 가운데(이름·찾기)가 16px 로 눌리고 오른쪽으로
+   밀렸다("한영 변환"이 "한."으로 잘림). 녹음이 꺼져 있으면 녹음 칸이, 켜져 있으면 미디어 칸이 빠진다. */
+.dial-top > .dial-rec[hidden] { display: none !important; }
+.dial-top > .dial-media[hidden]:has(~ .dial-rec:not([hidden])) { display: none !important; }
 .dial-icon,
 .dial-arrow {
   position: relative;

@@ -17,6 +17,9 @@ const listEl = document.getElementById('clip-list');
 const emptyEl = document.getElementById('clip-empty');
 const statusEl = document.getElementById('clip-status');
 const countEl = document.getElementById('clip-count');
+const previewEl = document.getElementById('clip-preview');
+const previewFrameEl = document.getElementById('clip-preview-frame');
+const previewMetaEl = document.getElementById('clip-preview-meta');
 
 const TEXT_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h12M4 18h8"/></svg>';
 const IMAGE_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="m4 17 4.6-4.2a2 2 0 0 1 2.7 0L20 20"/></svg>';
@@ -77,6 +80,13 @@ function whenOf(ms) {
   return `${date.getMonth() + 1}월 ${date.getDate()}일`;
 }
 
+/** 이미지 주소 — Mac 앱은 PNG base64(png), 웹은 붙여넣기로 담은 dataUrl. */
+function imageSrc(item) {
+  if (item.png) return `data:image/png;base64,${item.png}`;
+  if (typeof item.dataUrl === 'string' && item.dataUrl.startsWith('data:image/')) return item.dataUrl;
+  return '';
+}
+
 function previewText(item) {
   if (item.kind === 'image') return `이미지 ${item.w || ''}×${item.h || ''}`.trim();
   return String(item.text || '').replace(/\s+/g, ' ').trim() || '(빈 항목)';
@@ -106,11 +116,11 @@ function render() {
     kind.innerHTML = isImage ? IMAGE_ICON : TEXT_ICON;
 
     let thumb = null;
-    if (isImage && item.png) {
+    if (isImage && imageSrc(item)) {
       thumb = document.createElement('img');
       thumb.className = 'clip-thumb';
       thumb.alt = '';
-      thumb.src = `data:image/png;base64,${item.png}`;
+      thumb.src = imageSrc(item);
     }
 
     const main = document.createElement('div');
@@ -161,6 +171,58 @@ function markActive() {
     row.setAttribute('aria-selected', on ? 'true' : 'false');
     if (on && row.scrollIntoView) row.scrollIntoView({ block: 'nearest' });
   }
+  paintPreview();
+}
+
+/* v1.34.1 — 오른쪽 미리보기. 이미지는 원래 비율로 크게, 글은 줄바꿈을 살린 전체 내용.
+   같은 항목이면 다시 그리지 않는다(마우스가 움직일 때마다 큰 이미지를 새로 풀지 않게). */
+let previewKey = '';
+function paintPreview() {
+  const item = filtered[active];
+  if (!item) {
+    previewEl.hidden = true;
+    previewKey = '';
+    return;
+  }
+  previewEl.hidden = false;
+  const key = `${item.id}|${item.pinned ? 1 : 0}`;
+  if (key === previewKey) return;
+  previewKey = key;
+
+  previewFrameEl.replaceChildren();
+  const isImage = item.kind === 'image';
+  previewEl.classList.toggle('is-image', isImage);
+  const pieces = [];
+  if (isImage) {
+    const src = imageSrc(item);
+    if (src) {
+      const img = document.createElement('img');
+      img.className = 'clip-preview-img';
+      img.alt = `복사한 이미지${item.w && item.h ? ` ${item.w}×${item.h}` : ''}`;
+      img.decoding = 'async';
+      img.src = src;
+      previewFrameEl.append(img);
+    } else {
+      const none = document.createElement('p');
+      none.className = 'clip-preview-none';
+      none.textContent = '미리보기를 만들 수 없는 이미지입니다';
+      previewFrameEl.append(none);
+    }
+    if (item.w && item.h) pieces.push(`${item.w}×${item.h}`);
+    if (item.bytes) pieces.push(`${Math.max(1, Math.round(Number(item.bytes) / 1024))}KB`);
+  } else {
+    const text = document.createElement('pre');
+    text.className = 'clip-preview-text';
+    text.textContent = String(item.text || '') || '(빈 항목)';
+    previewFrameEl.append(text);
+    const value = String(item.text || '');
+    pieces.push(`${value.length.toLocaleString('ko-KR')}자`);
+    const lines = value.split('\n').length;
+    if (lines > 1) pieces.push(`${lines}줄`);
+  }
+  pieces.push(whenOf(item.created));
+  if (item.pinned) pieces.push('고정');
+  previewMetaEl.textContent = pieces.filter(Boolean).join(' · ');
 }
 
 /* ------------------------------ 동작 ------------------------------ */

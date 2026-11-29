@@ -372,6 +372,44 @@ const MOCK = `
 })();
 `;
 
+// ★ v1.34.1 — Mac 앱은 클립보드 히스토리를 단축키 패널로 연다. 모듈 화면은 웹(PWA)에만 남으므로
+// 모듈 화면 시험은 Tauri 없이(웹) 돌린다. 복사는 navigator.clipboard 가짜가 받아 적는다.
+const WEB_CLIP_ITEMS = [
+  { id: 'clip-1', kind: 'text', text: '가장 최근에 복사한 글', pinned: false, created: 1764000000000 },
+  { id: 'clip-2', kind: 'text', text: '두 번째로 복사한 글', pinned: false, created: 1763999000000 },
+  { id: 'clip-3', kind: 'text', text: '세 번째로 복사한 글', pinned: false, created: 1763998000000 },
+];
+const WEB_CLIP_INIT = `(() => {
+  try {
+    Object.defineProperty(navigator, 'serviceWorker', {
+      value: { register: () => Promise.reject(new Error('test: no sw')), ready: new Promise(() => {}), controller: null, addEventListener() {}, removeEventListener() {} },
+      configurable: true,
+    });
+  } catch { /* 못 바꾸면 그냥 둔다 */ }
+  window.__TIP_COPIED__ = [];
+  try {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: (text) => { window.__TIP_COPIED__.push(String(text)); return Promise.resolve(); }, write: () => Promise.resolve(), readText: () => Promise.resolve('') },
+      configurable: true,
+    });
+  } catch { /* */ }
+  try {
+    if (!sessionStorage.getItem('tip.test.clipSeeded')) {
+      localStorage.setItem('tip.clipboard.v1', ${JSON.stringify(JSON.stringify(WEB_CLIP_ITEMS))});
+      sessionStorage.setItem('tip.test.clipSeeded', '1');
+    }
+  } catch { /* */ }
+})();`;
+async function openWebClipboard(viewport, label) {
+  const webContext = await browser.newContext({ viewport, locale: 'ko-KR', colorScheme: 'light' });
+  await webContext.addInitScript(WEB_CLIP_INIT);
+  const webPage = await webContext.newPage();
+  webPage.on('pageerror', (error) => consoleErrors.push(`${label} pageerror: ${String(error)}`));
+  await webPage.goto(`${BASE}/index.html#/clipboard-history`, { waitUntil: 'networkidle' });
+  await webPage.waitForTimeout(600);
+  return { webContext, webPage };
+}
+
 const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: 'ko-KR', colorScheme: 'light' });
 await context.addInitScript(MOCK);
 const page = await context.newPage();
@@ -1535,9 +1573,9 @@ await mobile.click('#edit-btn');
 await mobile.waitForTimeout(150);
 
 /* v1.15.4 — 휴대폰 검색창·색 선택 44px */
-await mobile.evaluate(() => { location.hash = '#/clipboard-history'; });
-await mobile.waitForTimeout(500);
-const clipSearch = await mobile.evaluate(() => {
+// v1.34.1 — 클립보드 모듈 화면은 웹(PWA) 전용이 되어, 휴대폰 웹으로 연다.
+const mobileClip = await openWebClipboard({ width: 375, height: 812 }, 'mobile clip');
+const clipSearch = await mobileClip.webPage.evaluate(() => {
   const input = document.querySelector('#view .clip-search input');
   const box = document.querySelector('#view .clip-search');
   if (!input) return null;
@@ -1546,6 +1584,7 @@ const clipSearch = await mobile.evaluate(() => {
     boxH: Math.round(box?.getBoundingClientRect().height || 0),
   };
 });
+await mobileClip.webContext.close();
 check('v1.15.4 — 휴대폰 검색창 44px', !!clipSearch && clipSearch.inputH >= 44 && clipSearch.boxH >= 44, JSON.stringify(clipSearch));
 await mobile.evaluate(() => { location.hash = '#/qr-gen'; });
 await mobile.waitForTimeout(500);
@@ -2186,6 +2225,25 @@ const hubShift = await dial.evaluate(() => {
   return { off, on, display: getComputedStyle(document.getElementById('dial-timer')).display };
 });
 check('v1.17.0 — 양옆 칸을 숨겨도 가운데 자리 그대로(C6)', hubShift.off === hubShift.on, JSON.stringify(hubShift));
+// ★ v1.34.1 — 녹음 칩은 미디어 칸과 같은 자리. 왼쪽 숨은 칸이 둘이면 가운데가 16px 로 눌려 이름이 "한."으로 잘렸다.
+const hubBalance = await dial.evaluate(() => {
+  const media = document.getElementById('dial-media');
+  const rec = document.getElementById('dial-rec');
+  const top = document.querySelector('.dial-top').getBoundingClientRect();
+  const measure = () => {
+    const hub = document.querySelector('.dial-hub').getBoundingClientRect();
+    const name = document.getElementById('dial-name');
+    return { width: Math.round(hub.width), offCenter: Math.round(Math.abs(hub.left + hub.width / 2 - (top.left + top.width / 2))), clipped: name.scrollWidth > name.clientWidth };
+  };
+  const was = [media.hidden, rec.hidden];
+  const idle = measure();
+  media.hidden = true; rec.hidden = false; // 녹음 중 — 녹음 칩이 미디어 자리를 쓴다
+  const recording = measure();
+  [media.hidden, rec.hidden] = was;
+  return { idle, recording };
+});
+check('v1.34.1 — 반원 가운데 칸이 눌리지 않고 정가운데(평소·녹음 중)',
+  [hubBalance.idle, hubBalance.recording].every((m) => m.width >= 140 && m.offCenter <= 2 && !m.clipped), JSON.stringify(hubBalance));
 
 // 회전 — 계속 회전: 처음에서 왼쪽 → 마지막 모듈
 const order = await dial.evaluate(() => [...document.querySelectorAll('.dial-slot')].map((slot) => slot.dataset.moduleId));
@@ -3277,8 +3335,9 @@ check('v1.20.0 — 꼴찌 당첨 안내 문구', (await page.locator('#rc-summar
 
 /* ------------------------------ v1.20.0 클립보드 ↑↓ · Enter ------------------------------ */
 
-await page.evaluate(() => { location.hash = '#/clipboard-history'; });
-await page.waitForTimeout(700);
+// v1.34.1 — Mac 앱은 패널로 열리므로(아래 v1.34.1 시험), 모듈 화면 조작은 웹에서 잰다.
+{
+const { webContext: clipWebContext, webPage: page } = await openWebClipboard({ width: 1280, height: 900 }, 'v1200 clip');
 const clipRows = await page.locator('.clip-item').count();
 check('v1.20.0 — 클립보드 목록 그리기', clipRows === 3, String(clipRows));
 const activeId = async () => page.evaluate(() => {
@@ -3305,11 +3364,11 @@ const activeLook = await page.evaluate(() => {
 });
 check('v1.20.0 — 선택이 눈에 보임', activeLook.current === 'true' && (activeLook.shadow || '').includes('inset'),
   JSON.stringify(activeLook));
-await page.evaluate(() => { window.__TIP_CALLS__.length = 0; });
+await page.evaluate(() => { window.__TIP_COPIED__.length = 0; });
 await page.keyboard.press('Enter');
 await page.waitForTimeout(250);
-const clipboardCopy = await page.evaluate(() => window.__TIP_CALLS__.filter((call) => call.command === 'clipboard_copy'));
-check('v1.20.0 — Enter 로 선택 항목 다시 복사', clipboardCopy.length === 1 && clipboardCopy[0].args.id === 'clip-2',
+const clipboardCopy = await page.evaluate(() => window.__TIP_COPIED__.slice());
+check('v1.20.0 — Enter 로 선택 항목 다시 복사', clipboardCopy.length === 1 && clipboardCopy[0] === '두 번째로 복사한 글',
   JSON.stringify(clipboardCopy));
 const clipToast = await page.evaluate(() => (document.querySelector('.toast')?.textContent || ''));
 check('v1.20.0 — 복사 안내가 뜸', clipToast.includes('클립보드에 복사'), clipToast);
@@ -3321,6 +3380,8 @@ check('v1.20.0 — 검색 결과가 한 줄', (await page.locator('.clip-item').
   String(await page.locator('.clip-item').count()));
 await page.fill('#clip-query', '');
 await page.waitForTimeout(150);
+await clipWebContext.close();
+}
 
 /* ------------------------------ v1.21.0 가림막 · 수동 셔플 · 30명 ------------------------------ */
 
@@ -4289,6 +4350,64 @@ check('v1.30.0 — 캐시 목록에 radial·dial.js 있음', sw.includes("'./rad
   }));
   check('v1.28.0 — 다크 모드에서도 검색·필터가 그대로', dark.theme === 'dark' && dark.doc <= dark.win, JSON.stringify(dark));
 
+  await ctx.close();
+}
+
+/* -------------------- v1.34.1 클립보드 — 패널 하나로 통일 · 이미지 미리보기 -------------------- */
+{
+  const samplePng = readFileSync(join(ROOT, 'samples/test-landscape.png')).toString('base64');
+  const clipItems = [
+    { id: 'img-1', kind: 'image', png: samplePng, w: 160, h: 90, bytes: 3089, pinned: false, created: Date.now() - 5000 },
+    { id: 'txt-1', kind: 'text', text: '첫 줄\n둘째 줄', pinned: false, created: Date.now() - 60000 },
+  ];
+  const ctx = await browser.newContext({ viewport: { width: 640, height: 520 }, locale: 'ko-KR', colorScheme: 'dark' });
+  await ctx.addInitScript(MOCK);
+  await ctx.addInitScript(`(() => {
+    const items = ${JSON.stringify(clipItems)};
+    const core = window.__TAURI__.core;
+    const base = core.invoke.bind(core);
+    core.invoke = (cmd, args) => cmd === 'clipboard_list' ? Promise.resolve(items) : base(cmd, args);
+  })();`);
+  const clip = await ctx.newPage();
+  clip.on('pageerror', (error) => consoleErrors.push(`v1341 clip preview: ${String(error)}`));
+  await clip.goto(`${BASE}/clipboard.html`, { waitUntil: 'networkidle' });
+  await clip.waitForTimeout(400);
+  const imagePreview = await clip.evaluate(() => {
+    const img = document.querySelector('#clip-preview .clip-preview-img');
+    const box = img ? img.getBoundingClientRect() : null;
+    return {
+      shown: !document.getElementById('clip-preview').hidden,
+      loaded: !!img && img.complete && img.naturalWidth > 0,
+      width: box ? Math.round(box.width) : 0,
+      meta: document.getElementById('clip-preview-meta').textContent,
+      overflow: document.documentElement.scrollWidth > innerWidth,
+    };
+  });
+  check('v1.34.1 — 클립보드 이미지 미리보기(크게·크기 표시)', imagePreview.shown && imagePreview.loaded && imagePreview.width >= 150
+    && imagePreview.meta.includes('160×90') && !imagePreview.overflow, JSON.stringify(imagePreview));
+  await clip.keyboard.press('ArrowDown');
+  await clip.waitForTimeout(150);
+  const textPreview = await clip.evaluate(() => ({
+    text: document.querySelector('#clip-preview .clip-preview-text')?.textContent || '',
+    image: !!document.querySelector('#clip-preview .clip-preview-img'),
+    meta: document.getElementById('clip-preview-meta').textContent,
+  }));
+  check('v1.34.1 — ↓ 로 고르면 글 전체 미리보기(줄바꿈 유지)', textPreview.text === '첫 줄\n둘째 줄' && !textPreview.image
+    && textPreview.meta.includes('2줄'), JSON.stringify(textPreview));
+
+  // Mac 앱 메인 창에서 클립보드 히스토리 모듈을 누르면 모듈 화면 대신 단축키와 같은 패널이 뜬다.
+  const main = await ctx.newPage();
+  main.on('pageerror', (error) => consoleErrors.push(`v1341 clip route: ${String(error)}`));
+  await main.goto(`${BASE}/index.html`, { waitUntil: 'networkidle' });
+  await main.evaluate(() => { window.__TIP_CALLS__.length = 0; location.hash = '#/clipboard-history'; });
+  await main.waitForTimeout(500);
+  const routed = await main.evaluate(() => ({
+    opened: window.__TIP_CALLS__.some((call) => call.command === 'open_clipboard'),
+    hash: location.hash,
+    moduleView: !!document.querySelector('#view .clip-item, #view .clip-search'),
+  }));
+  check('v1.34.1 — Mac 앱: 클립보드 모듈은 단축키 패널로 연다', routed.opened && (routed.hash === '#/' || routed.hash === '') && !routed.moduleView,
+    JSON.stringify(routed));
   await ctx.close();
 }
 

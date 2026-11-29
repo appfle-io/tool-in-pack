@@ -36,7 +36,14 @@
       <input id="clip-search" type="text" placeholder="복사한 내용 찾기. ↑↓ 로 고르고 Enter 로 다시 복사" autocomplete="off" spellcheck="false" aria-label="클립보드 기록 찾기">
       <kbd class="clip-esc">Esc</kbd>
     </div>
-    <ul class="clip-list" id="clip-list" role="listbox" aria-label="클립보드 기록"></ul>
+    <!-- v1.34.1 — 왼쪽 목록 · 오른쪽 미리보기(이미지는 크게, 글은 전체). -->
+    <div class="clip-split">
+      <ul class="clip-list" id="clip-list" role="listbox" aria-label="클립보드 기록"></ul>
+      <aside class="clip-preview" id="clip-preview" aria-label="고른 항목 미리보기" hidden>
+        <div class="clip-preview-frame" id="clip-preview-frame"></div>
+        <p class="clip-preview-meta" id="clip-preview-meta"></p>
+      </aside>
+    </div>
     <p class="clip-empty" id="clip-empty" hidden>아직 기록이 없습니다.<br>무엇이든 복사하면 여기에 쌓입니다.</p>
     <p class="clip-status" id="clip-status" role="status" aria-live="polite"></p>
     <footer class="clip-foot">
