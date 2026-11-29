@@ -1,6 +1,6 @@
 /* TIP app shell — precache the app shell and bump CACHE_VERSION on each deploy. */
 
-const CACHE_VERSION = 'tip-v1.31.0';
+const CACHE_VERSION = 'tip-v1.32.0';
 const APP_SHELL = [
   './',
   './index.html',
@@ -21,6 +21,14 @@ const APP_SHELL = [
   './css/clipboard.css',
   './css/sticky.css',
   './vendor/fonts/PretendardVariable.woff2',
+  // v1.32.0 — 이미지 편집 글꼴 7종(오프라인에서도 같은 모양)
+  './vendor/fonts/TipMyeongjo.woff2',
+  './vendor/fonts/TipBlack.woff2',
+  './vendor/fonts/TipRound.woff2',
+  './vendor/fonts/TipBrush.woff2',
+  './vendor/fonts/TipPixel.woff2',
+  './vendor/fonts/TipMono.woff2',
+  './vendor/fonts/TipGowun.woff2',
   './js/app.js',
   // v1.28.0 — 홈 상단 검색·분류 필터·접힌 분류의 상태 저장과 모듈 찾기 말뭉치
   './js/home-view.js',

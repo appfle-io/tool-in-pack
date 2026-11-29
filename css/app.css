@@ -11,6 +11,17 @@
   font-display: swap;
 }
 
+/* v1.32.0 — 이미지 편집 글자용 오프라인 글꼴 8종(전부 SIL OFL 1.1).
+   vendor/fonts 에 동봉하고 sw.js 가 미리 받아 두므로 아이폰·맥·웹에서 오프라인에도 같은 모양으로 그려진다. */
+@font-face { font-family: 'TipSans'; src: url('../vendor/fonts/PretendardVariable.woff2') format('woff2-variations'); font-weight: 45 920; font-style: normal; font-display: swap; }
+@font-face { font-family: 'TipMyeongjo'; src: url('../vendor/fonts/TipMyeongjo.woff2') format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: 'TipBlack'; src: url('../vendor/fonts/TipBlack.woff2') format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: 'TipRound'; src: url('../vendor/fonts/TipRound.woff2') format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: 'TipBrush'; src: url('../vendor/fonts/TipBrush.woff2') format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: 'TipPixel'; src: url('../vendor/fonts/TipPixel.woff2') format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: 'TipMono'; src: url('../vendor/fonts/TipMono.woff2') format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: 'TipGowun'; src: url('../vendor/fonts/TipGowun.woff2') format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
+
 :root {
   --bg: #F2F2F7;
   --card: #FFFFFF;
@@ -151,6 +162,8 @@ body {
   text-size-adjust: 100%;
   -webkit-text-size-adjust: 100%;
   overflow-wrap: anywhere;
+  /* v1.32.0 — iOS PWA 에서 두 번 누를 때 화면이 헛확대되지 않게(편집 캔버스는 touch-action: none). */
+  touch-action: manipulation;
 }
 
 #view:focus, #view:focus-visible { outline: none; }
@@ -7869,40 +7882,24 @@ body.is-drop-open { overflow: hidden; }
   .sheet:not(.is-fixed) .sheet-body { overflow-y: auto; min-height: 0; }
 }
 
-/* ---------- v1.30.0: 이미지 편집 (image-editor) ---------- */
-.ie { display: flex; flex-direction: column; gap: 10px; height: calc(100vh - 132px); min-height: 520px; }
-.ie-workspace { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 10px; flex: 1; min-height: 0; }
-.ie-panel { display: flex; flex-direction: column; min-height: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); overflow: hidden; }
-.ie-tabs { display: flex; flex-wrap: wrap; gap: 2px; padding: 6px; border-bottom: 1px solid var(--line); }
-.ie-tab { flex: 1 1 28%; min-width: 0; min-height: 34px; padding: 6px 2px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
-.ie-tab:hover { background: var(--card-2); }
-.ie-tab.is-on { background: var(--accent-soft); color: var(--accent-ink); font-weight: 650; }
-.ie-body { flex: 1; min-height: 0; overflow-y: auto; padding: 10px; }
-.ie-stack { display: flex; flex-direction: column; gap: 9px; }
-.ie-note { margin: 0; font-size: 12px; line-height: 1.5; color: var(--muted-2); }
-.ie-field { display: flex; flex-direction: column; gap: 5px; }
-.ie-label { font-size: 12px; color: var(--muted); }
-.ie-seg { display: flex; flex-wrap: wrap; gap: 4px; }
-.ie-seg-btn { flex: 1 1 auto; min-height: 32px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
-.ie-seg-btn.is-on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-ink); font-weight: 650; }
-.ie-slider-row { display: grid; grid-template-columns: 66px minmax(0, 1fr) 42px; align-items: center; gap: 6px; }
-.ie-range { width: 100%; accent-color: var(--accent); height: 22px; }
-.ie-value { font-size: 12px; color: var(--muted-2); text-align: right; font-variant-numeric: tabular-nums; }
-.ie-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 0 11px; border: 1px solid var(--line-strong); border-radius: 9px; background: var(--card); color: var(--text); font: inherit; font-size: 12px; cursor: pointer; }
-.ie-btn:hover { background: var(--card-2); }
-.ie-btn.is-on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-ink); font-weight: 650; }
-.ie-btn-primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 650; }
-.ie-btn-primary:hover { background: var(--accent-strong); }
-.ie-danger { color: var(--bad); }
-.ie-btn-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
-.ie-inline { display: flex; align-items: center; gap: 6px; }
-.ie-color { width: 100%; height: 34px; padding: 2px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--card); }
-.ie-main { display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; }
-.ie-stage { position: relative; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 8px; border: 1px solid var(--line); border-radius: var(--radius); background: #0B0C0C; overflow: hidden; }
+/* ---------- v1.32.0: 이미지 편집 (image-editor) ----------
+   사진을 최대한 크게 두고, 선택한 도구의 옵션은 사진 바로 아래 한 줄 바에 모은다.
+   (예전 왼쪽 250px 폼 패널을 없애 사진이 가려지지 않는다.) */
+.ie { display: flex; flex-direction: column; gap: 8px; height: calc(100vh - 132px); height: calc(100dvh - 132px); min-height: 500px; }
+#ie-main { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.ie-workspace { display: flex; flex: 1; min-height: 0; }
+.ie-main { position: relative; display: flex; flex-direction: column; gap: 8px; flex: 1; min-width: 0; min-height: 0; }
+/* 상태 알림은 사진 위에 겹쳐 띄워 사진 자리를 먹지 않게 한다. */
+#ie-msg { position: absolute; left: 10px; right: 10px; bottom: 10px; z-index: 6; display: flex; flex-direction: column; gap: 6px; max-height: 60%; overflow: auto; pointer-events: none; }
+#ie-msg .notice { width: 100%; box-sizing: border-box; }
+#ie-msg:empty { display: none; }
+#ie-msg > * { pointer-events: auto; }
+.ie-stage { position: relative; flex: 1; min-height: 240px; display: flex; align-items: center; justify-content: center; padding: 8px; border: 1px solid var(--line); border-radius: var(--radius); background: #0B0C0C; overflow: hidden; }
 .ie-canvas-wrap { position: relative; display: inline-block; max-width: 100%; max-height: 100%; line-height: 0; transition: transform 0.02s linear; touch-action: none; }
 .ie-canvas-wrap canvas { display: block; max-width: 100%; max-height: 100%; border-radius: 6px; }
 .ie-canvas-wrap.is-pinching { transition: none; }
 .ie-canvas-wrap.is-panning { cursor: grabbing; }
+.ie-canvas-wrap[data-tab="frame"], .ie-canvas-wrap[data-tab="photo"], .ie-canvas-wrap[data-tab="sticker"], .ie-canvas-wrap[data-tab="text"] { cursor: move; }
 .ie-zoom { position: absolute; right: 10px; top: 10px; display: flex; align-items: center; gap: 2px; padding: 3px; border-radius: 999px; background: rgba(0,0,0,0.55); color: #fff; }
 .ie-zoom[hidden] { display: none; }
 .ie-zoom-btn { width: 30px; height: 30px; border: 0; border-radius: 50%; background: transparent; color: inherit; font-size: 17px; line-height: 1; cursor: pointer; }
@@ -7915,7 +7912,41 @@ body.is-drop-open { overflow: hidden; }
 .ie-stage-hint { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); padding: 5px 10px; border-radius: 999px; background: rgba(0,0,0,0.55); color: #fff; font-size: 12px; pointer-events: none; }
 .ie-stage-hint[hidden] { display: none; }
 .ie-compare-badge { position: absolute; left: 10px; top: 10px; padding: 4px 9px; border-radius: 999px; background: var(--accent); color: var(--accent-text); font-size: 12px; font-weight: 650; }
-.ie-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+/* 옵션 바 — 사진 바로 아래, 한 줄(넘치면 옆으로 스크롤). */
+.ie-tools { flex: none; display: flex; flex-direction: column; gap: 6px; }
+.ie-body { display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; }
+.ie-opt { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; padding: 2px 3px; }
+.ie-field { flex-direction: row; align-items: center; gap: 6px; }
+.ie-opt-label { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.ie-opt-note { margin: 0; flex: 0 0 auto; font-size: 12px; line-height: 1.35; color: var(--muted-2); white-space: nowrap; }
+.ie-seg { display: flex; flex-wrap: nowrap; gap: 4px; }
+.ie-seg-btn { flex: 0 0 auto; min-height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
+.ie-seg-btn:hover { background: var(--card-2); }
+.ie-seg-btn.is-on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-ink); font-weight: 650; }
+.ie-fonts .ie-font-chip { font-size: 14px; min-height: 38px; padding: 0 12px; }
+.ie-emoji { gap: 2px; }
+.ie-emoji-btn { min-width: 40px; min-height: 40px; padding: 0; font-size: 20px; line-height: 1; }
+.ie-slider-row { display: grid; grid-template-columns: auto 108px 40px; align-items: center; gap: 6px; }
+.ie-range { width: 108px; accent-color: var(--accent); height: 26px; margin: 0; }
+.ie-value { font-size: 12px; color: var(--muted-2); text-align: right; font-variant-numeric: tabular-nums; }
+.ie-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 34px; padding: 0 11px; border: 1px solid var(--line-strong); border-radius: 9px; background: var(--card); color: var(--text); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
+.ie-btn:hover { background: var(--card-2); }
+.ie-btn.is-on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-ink); font-weight: 650; }
+.ie-btn-primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 650; }
+.ie-btn-primary:hover { background: var(--accent-strong); }
+.ie-danger { color: var(--bad); }
+.ie-inline { flex: 0 0 auto; }
+.ie-color { width: 44px; height: 34px; padding: 2px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--card); }
+.ie-text-opt textarea { width: 190px; }
+/* 탭 — 사진 아래, 옆으로 스크롤. */
+.ie-tabs { display: flex; gap: 2px; padding: 4px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+.ie-tabs::-webkit-scrollbar { display: none; }
+.ie-tab { flex: 1 0 auto; min-height: 42px; padding: 0 13px; border: 0; border-radius: 9px; background: transparent; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
+.ie-tab:hover { background: var(--card-2); }
+.ie-tab.is-on { background: var(--accent-soft); color: var(--accent-ink); font-weight: 650; }
+.ie-bar { display: flex; align-items: center; gap: 6px; }
+.ie-bar #ie-save { margin-left: auto; background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 650; }
+.ie-save-big { min-height: 40px; font-size: 13px; }
 /* v1.31.0 — 되돌리기·다시실행은 미리보기 위 상단 툴바에 둔다(지금 무엇을 되돌리는지 늘 보이게). */
 .ie-topbar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .ie-topbar .ie-size { margin-left: auto; }
@@ -7925,19 +7956,23 @@ body.is-drop-open { overflow: hidden; }
 .ie-history:disabled { opacity: 0.4; cursor: default; }
 .ie-history span { font-size: 15px; line-height: 1; }
 .ie-size { font-size: 12px; color: var(--muted-2); font-variant-numeric: tabular-nums; }
-.ie-bar #ie-save { margin-left: auto; background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 650; }
-.ie-save-big { min-height: 44px; font-size: 13px; }
-.ie-card { padding: 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--card-2); }
+.ie-card { padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--card-2); }
+.ie-opt-card { width: 240px; max-height: 190px; overflow: auto; flex-direction: column; align-items: stretch; }
+.ie-opt-card .ie-card-title { cursor: pointer; }
 .ie-card-title { margin: 0 0 6px; font-size: 12px; font-weight: 650; color: var(--muted); }
 .ie-meta-rows { display: flex; flex-direction: column; gap: 3px; }
 .ie-meta-row { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; }
 .ie-meta-k { color: var(--muted-2); flex: none; }
 .ie-meta-v { color: var(--text); text-align: right; word-break: break-all; }
-.ie-cell-list { display: flex; flex-direction: column; gap: 4px; }
-.ie-cell { min-height: 34px; padding: 0 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--text); font: inherit; font-size: 12px; text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ie-cell-list { flex-direction: row; gap: 4px; }
+.ie-cell { min-width: 34px; min-height: 34px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--text); font: inherit; font-size: 12px; text-align: center; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ie-cell.is-on { border-color: var(--accent); background: var(--accent-soft); }
+.ie-note { margin: 0; font-size: 12px; line-height: 1.5; color: var(--muted-2); }
 .ie-textarea { width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid var(--line-strong); border-radius: 9px; background: var(--card); color: var(--text); font: inherit; font-size: 12px; resize: vertical; }
-.ie-saved { padding: 12px; border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--line)); border-radius: var(--radius-sm); background: var(--accent-soft); }
+.ie-saved { position: relative; max-width: 480px; padding: 10px 40px 10px 12px; border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--line)); border-radius: var(--radius-sm); background: var(--accent-soft); box-shadow: 0 6px 24px rgba(0,0,0,0.28); }
+.ie-saved-close { position: absolute; right: 4px; top: 4px; width: 34px; height: 34px; border: 0; border-radius: 50%; background: transparent; color: var(--muted); font: inherit; font-size: 14px; cursor: pointer; }
+.ie-saved-close:hover { background: var(--card-2); }
+@media (max-width: 640px) { .ie-saved-close { width: 44px; height: 44px; } }
 .ie-saved-title { margin: 0 0 4px; font-size: 13px; font-weight: 700; }
 .ie-saved .ie-note { color: var(--muted); }
 .ie-verdict { margin: 6px 0 0; font-size: 12px; line-height: 1.5; }
@@ -7946,19 +7981,34 @@ body.is-drop-open { overflow: hidden; }
 
 @media (max-width: 640px) {
   .ie { height: auto; min-height: 0; }
-  .ie-workspace { display: flex; flex-direction: column; }
-  .ie-main { order: -1; }
-  .ie-stage { min-height: 240px; max-height: 46vh; }
-  .ie-panel { max-height: none; }
-  .ie-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
-  .ie-tabs::-webkit-scrollbar { display: none; }
-  .ie-tab { flex: none; padding: 0 12px; min-height: 40px; }
-  .ie-body { overflow: visible; }
-  .ie-btn { min-height: 40px; }
-  .ie-icon { width: 44px; height: 44px; }
+  #ie-main { flex: none; }
+  .ie-stage { flex: none; height: calc(100dvh - 400px); min-height: 250px; max-height: 56vh; }
+  .ie-topbar .ie-btn { min-height: 44px; }
+  .ie-body { min-height: 56px; padding: 5px 6px; }
+  .ie-tabs { gap: 0; }
+  .ie-tab { min-height: 44px; padding: 0 12px; }
+  .ie-btn { min-height: 44px; }
+  .ie-seg-btn { min-height: 40px; }
+  .ie-slider-row { grid-template-columns: auto 96px 38px; }
+  .ie-range { width: 96px; }
+  .ie-fonts .ie-font-chip { min-height: 44px; }
+  .ie-emoji-btn { min-width: 44px; min-height: 44px; }
+  .ie-text-opt textarea { width: 150px; }
+  .ie-opt-card { width: 210px; }
+  .ie-bar { flex-wrap: wrap; }
+  .ie-bar #ie-save { margin-left: auto; }
   .dz { padding: 28px 14px; }
   .dz .dz-actions { width: 100%; }
   .dz .dz-actions .primary-btn { flex: 1 1 auto; justify-content: center; min-height: 44px; }
+}
+
+/* v1.32.0 — iOS PWA 헛확대 방지: 입력 글자는 16px 이상(포커스 때 사파리가 확대하지 않는다). */
+@media (max-width: 640px) {
+  .app-body input,
+  .app-body select,
+  .app-body textarea { font-size: 16px; }
+  .app-body input[type="checkbox"],
+  .app-body input[type="radio"] { font-size: 16px; }
 }
 
 /* ---------- v1.31.0: 서류 스캔 · 문서 펴기 ---------- */

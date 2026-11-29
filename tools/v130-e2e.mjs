@@ -314,9 +314,9 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
   const size = await page.evaluate(() => { const c = document.querySelector('#ie-canvas'); return [c.width, c.height]; });
   check('v1.30.0 — 미리보기 캔버스', size[0] > 100 && size[1] > 100, JSON.stringify(size));
 
-  // 탭 6개
+  // 탭 10개(v1.32.0 에서 여백·사진·글자·그리기·스티커로 나뉨)
   const tabNames = await page.locator('.ie-tab').allTextContents();
-  check('v1.30.0 — 편집 탭 6개', tabNames.join(',') === '자르기,색감,가리기,콜라주,글자·그리기,저장', tabNames.join(','));
+  check('v1.30.0 — 편집 탭 10개', tabNames.join(',') === '자르기,여백,색감,가리기,콜라주,사진,글자,그리기,스티커,저장', tabNames.join(','));
 
   // 자르기 — 1:1
   await page.click('.ie-tab[data-tab="crop"]');
@@ -382,8 +382,8 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
   const collage = await page.evaluate(() => { const c = document.querySelector('#ie-canvas'); return [c.width, c.height]; });
   check('v1.30.0 — 콜라주 미리보기 정사각', Math.abs(collage[0] - collage[1]) <= 2, JSON.stringify(collage));
 
-  // 글자
-  await page.click('.ie-tab[data-tab="draw"]');
+  // 글자 (v1.32.0 — 글자 탭으로 분리)
+  await page.click('.ie-tab[data-tab="text"]');
   await page.waitForTimeout(200);
   await page.click('.ie-btn:has-text("글자 넣기")');
   await page.waitForTimeout(250);

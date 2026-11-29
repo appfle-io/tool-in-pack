@@ -284,7 +284,7 @@ if (want(1)) {
   await page.waitForTimeout(500);
   const removed = await page.evaluate(() => ({
     tab: document.querySelector('.ie-tab.is-on')?.dataset.tab,
-    msg: document.getElementById('ie-msg').textContent,
+    msg: document.getElementById('toast').textContent,
     size: document.getElementById('ie-size').textContent,
   }));
   check('v1.31.0 — 사진 삭제로 한 장 남음', /1장 남음/.test(removed.msg) && removed.tab === 'crop', JSON.stringify(removed));

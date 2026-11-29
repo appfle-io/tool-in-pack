@@ -1,12 +1,16 @@
 /**
- * TIP · 이미지 편집 (image-editor) — v1.30.0
+ * TIP · 이미지 편집 (image-editor) — v1.32.0
  *
  * 사진 모자이크(photo-privacy)를 품은 올인원 사진 편집기다. 전부 기기 안에서 처리한다.
  *   · 자르기·변형 — 자유 자르기, 1:1 · 4:5 · 9:16 · 16:9 · 3:4, 90° 회전, 미세 각도, 좌우/상하 반전
  *   · 색감·필터 — 밝기·대비·채도·색온도·선명도·비네트와 원클릭 프리셋
  *   · 가리기 — 사각/붓 모자이크·블러, EXIF(촬영 위치·기기) 확인과 제거
- *   · 콜라주 — 사진 2~9장 그리드, 칸별 확대·드래그, 여백·모서리·배경색
- *   · 글자·그리기·도형 — 글자(글꼴·색·배경), 펜/형광펜, 화살표·사각형·원·말풍선
+ *   · 콜라주 — 사진 2~9장 격자, 칸별 확대·드래그, 여백·모서리·배경색
+ *   · 여백·배경 — 사진을 20%~600% 로 줄이고 돌려 여백을 만들고, 블러·화이트·블랙·그라데이션·단색 배경
+ *   · 사진 얹기 — 앨범 사진을 위에 레이어로 올리고, 탭할 때마다 사각→둥근사각→원형→하트→별
+ *   · 글자 — 사진 위에서 바로 쓰고 끌고 두 손가락으로 키우고 돌린다. 오프라인 글꼴 8종, 효과 4종
+ *   · 그리기 — 펜·형광펜·굵기·색·지우개
+ *   · 스티커 — 이모지·날짜/위치 태그·사각형/원/화살표/말풍선 도형(끌고 돌리고 키운다)
  *   · 저장 — JPEG · PNG · WebP(화질), ⌘Z/⌘⇧Z, 전/후 비교
  *
  * 좌표는 사진 기준 0~1 로 저장해 자르기·회전을 바꿔도 그림이 사진에 붙어 있게 한다.
@@ -14,7 +18,7 @@
  */
 
 import { el, icons, toast, formatBytes } from '../../js/ui.js';
-import { parseMetadata, describeMetadata } from '../photo-privacy/exif.js';
+import { parseMetadata } from '../photo-privacy/exif.js';
 import { pixelate, clampRect } from '../../js/mosaic.js';
 import { applyColor, blurRegion, num } from './pixels.js';
 
@@ -34,12 +38,54 @@ const ASPECTS = [
   { id: '3:4', label: '3:4', value: 3 / 4 },
 ];
 
+/* v1.32.0 — 오프라인 글꼴 8종(vendor/fonts, 전부 OFL). 파일 이름은 vendor/fonts/README.md 참고. */
 const FONTS = [
-  { id: 'sans', label: '본고딕', css: '"Pretendard", "Apple SD Gothic Neo", system-ui, sans-serif' },
-  { id: 'serif', label: '명조', css: '"Apple SD Gothic Neo", "Nanum Myeongjo", Georgia, serif' },
-  { id: 'mono', label: '고정폭', css: 'ui-monospace, "SF Mono", Menlo, monospace' },
-  { id: 'round', label: '둥근', css: '"Apple SD Gothic Neo", "Verdana", sans-serif' },
+  { id: 'sans', label: '프리텐다드', css: '"TipSans", "Pretendard", system-ui, sans-serif', weight: 800 },
+  { id: 'myeongjo', label: '명조', css: '"TipMyeongjo", "Nanum Myeongjo", serif', weight: 400 },
+  { id: 'black', label: '타이틀', css: '"TipBlack", "Black Han Sans", sans-serif', weight: 400 },
+  { id: 'round', label: '둥근', css: '"TipRound", "Jua", sans-serif', weight: 400 },
+  { id: 'brush', label: '손글씨', css: '"TipBrush", "Nanum Brush Script", cursive', weight: 400 },
+  { id: 'pixel', label: '픽셀', css: '"TipPixel", "Galmuri11", monospace', weight: 400 },
+  { id: 'mono', label: '타자기', css: '"TipMono", "Nanum Gothic Coding", ui-monospace, monospace', weight: 400 },
+  { id: 'gowun', label: '고운돋움', css: '"TipGowun", "Gowun Dodum", sans-serif', weight: 400 },
 ];
+const EMOJI_FONT = { id: 'emoji', label: '이모지', css: '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif', weight: 400 };
+const FONT_LOAD = FONTS.map((font) => `${font.weight} 48px ${font.css}`);
+
+const BANDS = [
+  { id: 'none', label: '없음' },
+  { id: 'solid', label: '박스' },
+  { id: 'soft', label: '반투명' },
+];
+const EFFECTS = [
+  { id: 'none', label: '없음' },
+  { id: 'outline', label: '외곽선' },
+  { id: 'shadow', label: '그림자' },
+  { id: 'neon', label: '네온' },
+  { id: 'marker', label: '형광펜' },
+];
+const BG_FILLS = [
+  { id: 'blur', label: '블러' },
+  { id: 'white', label: '화이트' },
+  { id: 'black', label: '블랙' },
+  { id: 'gradient', label: '그라데이션' },
+  { id: 'solid', label: '단색' },
+];
+const PHOTO_SHAPES = [
+  { id: 'rect', label: '사각' },
+  { id: 'rounded', label: '둥근사각' },
+  { id: 'circle', label: '원형' },
+  { id: 'heart', label: '하트' },
+  { id: 'star', label: '별' },
+];
+const PHOTO_SHAPE_ORDER = PHOTO_SHAPES.map((item) => item.id);
+const STICKER_SHAPES = [
+  { id: 'rect', label: '사각형' },
+  { id: 'circle', label: '원' },
+  { id: 'arrow', label: '화살표' },
+  { id: 'bubble', label: '말풍선' },
+];
+const EMOJIS = ['😀', '😍', '😂', '🥳', '😎', '🔥', '✨', '❤️', '💚', '👍', '🙌', '🎉', '🌈', '☀️', '🌙', '⭐', '🍀', '🐶', '🐣', '☕'];
 
 const PRESETS = [
   { id: 'original', label: '원본', color: {} },
@@ -60,23 +106,6 @@ const TEMPLATES = [
 
 /* ------------------------------ 두 손가락 ------------------------------ */
 
-/** 누르고 있는 손가락을 id 로 기억해 두 손가락 거리(핀치)를 잰다. */
-function trackPointers(target, ids) {
-  const onDown = (event) => { ids.set(event.pointerId, { x: event.clientX, y: event.clientY }); };
-  const onMove = (event) => { if (ids.has(event.pointerId)) ids.set(event.pointerId, { x: event.clientX, y: event.clientY }); };
-  const onUp = (event) => { ids.delete(event.pointerId); };
-  target.addEventListener('pointerdown', onDown);
-  target.addEventListener('pointermove', onMove);
-  target.addEventListener('pointerup', onUp);
-  target.addEventListener('pointercancel', onUp);
-  return () => {
-    target.removeEventListener('pointerdown', onDown);
-    target.removeEventListener('pointermove', onMove);
-    target.removeEventListener('pointerup', onUp);
-    target.removeEventListener('pointercancel', onUp);
-  };
-}
-
 /** 두 점의 거리와 가운데 점 — 핀치 확대·이동의 기준. */
 function pinchOf(points) {
   const [a, b] = points;
@@ -84,7 +113,62 @@ function pinchOf(points) {
     distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
     x: (a.x + b.x) / 2,
     y: (a.y + b.y) / 2,
+    angle: Math.atan2(b.y - a.y, b.x - a.x),
   };
+}
+
+/* ------------------------------- geometry ------------------------------ */
+
+function roundedPath(context, x, y, w, h, radius) {
+  const r = Math.max(0, Math.min(radius, Math.min(w, h) / 2));
+  context.beginPath();
+  context.moveTo(x + r, y);
+  context.arcTo(x + w, y, x + w, y + h, r);
+  context.arcTo(x + w, y + h, x, y + h, r);
+  context.arcTo(x, y + h, x, y, r);
+  context.arcTo(x, y, x + w, y, r);
+  context.closePath();
+}
+
+function heartPath(context, x, y, w, h) {
+  const cx = x + w / 2;
+  context.beginPath();
+  context.moveTo(cx, y + h * 0.96);
+  context.bezierCurveTo(x, y + h * 0.56, x, y + h * 0.1, x + w * 0.26, y + h * 0.1);
+  context.bezierCurveTo(x + w * 0.4, y + h * 0.1, cx, y + h * 0.24, cx, y + h * 0.34);
+  context.bezierCurveTo(cx, y + h * 0.24, x + w * 0.6, y + h * 0.1, x + w * 0.74, y + h * 0.1);
+  context.bezierCurveTo(x + w, y + h * 0.1, x + w, y + h * 0.56, cx, y + h * 0.96);
+  context.closePath();
+}
+
+function starPath(context, x, y, w, h) {
+  const cx = x + w / 2;
+  const cy = y + h / 2;
+  const outer = Math.min(w, h) / 2;
+  const inner = outer * 0.44;
+  context.beginPath();
+  for (let i = 0; i < 10; i += 1) {
+    const radius = i % 2 === 0 ? outer : inner;
+    const angle = -Math.PI / 2 + (Math.PI / 5) * i;
+    const px = cx + Math.cos(angle) * radius;
+    const py = cy + Math.sin(angle) * radius * (h / Math.min(w, h));
+    if (i === 0) context.moveTo(px, py); else context.lineTo(px, py);
+  }
+  context.closePath();
+}
+
+/** 포토 스티커/도형 스티커의 모양 길. */
+function stickerPath(context, shape, x, y, w, h) {
+  if (shape === 'circle') {
+    context.beginPath();
+    context.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
+    return;
+  }
+  if (shape === 'rounded') { roundedPath(context, x, y, w, h, Math.min(w, h) * 0.2); return; }
+  if (shape === 'heart') { heartPath(context, x, y, w, h); return; }
+  if (shape === 'star') { starPath(context, x, y, w, h); return; }
+  context.beginPath();
+  context.rect(x, y, w, h);
 }
 
 /* ------------------------------- decoding ------------------------------ */
@@ -141,10 +225,10 @@ const module = {
   shortName: '이미지 편집',
   kind: 'tool',
   category: 'media',
-  version: '1.31.0',
+  version: '1.32.0',
   width: 'studio',
-  subtitle: '자르기, 색감, 모자이크, 콜라주, 글자',
-  description: '사진을 자르고 색을 다듬고, 콜라주로 붙이고, 가릴 곳을 모자이크한 뒤 촬영 정보까지 지워 저장합니다. 사진을 더하거나 빼고, 두 손가락으로 확대해 살피며 편집합니다. 전부 기기 안에서 처리합니다.',
+  subtitle: '자르기, 여백, 색감, 콜라주, 글자, 스티커',
+  description: '사진을 자르고 색을 다듬고, 여백을 만들고, 사진과 글자, 스티커를 얹고, 콜라주로 붙이고, 가릴 곳을 모자이크한 뒤 촬영 정보까지 지워 저장합니다. 두 손가락으로 확대해 살피며 편집합니다. 전부 기기 안에서 처리합니다.',
   icon: ICON,
   defaultEnabled: true,
   defaultPinned: false,
@@ -167,8 +251,13 @@ const module = {
       texts: [],
       strokes: [],
       shapes: [],
+      photoStickers: [],
       collage: { template: '2', gap: 8, radius: 8, bg: '#FFFFFF', zoom: {}, offset: {} },
+      /* v1.32.0 — 사진 자체의 크기·회전·위치와 여백 배경 */
+      frame: { scale: 1, rotate: 0, x: 0, y: 0, bg: 'blur', color: '#2E5E4E', radius: 0, border: 0 },
       selectedText: null,
+      selectedPhoto: null,
+      selectedShape: null,
       selectedCell: 0,
       tool: 'pen',
       maskTool: 'mosaic',
@@ -191,14 +280,25 @@ const module = {
     const scratch = document.createElement('canvas');
     const previewCanvas = document.createElement('canvas');
     const overlayCanvas = document.createElement('canvas');
+    const photoCanvas = document.createElement('canvas');    // 여백(프레임) 변환을 걸기 전 사진 판
+    const blurCanvas = document.createElement('canvas');     // 블러 배경용 작은 판
+
+    /** 사진 얹기 레이어의 실제 그림 — state.photoStickers 의 id 로 찾는다. */
+    const photoLayers = new Map();
 
     let busy = false;
     let drawing = null;
     let cropDrag = null;
     let collageDrag = null;
     let textDrag = null;
+    let photoDrag = null;
+    let shapeDrag = null;
+    let frameDrag = null;
+    let erasing = null;
     let compare = false;
     let rafPending = 0;
+    let controlId = 0;
+    let fontsReady = false;
 
     root.innerHTML = `
       <div class="ie">
@@ -214,17 +314,6 @@ const module = {
         <input type="file" id="ie-input" class="sr-only" accept="${ACCEPT}">
         <div id="ie-main" hidden>
           <div class="ie-workspace">
-            <aside class="ie-panel">
-              <div class="ie-tabs" role="tablist" aria-label="편집 도구">
-                <button class="ie-tab" type="button" role="tab" data-tab="crop">자르기</button>
-                <button class="ie-tab" type="button" role="tab" data-tab="color">색감</button>
-                <button class="ie-tab" type="button" role="tab" data-tab="mask">가리기</button>
-                <button class="ie-tab" type="button" role="tab" data-tab="collage">콜라주</button>
-                <button class="ie-tab" type="button" role="tab" data-tab="draw">글자·그리기</button>
-                <button class="ie-tab" type="button" role="tab" data-tab="save">저장</button>
-              </div>
-              <div class="ie-body" id="ie-body"></div>
-            </aside>
             <div class="ie-main">
               <div class="ie-topbar">
                 <button class="ie-btn ie-history" type="button" id="ie-undo" aria-label="실행 취소" title="실행 취소 (⌘Z)" disabled><span aria-hidden="true">↶</span> 되돌리기</button>
@@ -244,14 +333,29 @@ const module = {
                 </div>
                 <div class="ie-stage-hint" id="ie-hint"></div>
                 <div class="ie-compare-badge" id="ie-compare-badge" hidden>원본</div>
+                <div id="ie-msg"></div>
               </div>
-              <div class="ie-bar">
-                <button class="ie-btn" type="button" id="ie-add">＋ 사진 추가</button>
-                <button class="ie-btn ie-danger" type="button" id="ie-remove">사진 삭제</button>
-                <button class="ie-btn" type="button" id="ie-change">다른 사진</button>
-                <button class="ie-btn ie-save" type="button" id="ie-save">저장</button>
+              <div class="ie-tools">
+                <div class="ie-body" id="ie-body" aria-label="선택한 도구의 옵션"></div>
+                <div class="ie-tabs" role="tablist" aria-label="편집 도구">
+                  <button class="ie-tab" type="button" role="tab" data-tab="crop">자르기</button>
+                  <button class="ie-tab" type="button" role="tab" data-tab="frame">여백</button>
+                  <button class="ie-tab" type="button" role="tab" data-tab="color">색감</button>
+                  <button class="ie-tab" type="button" role="tab" data-tab="mask">가리기</button>
+                  <button class="ie-tab" type="button" role="tab" data-tab="collage">콜라주</button>
+                  <button class="ie-tab" type="button" role="tab" data-tab="photo">사진</button>
+                  <button class="ie-tab" type="button" role="tab" data-tab="text">글자</button>
+                  <button class="ie-tab" type="button" role="tab" data-tab="draw">그리기</button>
+                  <button class="ie-tab" type="button" role="tab" data-tab="sticker">스티커</button>
+                  <button class="ie-tab" type="button" role="tab" data-tab="save">저장</button>
+                </div>
+                <div class="ie-bar">
+                  <button class="ie-btn" type="button" id="ie-add">＋ 사진 추가</button>
+                  <button class="ie-btn ie-danger" type="button" id="ie-remove">사진 삭제</button>
+                  <button class="ie-btn" type="button" id="ie-change">다른 사진</button>
+                  <button class="ie-btn ie-save" type="button" id="ie-save">저장</button>
+                </div>
               </div>
-              <div id="ie-msg"></div>
             </div>
           </div>
         </div>
@@ -346,7 +450,20 @@ const module = {
 
     function restore(json) {
       const parsed = JSON.parse(json);
-      Object.assign(state, parsed);
+      // 되돌리기가 보고 있던 탭·고른 것을 바꾸지 않게 지금 값을 지킨다(그림만 되돌린다).
+      const keep = {
+        tab: state.tab,
+        selectedText: state.selectedText,
+        selectedPhoto: state.selectedPhoto,
+        selectedShape: state.selectedShape,
+        selectedCell: state.selectedCell,
+      };
+      Object.assign(state, parsed, keep);
+      // 사진 얹기 레이어는 그림을 따로 보관하므로 상태에 없던 id 는 버린다.
+      state.photoStickers = (state.photoStickers || []).filter((sticker) => photoLayers.has(sticker.id));
+      if (!state.texts.some((item) => item.id === state.selectedText)) state.selectedText = null;
+      if (!state.photoStickers.some((item) => item.id === state.selectedPhoto)) state.selectedPhoto = null;
+      if (!state.shapes.some((item) => item.id === state.selectedShape)) state.selectedShape = null;
     }
 
     function syncHistoryButtons() {
@@ -374,9 +491,17 @@ const module = {
       say('다시 실행했습니다');
     }
 
+    /* ------------------------------- fonts ------------------------------- */
+
+    function loadFonts() {
+      if (!document.fonts || typeof document.fonts.load !== 'function') { fontsReady = true; return; }
+      Promise.all(FONT_LOAD.map((spec) => document.fonts.load(spec).catch(() => null)))
+        .then(() => { fontsReady = true; if (sources.length) paintSoon(true); });
+    }
+
     /* ------------------------------- loading ------------------------------ */
 
-    /** 'replace' — 고른 사진으로 새로 시작, 'append' — 지금 사진에 더한다(없으면 첫 사진). */
+    /** 'replace' — 고른 사진으로 새로 시작, 'append' — 지금 사진에 더한다(없으면 첫 사진), 'photo' — 위에 얹을 사진. */
     let inputMode = 'replace';
 
     $('#ie-browse').addEventListener('click', () => { inputMode = 'replace'; input.multiple = false; input.click(); }, { signal });
@@ -389,6 +514,8 @@ const module = {
       const picked = Array.from(input.files || []);
       const mode = inputMode;
       input.value = '';
+      if (!picked.length) return;
+      if (mode === 'photo') { picked.forEach((file) => addPhotoSticker(file)); return; }
       if (mode === 'replace') {
         sources.forEach((src) => { if (typeof src.image?.close === 'function') src.image.close(); });
         sources.length = 0;
@@ -410,6 +537,8 @@ const module = {
         sources.length = 0;
         primaryMeta = null;
         baseKey = '';
+        photoLayers.forEach((layer) => { if (typeof layer.image?.close === 'function') layer.image.close(); });
+        photoLayers.clear();
         history.length = 0;
         historyIndex = -1;
         Object.assign(state, defaultState());
@@ -473,6 +602,7 @@ const module = {
           if (sources.length === 2) {
             state.crop = { aspect: 'free', rect: { x: 0, y: 0, w: 1, h: 1 } };
             state.transform = { rotate: 0, flipH: false, flipV: false, angle: 0 };
+            state.frame = { scale: 1, rotate: 0, x: 0, y: 0, bg: 'blur', color: '#2E5E4E', radius: 0, border: 0 };
             baseKey = '';
           }
           const template = templateOf(state.collage.template);
@@ -492,9 +622,45 @@ const module = {
       }
     }
 
+    /** 사진 얹기 — 앨범 사진을 위에 레이어로 올린다. */
+    async function addPhotoSticker(file) {
+      try {
+        if (!sources.length) return;
+        const bitmap = await decodeFile(file);
+        const width = bitmap.width || bitmap.naturalWidth;
+        const height = bitmap.height || bitmap.naturalHeight;
+        const id = `ph-${Date.now()}-${Math.round(Math.random() * 1000)}`;
+        photoLayers.set(id, { image: bitmap, width, height });
+        const sticker = {
+          id,
+          x: 0.5,
+          y: 0.5,
+          w: 0.46,
+          rot: 0,
+          shape: 'rect',
+          zoom: 1,
+          ox: 0,
+          oy: 0,
+          border: true,
+        };
+        state.photoStickers.push(sticker);
+        state.selectedPhoto = id;
+        state.tab = 'photo';
+        commit();
+        renderBody();
+        paintSoon(true);
+        say('사진을 얹었습니다. 스티커를 누를 때마다 모양이 바뀝니다.');
+      } catch (error) {
+        console.error('[TIP image-editor]', error);
+        msgEl.innerHTML = '';
+        msgEl.append(note('사진을 얹지 못했습니다', String((error && error.message) || error)));
+      }
+    }
+
+    let sayTimer = 0;
+    /** 짧은 알림은 화면 아래 토스트로 — 사진 위에 상자를 띄우지 않는다. */
     function say(text) {
-      msgEl.innerHTML = '';
-      if (text) msgEl.append(note('', text));
+      if (text) toast(text, 2400);
     }
 
     function templateOf(id) {
@@ -571,17 +737,6 @@ const module = {
       return baseCanvas;
     }
 
-    function roundedPath(context, x, y, w, h, radius) {
-      const r = Math.max(0, Math.min(radius, Math.min(w, h) / 2));
-      context.beginPath();
-      context.moveTo(x + r, y);
-      context.arcTo(x + w, y, x + w, y + h, r);
-      context.arcTo(x + w, y + h, x, y + h, r);
-      context.arcTo(x, y + h, x, y, r);
-      context.arcTo(x, y, x + w, y, r);
-      context.closePath();
-    }
-
     /** 편집 기하 — 회전·반전·미세 각도·자르기를 한 번에 정리한다. */
     function geometry() {
       const base = buildBase();
@@ -647,6 +802,56 @@ const module = {
       return { x: bx / g.base.width, y: by / g.base.height };
     }
 
+    /* ------------------------------- frame -------------------------------- */
+
+    /** 여백(사진 축소·회전·이동)이 실제로 걸려 있는지. 자르기 탭에서는 원본 판을 보여 준다. */
+    function frameChanged() {
+      const f = state.frame || {};
+      return Math.abs(num(f.scale, 1) - 1) > 0.001
+        || Math.abs(num(f.rotate, 0)) > 0.01
+        || Math.abs(num(f.x, 0)) > 0.0005
+        || Math.abs(num(f.y, 0)) > 0.0005
+        || num(f.radius, 0) > 0
+        || num(f.border, 0) > 0;
+    }
+
+    function frameActive() {
+      return state.tab !== 'crop' && frameChanged();
+    }
+
+    /** 결과 판 좌표 → 여백 변환을 거친 화면 좌표. */
+    function frameForward(point, outW, outH) {
+      const f = state.frame;
+      const scale = Math.max(0.05, num(f.scale, 1));
+      const angle = (num(f.rotate, 0) * Math.PI) / 180;
+      const dx = point.x - outW / 2;
+      const dy = point.y - outH / 2;
+      return {
+        x: outW / 2 + num(f.x, 0) * outW + (dx * Math.cos(angle) - dy * Math.sin(angle)) * scale,
+        y: outH / 2 + num(f.y, 0) * outH + (dx * Math.sin(angle) + dy * Math.cos(angle)) * scale,
+      };
+    }
+
+    /** 화면 좌표 → 여백 변환 전 결과 판 좌표. */
+    function frameBackward(point, outW, outH) {
+      const f = state.frame;
+      const scale = Math.max(0.05, num(f.scale, 1));
+      const angle = (-num(f.rotate, 0) * Math.PI) / 180;
+      const dx = point.x - outW / 2 - num(f.x, 0) * outW;
+      const dy = point.y - outH / 2 - num(f.y, 0) * outH;
+      return {
+        x: outW / 2 + (dx * Math.cos(angle) - dy * Math.sin(angle)) / scale,
+        y: outH / 2 + (dx * Math.sin(angle) + dy * Math.cos(angle)) / scale,
+      };
+    }
+
+    function resetFrame() {
+      state.frame = { ...state.frame, scale: 1, rotate: 0, x: 0, y: 0 };
+      commit();
+      paintSoon();
+      renderBody();
+    }
+
     /* -------------------------------- paint ------------------------------- */
 
     function paintSoon(full = false) {
@@ -677,11 +882,16 @@ const module = {
         overlay.width = outW;
         overlay.height = outH;
       }
+      fitCanvasDisplay(outW, outH);
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, outW, outH);
       ctx.imageSmoothingQuality = 'high';
 
-      drawScene(ctx, g, scale, outW, outH, compare);
+      if (compare) {
+        drawPhotoLayer(ctx, g, scale, outW, outH, true);
+      } else {
+        composeScene(ctx, g, scale, outW, outH, true);
+      }
 
       overlay.hidden = state.tab !== 'crop';
       if (!overlay.hidden) drawCropOverlay(g, scale);
@@ -693,6 +903,134 @@ const module = {
       sizeEl.textContent = `${fullW}×${fullH}`;
       zoomBox.hidden = !sources.length;
       zoomValue.textContent = `${Math.round(view.scale * 100)}%`;
+    }
+
+    /** 사진을 스테이지에 꽉 차게 보여 준다(비율 유지, 잘리지 않게). 포인터 좌표도 이 크기를 쓴다. */
+    function fitCanvasDisplay(outW, outH) {
+      const stage = canvas.closest('.ie-stage');
+      if (!stage) return;
+      const maxW = Math.max(80, stage.clientWidth - 16);
+      const maxH = Math.max(80, stage.clientHeight - 16);
+      const ratio = outW / Math.max(1, outH);
+      let dw = maxW;
+      let dh = dw / ratio;
+      if (dh > maxH) { dh = maxH; dw = dh * ratio; }
+      canvas.style.width = `${Math.round(dw)}px`;
+      canvas.style.height = `${Math.round(dh)}px`;
+    }
+
+    /** 합성 — 사진 판 + 꾸밈 → (여백이 있으면) 배경 위에 축소·회전해 놓는다.
+     *  글자·사진 스티커·도형은 **화면(프레임) 좌표**에 놓아, 사진을 줄여도 읽을 수 있게 한다.
+     *  펜·형광펜·모자이크는 사진 자체에 붙는다. */
+    function composeScene(context, g, scale, outW, outH, selection) {
+      const paintPhoto = (target) => {
+        drawPhotoLayer(target, g, scale, outW, outH, false);
+        drawStrokes(target, g, scale);
+      };
+      if (!frameActive()) {
+        paintPhoto(context);
+        drawOverlayDecor(context, outW, outH);
+        if (selection) drawSelection(context, outW, outH);
+        return;
+      }
+      photoCanvas.width = outW;
+      photoCanvas.height = outH;
+      const pctx = photoCanvas.getContext('2d');
+      pctx.setTransform(1, 0, 0, 1, 0, 0);
+      pctx.clearRect(0, 0, outW, outH);
+      pctx.imageSmoothingQuality = 'high';
+      paintPhoto(pctx);
+
+      drawBackground(context, outW, outH);
+
+      const f = state.frame;
+      const radius = Math.max(0, num(f.radius, 0) * scale);
+      const put = () => {
+        context.translate(outW / 2 + num(f.x, 0) * outW, outH / 2 + num(f.y, 0) * outH);
+        context.rotate((num(f.rotate, 0) * Math.PI) / 180);
+        context.scale(Math.max(0.05, num(f.scale, 1)), Math.max(0.05, num(f.scale, 1)));
+        context.translate(-outW / 2, -outH / 2);
+      };
+      context.save();
+      put();
+      if (radius > 0) { roundedPath(context, 0, 0, outW, outH, radius); context.clip(); }
+      context.drawImage(photoCanvas, 0, 0);
+      context.restore();
+
+      const border = Math.max(0, num(f.border, 0) * scale);
+      if (border > 0) {
+        context.save();
+        put();
+        if (radius > 0) roundedPath(context, 0, 0, outW, outH, radius);
+        else context.beginPath();
+        context.strokeStyle = '#FFFFFF';
+        context.lineWidth = border;
+        context.stroke();
+        context.restore();
+      }
+
+      drawOverlayDecor(context, outW, outH);
+      if (selection) drawSelection(context, outW, outH);
+    }
+
+    /** 여백 배경 — 블러(원본 흐림)·화이트·블랙·그라데이션·단색. */
+    function drawBackground(context, outW, outH) {
+      const f = state.frame || {};
+      const fill = f.bg || 'blur';
+      if (fill === 'white' || fill === 'black' || fill === 'solid') {
+        context.save();
+        context.fillStyle = fill === 'white' ? '#FFFFFF' : (fill === 'black' ? '#000000' : (f.color || '#2E5E4E'));
+        context.fillRect(0, 0, outW, outH);
+        context.restore();
+        return;
+      }
+      if (fill === 'gradient') {
+        context.save();
+        const gradient = context.createLinearGradient(0, 0, outW * 0.35, outH);
+        gradient.addColorStop(0, '#244A3E');
+        gradient.addColorStop(0.55, '#2E5E4E');
+        gradient.addColorStop(1, '#8FB6A4');
+        context.fillStyle = gradient;
+        context.fillRect(0, 0, outW, outH);
+        context.restore();
+        return;
+      }
+      // 블러 — 사진을 아주 작게 줄였다가 두 단계로 키워 뭉갠다(iOS 사파리의 ctx.filter 없이 같게 보이게).
+      const smallW = Math.max(8, Math.round(outW / 44));
+      const smallH = Math.max(8, Math.round(outH / 44));
+      if (photoCanvas.width && photoCanvas.height) {
+        blurCanvas.width = smallW;
+        blurCanvas.height = smallH;
+        const bctx = blurCanvas.getContext('2d');
+        bctx.imageSmoothingEnabled = true;
+        bctx.imageSmoothingQuality = 'high';
+        const cover = Math.max(smallW / photoCanvas.width, smallH / photoCanvas.height) * 1.08;
+        const dw = photoCanvas.width * cover;
+        const dh = photoCanvas.height * cover;
+        bctx.clearRect(0, 0, smallW, smallH);
+        bctx.drawImage(photoCanvas, (smallW - dw) / 2, (smallH - dh) / 2, dw, dh);
+        const midW = Math.max(24, Math.round(outW / 9));
+        const midH = Math.max(24, Math.round(outH / 9));
+        previewCanvas.width = midW;
+        previewCanvas.height = midH;
+        const mctx = previewCanvas.getContext('2d');
+        mctx.imageSmoothingEnabled = true;
+        mctx.imageSmoothingQuality = 'high';
+        mctx.clearRect(0, 0, midW, midH);
+        mctx.drawImage(blurCanvas, 0, 0, midW, midH);
+        context.save();
+        context.imageSmoothingEnabled = true;
+        context.imageSmoothingQuality = 'high';
+        context.drawImage(previewCanvas, 0, 0, outW, outH);
+        context.fillStyle = 'rgba(0,0,0,0.14)';
+        context.fillRect(0, 0, outW, outH);
+        context.restore();
+      } else {
+        context.save();
+        context.fillStyle = '#0B0C0C';
+        context.fillRect(0, 0, outW, outH);
+        context.restore();
+      }
     }
 
     /** 선명도 — 언샤프 마스크(주변 4점 평균과의 차이를 더한다). 브라우저 필터에 기대지 않아 어디서나 같다. */
@@ -717,7 +1055,8 @@ const module = {
       context.putImageData(image, 0, 0);
     }
 
-    function drawScene(context, g, scale, outW, outH, original = false) {
+    /** 사진만 — 회전·반전·미세 각도·자르기, 색감, 선명도, 가리기. */
+    function drawPhotoLayer(context, g, scale, outW, outH, original) {
       context.save();
       context.scale(scale, scale);
       context.translate(-g.cropX, -g.cropY);
@@ -752,17 +1091,15 @@ const module = {
       applySharpen(context, outW, outH, state.color.sharpen);
       // 모자이크·블러
       for (const mask of state.masks) drawMask(context, mask, g, scale);
+    }
 
-      // 펜·형광펜
+    /** 사진에 붙는 펜·형광펜(사진 좌표). */
+    function drawStrokes(context, g, scale) {
       for (const stroke of state.strokes) drawStroke(context, stroke, g, scale);
+    }
 
-      // 도형
-      for (const shape of state.shapes) drawShape(context, shape, g, scale);
-
-      // 글자
-      for (const text of state.texts) drawText(context, text, g, scale);
-
-      // 비네트
+    /** 화면 위에 얹는 꾸밈 — 비네트, 사진 스티커, 도형, 글자(프레임 좌표). */
+    function drawOverlayDecor(context, outW, outH) {
       const vignette = Math.max(0, Math.min(100, num(state.color.vignette, 0)));
       if (vignette > 0) {
         const gradient = context.createRadialGradient(outW / 2, outH / 2, Math.min(outW, outH) * 0.25, outW / 2, outH / 2, Math.max(outW, outH) * 0.72);
@@ -771,6 +1108,9 @@ const module = {
         context.fillStyle = gradient;
         context.fillRect(0, 0, outW, outH);
       }
+      for (const sticker of state.photoStickers) drawPhotoSticker(context, sticker, outW, outH);
+      for (const shape of state.shapes) drawShape(context, shape, outW);
+      for (const text of state.texts) drawText(context, text, outW);
     }
 
     function drawMask(context, mask, g, scale) {
@@ -816,7 +1156,11 @@ const module = {
       context.restore();
     }
 
-    function drawShape(context, shape, g, scale) {
+    function drawShape(context, shape, outW) {
+      if (shape.sticker) { drawShapeSticker(context, shape, outW); return; }
+      const g = viewGeometry();
+      if (!g) return;
+      const scale = context.canvas.width / g.cropW;
       const a = mapPoint(shape.x1, shape.y1, g, scale);
       const b = mapPoint(shape.x2, shape.y2, g, scale);
       const width = Math.max(1, num(shape.width, 6) * scale);
@@ -872,36 +1216,276 @@ const module = {
       context.fill();
     }
 
-    function drawText(context, text, g, scale) {
-      const p = mapPoint(text.x, text.y, g, scale);
-      const font = FONTS.find((item) => item.id === text.font) || FONTS[0];
-      const size = Math.max(8, num(text.size, 40) * scale);
+    /* ---------------------------- 사진 스티커 ---------------------------- */
+
+    function photoStickerBox(sticker, outW, outH) {
+      const layer = photoLayers.get(sticker.id);
+      if (!layer) return null;
+      const bw = Math.max(8, num(sticker.w, 0.46) * outW);
+      const bh = bw * (layer.height / layer.width);
+      return { bw, bh };
+    }
+
+    function drawPhotoSticker(context, sticker, outW, outH) {
+      const layer = photoLayers.get(sticker.id);
+      const box = photoStickerBox(sticker, outW, outH);
+      if (!layer || !box) return;
+      const { bw, bh } = box;
+      const cx = num(sticker.x, 0.5) * outW;
+      const cy = num(sticker.y, 0.5) * outH;
+      const zoom = Math.max(1, Math.min(4, num(sticker.zoom, 1)));
+      const cover = Math.max(bw / layer.width, bh / layer.height) * zoom;
+      const dw = layer.width * cover;
+      const dh = layer.height * cover;
+      const dx = -dw / 2 + num(sticker.ox, 0) * bw;
+      const dy = -dh / 2 + num(sticker.oy, 0) * bh;
+
       context.save();
-      context.font = `700 ${size}px ${font.css}`;
-      context.textAlign = text.align || 'center';
-      context.textBaseline = 'middle';
+      context.translate(cx, cy);
+      context.rotate((num(sticker.rot, 0) * Math.PI) / 180);
+      stickerPath(context, sticker.shape || 'rect', -bw / 2, -bh / 2, bw, bh);
+      context.save();
+      context.clip();
+      context.imageSmoothingQuality = 'high';
+      context.drawImage(layer.image, dx, dy, dw, dh);
+      context.restore();
+      if (sticker.border) {
+        stickerPath(context, sticker.shape || 'rect', -bw / 2, -bh / 2, bw, bh);
+        context.strokeStyle = '#FFFFFF';
+        context.lineWidth = Math.max(2, Math.min(bw, bh) * 0.035);
+        context.lineJoin = 'round';
+        context.stroke();
+      }
+      context.restore();
+    }
+
+    function cyclePhotoShape(sticker) {
+      const index = PHOTO_SHAPE_ORDER.indexOf(sticker.shape || 'rect');
+      sticker.shape = PHOTO_SHAPE_ORDER[(index + 1) % PHOTO_SHAPE_ORDER.length];
+      commit();
+      renderBody();
+      paintSoon();
+      const label = (PHOTO_SHAPES.find((item) => item.id === sticker.shape) || {}).label || '';
+      say(`모양: ${label}`);
+    }
+
+    /* ------------------------------ 도형 스티커 ---------------------------- */
+
+    function shapeStickerBox(shape, outW) {
+      const bw = Math.max(6, num(shape.w, 0.34) * outW);
+      const bh = bw * Math.max(0.08, num(shape.ratio, 0.5));
+      return { bw, bh };
+    }
+
+    function drawShapeSticker(context, shape, outW) {
+      const p = { x: num(shape.x, 0.5) * outW, y: num(shape.y, 0.5) * (outW * (context.canvas.height / Math.max(1, context.canvas.width))) };
+      const { bw, bh } = shapeStickerBox(shape, outW);
+      const width = Math.max(1, num(shape.width, 6) * (outW / 1000));
+      context.save();
+      context.translate(p.x, p.y);
+      context.rotate((num(shape.rot, 0) * Math.PI) / 180);
+      context.strokeStyle = shape.color || '#FFFFFF';
+      context.fillStyle = shape.color || '#FFFFFF';
+      context.lineWidth = width;
+      context.lineCap = 'round';
+      context.lineJoin = 'round';
+      const x = -bw / 2;
+      const y = -bh / 2;
+      if (shape.kind === 'circle') {
+        context.beginPath();
+        context.ellipse(0, 0, bw / 2, bh / 2, 0, 0, Math.PI * 2);
+        context.stroke();
+      } else if (shape.kind === 'arrow') {
+        drawArrow(context, { x: x, y: 0 }, { x: x + bw, y: 0 }, width);
+      } else if (shape.kind === 'bubble') {
+        drawBubble(context, { x, y }, { x: x + bw, y: y + bh }, width);
+      } else {
+        context.strokeRect(x, y, bw, bh);
+      }
+      context.restore();
+    }
+
+    /* -------------------------------- text -------------------------------- */
+
+    function fontOf(text) {
+      if (text && text.font === 'emoji') return EMOJI_FONT;
+      return FONTS.find((item) => item.id === text.font) || FONTS[0];
+    }
+
+    function fontCss(text, size) {
+      const font = fontOf(text);
+      return `${font.weight} ${Math.max(6, size)}px ${font.css}`;
+    }
+
+    /** 자간까지 반영한 한 줄 폭. */
+    function measureLine(context, line, spacing) {
+      if (!spacing) return context.measureText(line).width;
+      const chars = Array.from(line);
+      let width = 0;
+      for (const ch of chars) width += context.measureText(ch).width;
+      return width + spacing * Math.max(0, chars.length - 1);
+    }
+
+    /** 글자 한 덩어리의 크기 — 그리기와 누르기 판정이 같은 값을 쓴다.
+     *  크기·자간은 프레임 폭 1000px 기준 비율이라 미리보기와 저장본이 같은 모양이 된다. */
+    function textLayout(context, text, outW) {
+      const unit = outW / 1000;
+      const size = Math.max(8, num(text.size, 84) * unit);
+      const spacing = num(text.spacing, 0) * unit;
+      const align = text.align || 'center';
+      const band = text.band || (text.bg && text.bg !== 'none' ? 'solid' : 'none');
+      const padX = band === 'none' ? 0 : size * 0.32;
+      const padY = band === 'none' ? 0 : size * 0.16;
+      context.save();
+      context.font = fontCss(text, size);
       const lines = String(text.text || '').split('\n');
-      const lineHeight = size * 1.25;
-      const startY = p.y - ((lines.length - 1) * lineHeight) / 2;
-      lines.forEach((line, index) => {
-        const y = startY + index * lineHeight;
-        if (text.bg && text.bg !== 'none') {
-          const metrics = context.measureText(line);
-          const padX = size * 0.3;
-          const padY = size * 0.16;
-          const w = metrics.width + padX * 2;
-          let x = p.x - w / 2;
-          if (context.textAlign === 'left') x = p.x - padX;
-          if (context.textAlign === 'right') x = p.x - w + padX;
+      const widths = lines.map((line) => measureLine(context, line, spacing));
+      context.restore();
+      const maxW = Math.max(size * 0.4, ...widths);
+      const lineHeight = size * 1.24;
+      const left = align === 'left' ? 0 : (align === 'right' ? -maxW : -maxW / 2);
+      return {
+        size, spacing, lines, widths, maxW, lineHeight, left,
+        padX, padY, band,
+        h: lineHeight * lines.length,
+        boxW: maxW + padX * 2,
+        boxH: lineHeight * lines.length + padY * 2,
+      };
+    }
+
+    function paintLine(context, line, x, y, spacing, mode) {
+      if (!spacing) {
+        if (mode === 'stroke') context.strokeText(line, x, y);
+        else context.fillText(line, x, y);
+        return;
+      }
+      let cursor = x;
+      for (const ch of Array.from(line)) {
+        if (mode === 'stroke') context.strokeText(ch, cursor, y);
+        else context.fillText(ch, cursor, y);
+        cursor += context.measureText(ch).width + spacing;
+      }
+    }
+
+    function drawText(context, text, outW) {
+      const outH = context.canvas.height;
+      const p = { x: num(text.x, 0.5) * outW, y: num(text.y, 0.5) * outH };
+      const layout = textLayout(context, text, outW);
+      const effect = text.effect || 'none';
+      const band = layout.band;
+      const bgColor = text.bgColor || (text.bg && text.bg !== 'none' ? text.bg : '#2E5E4E');
+      const color = text.color || '#FFFFFF';
+
+      context.save();
+      context.translate(p.x, p.y);
+      if (num(text.rot, 0)) context.rotate((num(text.rot, 0) * Math.PI) / 180);
+      context.font = fontCss(text, layout.size);
+      context.textAlign = 'left';
+      context.textBaseline = 'middle';
+      context.lineJoin = 'round';
+
+      layout.lines.forEach((line, index) => {
+        const lineY = -layout.h / 2 + layout.lineHeight * (index + 0.5);
+        const lineX = layout.left + (text.align === 'left' ? 0
+          : text.align === 'right' ? layout.maxW - layout.widths[index]
+            : (layout.maxW - layout.widths[index]) / 2);
+
+        if (band !== 'none') {
           context.save();
-          context.fillStyle = text.bg;
-          roundedPath(context, x, y - size / 2 - padY, w, size + padY * 2, size * 0.18);
+          context.fillStyle = band === 'soft' ? 'rgba(0,0,0,0.42)' : bgColor;
+          roundedPath(context, lineX - layout.padX, lineY - layout.size / 2 - layout.padY,
+            layout.widths[index] + layout.padX * 2, layout.size + layout.padY * 2, layout.size * 0.2);
           context.fill();
           context.restore();
         }
-        context.fillStyle = text.color || '#FFFFFF';
-        context.fillText(line, p.x, y);
+
+        if (effect === 'marker') {
+          context.save();
+          context.fillStyle = 'rgba(255,226,84,0.55)';
+          context.fillRect(lineX - layout.size * 0.08, lineY + layout.size * 0.08,
+            layout.widths[index] + layout.size * 0.16, layout.size * 0.5);
+          context.restore();
+        }
+
+        if (effect === 'outline') {
+          context.save();
+          // 글자색이 밝으면 검은 테두리, 어두우면 흰 테두리 — 어떤 사진 위에서도 읽힌다.
+          const hex = /^#([0-9a-f]{6})$/i.exec(color);
+          const luma = hex
+            ? (parseInt(hex[1].slice(0, 2), 16) * 0.2126 + parseInt(hex[1].slice(2, 4), 16) * 0.7152 + parseInt(hex[1].slice(4, 6), 16) * 0.0722)
+            : 255;
+          context.strokeStyle = luma > 150 ? 'rgba(0,0,0,0.88)' : 'rgba(255,255,255,0.95)';
+          context.lineWidth = Math.max(2, layout.size * 0.14);
+          paintLine(context, line, lineX, lineY, layout.spacing, 'stroke');
+          context.restore();
+        }
+
+        if (effect === 'shadow' || effect === 'neon') {
+          context.save();
+          if (effect === 'neon') {
+            context.shadowColor = color;
+            context.shadowBlur = layout.size * 0.6;
+            context.fillStyle = color;
+            paintLine(context, line, lineX, lineY, layout.spacing, 'fill');
+            paintLine(context, line, lineX, lineY, layout.spacing, 'fill');
+          } else {
+            context.shadowColor = 'rgba(0,0,0,0.6)';
+            context.shadowBlur = layout.size * 0.24;
+            context.shadowOffsetY = layout.size * 0.06;
+            context.fillStyle = color;
+            paintLine(context, line, lineX, lineY, layout.spacing, 'fill');
+          }
+          context.restore();
+        }
+
+        context.fillStyle = color;
+        paintLine(context, line, lineX, lineY, layout.spacing, 'fill');
       });
+      context.restore();
+    }
+
+    /* ------------------------------ selection ----------------------------- */
+
+    function drawSelection(context, outW, outH) {
+      const unit = outW / 1000;
+      context.save();
+      context.strokeStyle = 'rgba(255,255,255,0.95)';
+      context.lineWidth = Math.max(1.5, 2 * unit);
+      context.setLineDash([6 * unit, 4 * unit]);
+
+      const text = state.texts.find((item) => item.id === state.selectedText);
+      if (text && ['text', 'sticker'].includes(state.tab)) {
+        const p = { x: num(text.x, 0.5) * outW, y: num(text.y, 0.5) * outH };
+        const layout = textLayout(context, text, outW);
+        context.save();
+        context.translate(p.x, p.y);
+        if (num(text.rot, 0)) context.rotate((num(text.rot, 0) * Math.PI) / 180);
+        context.strokeRect(layout.left - layout.padX, -layout.boxH / 2, layout.boxW, layout.boxH);
+        context.restore();
+      }
+
+      const sticker = state.photoStickers.find((item) => item.id === state.selectedPhoto);
+      if (sticker && state.tab === 'photo') {
+        const box = photoStickerBox(sticker, outW, outH);
+        if (box) {
+          context.save();
+          context.translate(num(sticker.x, 0.5) * outW, num(sticker.y, 0.5) * outH);
+          context.rotate((num(sticker.rot, 0) * Math.PI) / 180);
+          context.strokeRect(-box.bw / 2, -box.bh / 2, box.bw, box.bh);
+          context.restore();
+        }
+      }
+
+      const shape = state.shapes.find((item) => item.id === state.selectedShape);
+      if (shape && shape.sticker && state.tab === 'sticker') {
+        const p = { x: num(shape.x, 0.5) * outW, y: num(shape.y, 0.5) * outH };
+        const box = shapeStickerBox(shape, outW);
+        context.save();
+        context.translate(p.x, p.y);
+        context.rotate((num(shape.rot, 0) * Math.PI) / 180);
+        context.strokeRect(-box.bw / 2, -box.bh / 2, box.bw, box.bh);
+        context.restore();
+      }
       context.restore();
     }
 
@@ -1063,45 +1647,113 @@ const module = {
       return { x: (event.clientX - rect.left) * sx, y: (event.clientY - rect.top) * sy };
     }
 
+    /** 화면(캔버스) 좌표 → 사진 좌표 0~1. 여백 변환을 먼저 되돌린다. */
     function toPhoto(point) {
       const g = viewGeometry();
       if (!g) return { x: 0, y: 0 };
       const scale = canvas.width / g.cropW;
-      return unmapPoint(point.x / scale, point.y / scale, g);
+      const p = frameActive() ? frameBackward(point, canvas.width, canvas.height) : point;
+      return unmapPoint(p.x / scale, p.y / scale, g);
     }
+
     function hitText(point) {
-      const g = viewGeometry();
-      if (!g) return null;
-      const scale = canvas.width / g.cropW;
+      if (!sources.length) return null;
+      const outW = canvas.width;
+      const outH = canvas.height;
+      const probe = document.createElement('canvas').getContext('2d');
       for (let index = state.texts.length - 1; index >= 0; index -= 1) {
         const text = state.texts[index];
-        const p = mapPoint(text.x, text.y, g, scale);
-        const size = Math.max(10, (Number(text.size) || 40) * scale);
-        const width = Math.max(size * 1.5, String(text.text || '').length * size * 0.55);
-        if (Math.abs(point.x - p.x) < width / 2 && Math.abs(point.y - p.y) < size) return text;
+        const p = { x: num(text.x, 0.5) * outW, y: num(text.y, 0.5) * outH };
+        const dx = point.x - p.x;
+        const dy = point.y - p.y;
+        const angle = (-num(text.rot, 0) * Math.PI) / 180;
+        const lx = dx * Math.cos(angle) - dy * Math.sin(angle);
+        const ly = dx * Math.sin(angle) + dy * Math.cos(angle);
+        const layout = textLayout(probe, text, outW);
+        if (lx > layout.left - layout.padX && lx < layout.left + layout.maxW + layout.padX
+          && ly > -layout.boxH / 2 && ly < layout.boxH / 2) return text;
       }
       return null;
     }
 
+    function hitPhotoSticker(point) {
+      if (!sources.length) return null;
+      for (let index = state.photoStickers.length - 1; index >= 0; index -= 1) {
+        const sticker = state.photoStickers[index];
+        const box = photoStickerBox(sticker, canvas.width, canvas.height);
+        if (!box) continue;
+        const cx = num(sticker.x, 0.5) * canvas.width;
+        const cy = num(sticker.y, 0.5) * canvas.height;
+        const dx = point.x - cx;
+        const dy = point.y - cy;
+        const angle = (-num(sticker.rot, 0) * Math.PI) / 180;
+        const lx = dx * Math.cos(angle) - dy * Math.sin(angle);
+        const ly = dx * Math.sin(angle) + dy * Math.cos(angle);
+        if (Math.abs(lx) <= box.bw / 2 && Math.abs(ly) <= box.bh / 2) return sticker;
+      }
+      return null;
+    }
+
+    function hitShapeSticker(point) {
+      if (!sources.length) return null;
+      const outW = canvas.width;
+      const outH = canvas.height;
+      for (let index = state.shapes.length - 1; index >= 0; index -= 1) {
+        const shape = state.shapes[index];
+        if (!shape.sticker) continue;
+        const p = { x: num(shape.x, 0.5) * outW, y: num(shape.y, 0.5) * outH };
+        const box = shapeStickerBox(shape, outW);
+        const dx = point.x - p.x;
+        const dy = point.y - p.y;
+        const angle = (-num(shape.rot, 0) * Math.PI) / 180;
+        const lx = dx * Math.cos(angle) - dy * Math.sin(angle);
+        const ly = dx * Math.sin(angle) + dy * Math.cos(angle);
+        if (Math.abs(lx) <= box.bw / 2 && Math.abs(ly) <= box.bh / 2) return shape;
+      }
+      return null;
+    }
+
+    /** 글자·스티커를 화면 픽셀만큼 옮긴다(프레임 좌표 0~1). */
+    function moveOnCanvas(item, dxPx, dyPx) {
+      item.x = Math.max(-0.2, Math.min(1.2, num(item.x, 0.5) + dxPx / Math.max(1, canvas.width)));
+      item.y = Math.max(-0.2, Math.min(1.2, num(item.y, 0.5) + dyPx / Math.max(1, canvas.height)));
+    }
+
+    /* -------------------------- 그리기·지우개 -------------------------- */
+
+    function eraseAt(photo) {
+      if (!state.strokes.length) return false;
+      const radius = Math.max(0.012, (num(state.widthPen, 6) * 1.6) / 900);
+      const before = state.strokes.length;
+      state.strokes = state.strokes.filter((stroke) => !(stroke.points || [])
+        .some((point) => Math.hypot(point.x - photo.x, point.y - photo.y) < radius));
+      return state.strokes.length !== before;
+    }
+
+    /* ----------------------------- pointers ------------------------------ */
+
     canvas.addEventListener('pointerdown', (event) => {
       if (event.button > 0 || !sources.length || pointers.size > 1) return;
       const point = canvasPoint(event);
-      if (state.tab === 'draw') {
+      const tab = state.tab;
+
+      if (tab === 'draw') {
         event.preventDefault();
         try { canvas.setPointerCapture(event.pointerId); } catch { /* ignore */ }
         const photo = toPhoto(point);
+        if (state.tool === 'eraser') {
+          erasing = { start: point, changed: eraseAt(photo) };
+          paintSoon();
+          return;
+        }
         if (['pen', 'marker'].includes(state.tool)) {
           const entry = { points: [photo], color: state.colorPen, width: state.widthPen, mode: state.tool };
           state.strokes.push(entry);
           drawing = { kind: 'stroke', entry };
-        } else {
-          const entry = { kind: state.tool, x1: photo.x, y1: photo.y, x2: photo.x, y2: photo.y, color: state.colorPen, width: state.widthPen };
-          state.shapes.push(entry);
-          drawing = { kind: 'shape', entry };
         }
         return;
       }
-      if (state.tab === 'mask') {
+      if (tab === 'mask') {
         event.preventDefault();
         try { canvas.setPointerCapture(event.pointerId); } catch { /* ignore */ }
         const photo = toPhoto(point);
@@ -1114,7 +1766,7 @@ const module = {
         drawing = { kind: 'mask', mask };
         return;
       }
-      if (state.tab === 'collage' && usingCollage()) {
+      if (tab === 'collage' && usingCollage()) {
         event.preventDefault();
         try { canvas.setPointerCapture(event.pointerId); } catch { /* ignore */ }
         const cell = cellAt(point);
@@ -1125,19 +1777,85 @@ const module = {
         renderBody();
         return;
       }
-      const text = hitText(point);
-      if (text) {
+      if (tab === 'frame') {
         event.preventDefault();
-        state.selectedText = text.id;
-        state.tab = 'draw';
-        textDrag = { text, start: point, origin: { x: text.x, y: text.y }, moved: false };
         try { canvas.setPointerCapture(event.pointerId); } catch { /* ignore */ }
-        renderBody();
+        frameDrag = { start: point, origin: { x: num(state.frame.x, 0), y: num(state.frame.y, 0) }, moved: false };
+        return;
+      }
+      if (tab === 'photo') {
+        const sticker = hitPhotoSticker(point);
+        if (sticker) {
+          event.preventDefault();
+          try { canvas.setPointerCapture(event.pointerId); } catch { /* ignore */ }
+          const already = state.selectedPhoto === sticker.id;
+          state.selectedPhoto = sticker.id;
+          photoDrag = { sticker, start: point, origin: { x: sticker.x, y: sticker.y }, moved: false, cycle: already };
+          renderBody();
+        } else {
+          state.selectedPhoto = null;
+          renderBody();
+          paintSoon();
+        }
+        return;
+      }
+      if (tab === 'sticker') {
+        const shape = hitShapeSticker(point);
+        if (shape) {
+          event.preventDefault();
+          try { canvas.setPointerCapture(event.pointerId); } catch { /* ignore */ }
+          state.selectedShape = shape.id;
+          state.selectedText = null;
+          shapeDrag = { shape, start: point, origin: { x: shape.x, y: shape.y }, moved: false };
+          renderBody();
+          return;
+        }
+        const text = hitText(point);
+        if (text) {
+          event.preventDefault();
+          state.selectedText = text.id;
+          state.selectedShape = null;
+          textDrag = { text, start: point, origin: { x: text.x, y: text.y }, moved: false, focus: false };
+          renderBody();
+        }
+        return;
+      }
+      if (tab === 'text') {
+        const text = hitText(point);
+        if (text) {
+          event.preventDefault();
+          try { canvas.setPointerCapture(event.pointerId); } catch { /* ignore */ }
+          const already = state.selectedText === text.id;
+          state.selectedText = text.id;
+          textDrag = { text, start: point, origin: { x: text.x, y: text.y }, moved: false, focus: already };
+          renderBody();
+        } else if (state.selectedText) {
+          state.selectedText = null;
+          renderBody();
+          paintSoon();
+        }
+        return;
+      }
+      if (['color', 'save'].includes(tab)) {
+        const text = hitText(point);
+        if (text) {
+          event.preventDefault();
+          state.selectedText = text.id;
+          state.tab = 'text';
+          renderBody();
+          paintSoon();
+        }
       }
     }, { signal });
 
     canvas.addEventListener('pointermove', (event) => {
       if (pointers.size > 1) return;
+      if (erasing) {
+        event.preventDefault();
+        const changed = eraseAt(toPhoto(canvasPoint(event)));
+        if (changed) { erasing.changed = true; paintSoon(); }
+        return;
+      }
       if (drawing) {
         event.preventDefault();
         const point = canvasPoint(event);
@@ -1147,12 +1865,6 @@ const module = {
           const last = points[points.length - 1];
           if (Math.hypot(photo.x - last.x, photo.y - last.y) < 0.003) return;
           points.push(photo);
-          paintSoon();
-          return;
-        }
-        if (drawing.kind === 'shape') {
-          drawing.entry.x2 = photo.x;
-          drawing.entry.y2 = photo.y;
           paintSoon();
           return;
         }
@@ -1177,28 +1889,59 @@ const module = {
         paintSoon();
         return;
       }
+      if (frameDrag) {
+        event.preventDefault();
+        const point = canvasPoint(event);
+        const dx = point.x - frameDrag.start.x;
+        const dy = point.y - frameDrag.start.y;
+        if (Math.hypot(dx, dy) > 2) frameDrag.moved = true;
+        state.frame.x = frameDrag.origin.x + dx / Math.max(1, canvas.width);
+        state.frame.y = frameDrag.origin.y + dy / Math.max(1, canvas.height);
+        paintSoon();
+        return;
+      }
+      if (photoDrag) {
+        event.preventDefault();
+        const point = canvasPoint(event);
+        const dx = point.x - photoDrag.start.x;
+        const dy = point.y - photoDrag.start.y;
+        if (Math.hypot(dx, dy) > 3) photoDrag.moved = true;
+        moveOnCanvas(photoDrag.sticker, dx, dy);
+        photoDrag.start = point;
+        paintSoon();
+        return;
+      }
+      if (shapeDrag) {
+        event.preventDefault();
+        const point = canvasPoint(event);
+        const dx = point.x - shapeDrag.start.x;
+        const dy = point.y - shapeDrag.start.y;
+        if (Math.hypot(dx, dy) > 3) shapeDrag.moved = true;
+        moveOnCanvas(shapeDrag.shape, dx, dy);
+        shapeDrag.start = point;
+        paintSoon();
+        return;
+      }
       if (textDrag) {
         event.preventDefault();
         const point = canvasPoint(event);
-        const g = geometry();
-        if (!g) return;
-        const scale = canvas.width / g.cropW;
-        textDrag.text.x = textDrag.origin.x + (point.x - textDrag.start.x) / scale / g.base.width;
-        textDrag.text.y = textDrag.origin.y + (point.y - textDrag.start.y) / scale / g.base.height;
-        if (Math.hypot(point.x - textDrag.start.x, point.y - textDrag.start.y) > 3) textDrag.moved = true;
+        const dx = point.x - textDrag.start.x;
+        const dy = point.y - textDrag.start.y;
+        if (Math.hypot(dx, dy) > 3) textDrag.moved = true;
+        moveOnCanvas(textDrag.text, dx, dy);
+        textDrag.start = point;
         paintSoon();
       }
     }, { signal });
 
     function endCanvasDrag() {
-      if (pointers.size > 1) { drawing = null; collageDrag = null; textDrag = null; return; }
-      if (!drawing && !collageDrag && !textDrag) return;
+      if (pointers.size > 1) {
+        drawing = null; collageDrag = null; textDrag = null; photoDrag = null; shapeDrag = null; frameDrag = null; erasing = null;
+        return;
+      }
+      if (!drawing && !collageDrag && !textDrag && !photoDrag && !shapeDrag && !frameDrag && !erasing) return;
       if (drawing && drawing.kind === 'stroke') {
         if (drawing.entry.points.length < 2) state.strokes.pop();
-      }
-      if (drawing && drawing.kind === 'shape') {
-        const shape = drawing.entry;
-        if (Math.hypot(shape.x2 - shape.x1, shape.y2 - shape.y1) <= 0.01) state.shapes.pop();
       }
       if (drawing && drawing.kind === 'mask') {
         const mask = drawing.mask;
@@ -1209,7 +1952,24 @@ const module = {
       }
       drawing = null;
       if (collageDrag) { if (collageDrag.moved) commit(); collageDrag = null; }
-      if (textDrag) { if (textDrag.moved) commit(); textDrag = null; }
+      if (frameDrag) { if (frameDrag.moved) commit(); frameDrag = null; }
+      if (photoDrag) {
+        const drag = photoDrag;
+        photoDrag = null;
+        if (drag.moved) commit();
+        else if (drag.cycle) cyclePhotoShape(drag.sticker);
+      }
+      if (shapeDrag) { if (shapeDrag.moved) commit(); shapeDrag = null; }
+      if (textDrag) {
+        const drag = textDrag;
+        textDrag = null;
+        if (drag.moved) commit();
+        else if (drag.focus) {
+          const field = body.querySelector('.ie-textarea');
+          if (field) field.focus();
+        }
+      }
+      if (erasing) { if (erasing.changed) commit(); erasing = null; }
       if (state.tab === 'draw' || state.tab === 'mask') commit();
       paintSoon();
       renderBody();
@@ -1217,34 +1977,79 @@ const module = {
 
     canvas.addEventListener('pointerup', endCanvasDrag, { signal });
     canvas.addEventListener('pointercancel', endCanvasDrag, { signal });
-    canvas.addEventListener('lostpointercapture', () => { if (drawing) endCanvasDrag(); }, { signal });
+    canvas.addEventListener('lostpointercapture', () => { if (drawing || erasing) endCanvasDrag(); }, { signal });
 
     /* --------------------------- 두 손가락 핀치·이동 --------------------------- */
 
+    /** 두 손가락이 잡은 대상 — 지금 탭과 고른 것에 따라 사진 틀·스티커·글자·미리보기. */
+    function pinchTarget() {
+      const center = pinchOf([...pointers.values()]);
+      if (state.tab === 'frame') {
+        return { kind: 'frame', scale: num(state.frame.scale, 1), rotate: num(state.frame.rotate, 0), x: num(state.frame.x, 0), y: num(state.frame.y, 0) };
+      }
+      if (state.tab === 'photo' && state.selectedPhoto) {
+        const sticker = state.photoStickers.find((item) => item.id === state.selectedPhoto);
+        if (sticker) return { kind: 'photo', sticker, w: num(sticker.w, 0.46), rot: num(sticker.rot, 0) };
+      }
+      if (state.tab === 'sticker' && state.selectedShape) {
+        const shape = state.shapes.find((item) => item.id === state.selectedShape);
+        if (shape && shape.sticker) return { kind: 'shape', shape, w: num(shape.w, 0.34), rot: num(shape.rot, 0) };
+      }
+      if (['text', 'sticker'].includes(state.tab) && state.selectedText) {
+        const text = state.texts.find((item) => item.id === state.selectedText);
+        if (text) return { kind: 'text', text, size: num(text.size, 84), rot: num(text.rot, 0) };
+      }
+      if (state.tab === 'collage' && usingCollage()) {
+        const index = cellAtInView(center);
+        if (index != null) {
+          return {
+            kind: 'cell',
+            index,
+            zoom: Math.max(1, num(state.collage.zoom[index], 1)),
+            offset: { ...(state.collage.offset[index] || { x: 0, y: 0 }) },
+          };
+        }
+      }
+      return { kind: 'view' };
+    }
+
     function startPinch() {
       const p = pinchOf([...pointers.values()]);
-      pinchStart = { distance: p.distance, x: p.x, y: p.y, scale: view.scale, vx: view.x, vy: view.y, cell: null };
+      pinchStart = {
+        distance: p.distance,
+        angle: p.angle,
+        x: p.x,
+        y: p.y,
+        scale: view.scale,
+        vx: view.x,
+        vy: view.y,
+        cell: null,
+        target: null,
+      };
       // 두 번째 손가락이 닿으면 그리던 획·자르기·콜라주 이동은 취소한다(그림이 찢어지지 않게).
       cropDrag = null;
       if (drawing) {
         if (drawing.kind === 'stroke') state.strokes.pop();
-        else if (drawing.kind === 'shape') state.shapes.pop();
         else if (drawing.kind === 'mask') state.masks.pop();
         drawing = null;
       }
       collageDrag = null;
       textDrag = null;
-      // 콜라주 탭 — 두 손가락이 닿은 칸의 사진을 확대·이동한다(칸 자체의 그림이 바뀐다).
-      if (state.tab === 'collage' && usingCollage()) {
-        const index = cellAtInView(p);
-        if (index != null) {
-          pinchStart.cell = {
-            index,
-            zoom: Math.max(1, num(state.collage.zoom[index], 1)),
-            offset: { ...(state.collage.offset[index] || { x: 0, y: 0 }) },
-          };
-          state.selectedCell = index;
-        }
+      photoDrag = null;
+      shapeDrag = null;
+      frameDrag = null;
+      erasing = null;
+
+      const target = pinchTarget();
+      if (target.kind === 'cell') {
+        pinchStart.cell = {
+          index: target.index,
+          zoom: target.zoom,
+          offset: target.offset,
+        };
+        state.selectedCell = target.index;
+      } else {
+        pinchStart.target = target;
       }
       wrapEl.classList.add('is-pinching');
     }
@@ -1253,6 +2058,8 @@ const module = {
       if (!pinchStart) return;
       const p = pinchOf([...pointers.values()]);
       const ratio = p.distance / Math.max(1, pinchStart.distance);
+      const turn = ((p.angle - pinchStart.angle) * 180) / Math.PI;
+
       if (pinchStart.cell) {
         const cell = pinchStart.cell;
         state.collage.zoom[cell.index] = Math.max(1, Math.min(6, cell.zoom * ratio));
@@ -1263,6 +2070,35 @@ const module = {
         paintSoon();
         return;
       }
+
+      const target = pinchStart.target || { kind: 'view' };
+      if (target.kind === 'frame') {
+        state.frame.scale = Math.max(0.2, Math.min(6, target.scale * ratio));
+        state.frame.rotate = Math.max(-180, Math.min(180, target.rotate + turn));
+        state.frame.x = Math.max(-1, Math.min(1, target.x + (p.x - pinchStart.x) / Math.max(1, canvas.clientWidth || 1)));
+        state.frame.y = Math.max(-1, Math.min(1, target.y + (p.y - pinchStart.y) / Math.max(1, canvas.clientHeight || 1)));
+        paintSoon();
+        return;
+      }
+      if (target.kind === 'photo') {
+        target.sticker.w = Math.max(0.06, Math.min(1.6, target.w * ratio));
+        target.sticker.rot = Math.max(-180, Math.min(180, target.rot + turn));
+        paintSoon();
+        return;
+      }
+      if (target.kind === 'shape') {
+        target.shape.w = Math.max(0.04, Math.min(1.6, target.w * ratio));
+        target.shape.rot = Math.max(-180, Math.min(180, target.rot + turn));
+        paintSoon();
+        return;
+      }
+      if (target.kind === 'text') {
+        target.text.size = Math.max(10, Math.min(200, target.size * ratio));
+        target.text.rot = Math.max(-180, Math.min(180, target.rot + turn));
+        paintSoon();
+        return;
+      }
+
       const scale = Math.max(1, Math.min(6, pinchStart.scale * ratio));
       const rect = wrapEl.getBoundingClientRect();
       const scaleRatio = scale / Math.max(0.001, pinchStart.scale);
@@ -1303,9 +2139,9 @@ const module = {
     function endPointer(event) {
       pointers.delete(event.pointerId);
       if (pointers.size < 2) {
-        if (pinchStart && pinchStart.cell) {
+        if (pinchStart && (pinchStart.cell || (pinchStart.target && pinchStart.target.kind !== 'view'))) {
           commit();
-          renderBody();   // 칸별 확대 슬라이더 값도 따라오게
+          renderBody();   // 슬라이더 값도 따라오게
         }
         pinchStart = null;
         wrapEl.classList.remove('is-pinching');
@@ -1333,6 +2169,8 @@ const module = {
       clampView();
       applyView();
     }, { signal, passive: false });
+
+    window.addEventListener('resize', () => { if (sources.length) paintSoon(); }, { signal });
 
     zoomBox.querySelector('#ie-zoom-in').addEventListener('click', () => zoomBy(1.4), { signal });
     zoomBox.querySelector('#ie-zoom-out').addEventListener('click', () => zoomBy(1 / 1.4), { signal });
@@ -1369,20 +2207,26 @@ const module = {
         tab.classList.toggle('is-on', active);
         tab.setAttribute('aria-selected', String(active));
       });
+      wrapEl.dataset.tab = state.tab;
       const painter = {
-        crop: cropTab,
-        color: colorTab,
-        mask: maskTab,
-        collage: collageTab,
-        draw: drawTab,
-        save: saveTab,
-      }[state.tab] || cropTab;
-      body.append(painter());
+        crop: cropOptions,
+        frame: frameOptions,
+        color: colorOptions,
+        mask: maskOptions,
+        collage: collageOptions,
+        photo: photoOptions,
+        text: textOptions,
+        draw: drawOptions,
+        sticker: stickerOptions,
+        save: saveOptions,
+      }[state.tab] || cropOptions;
+      const nodes = painter();
+      (Array.isArray(nodes) ? nodes : [nodes]).filter(Boolean).forEach((node) => body.append(node));
       syncHistoryButtons();
     }
 
-    function segRow(label, options, value, onPick) {
-      const group = el('div', { class: 'ie-seg', role: 'radiogroup', 'aria-label': label });
+    function seg(label, options, value, onPick, className = '') {
+      const group = el('div', { class: `ie-seg ${className}`.trim(), role: 'radiogroup', 'aria-label': label });
       options.forEach(({ id, label: text }) => {
         const button = el('button', {
           class: `ie-seg-btn${value === id ? ' is-on' : ''}`,
@@ -1392,20 +2236,15 @@ const module = {
           text,
           'data-value': id,
         });
-        button.addEventListener('click', () => {
-          group.querySelectorAll('.ie-seg-btn').forEach((node) => {
-            node.classList.toggle('is-on', node === button);
-            node.setAttribute('aria-checked', String(node === button));
-          });
-          onPick(id);
-        });
+        button.addEventListener('click', () => { onPick(id); });
         group.append(button);
       });
-      return el('div', { class: 'ie-field' }, [el('span', { class: 'ie-label', text: label }), group]);
+      return el('div', { class: 'ie-opt ie-field' }, [el('span', { class: 'ie-opt-label', text: label }), group]);
     }
 
-    function slider(label, key, min, max, step, value, unit, onChange) {
-      const readout = el('span', { class: 'ie-value', text: `${value}${unit || ''}` });
+    function rangeOpt(label, min, max, step, value, unit, onInput, onCommit) {
+      controlId += 1;
+      const readout = el('span', { class: 'ie-value', text: `${Math.round(Number(value))}${unit || ''}` });
       const range = el('input', {
         class: 'ie-range',
         type: 'range',
@@ -1414,40 +2253,72 @@ const module = {
         step: String(step),
         value: String(value),
         'aria-label': label,
-        'data-key': key,
+        'data-key': `ie-${controlId}`,
       });
       range.addEventListener('input', () => {
-        readout.textContent = `${range.value}${unit || ''}`;
-        onChange(Number(range.value));
+        readout.textContent = `${Math.round(Number(range.value))}${unit || ''}`;
+        onInput(Number(range.value));
         paintSoon();
       });
-      range.addEventListener('change', () => commit());
-      return el('div', { class: 'ie-slider-row' }, [
-        el('span', { class: 'ie-label', text: label }),
+      range.addEventListener('change', () => {
+        if (onCommit) onCommit(Number(range.value));
+        commit();
+      });
+      return el('div', { class: 'ie-opt ie-slider-row' }, [
+        el('span', { class: 'ie-opt-label', text: label }),
         range,
         readout,
       ]);
     }
 
-    function cropTab() {
-      const box = el('div', { class: 'ie-stack' });
-      box.append(el('p', { class: 'ie-note', text: '사진에서 남길 부분을 끌어 정하세요. 모서리를 끌면 크기가 바뀝니다.' }));
-      box.append(segRow('비율', ASPECTS, state.crop.aspect, (id) => {
+    function colorOpt(label, value, onInput) {
+      const color = el('input', { class: 'ie-color', type: 'color', value, 'aria-label': label });
+      color.addEventListener('input', () => { onInput(color.value); paintSoon(); });
+      color.addEventListener('change', () => commit());
+      return el('div', { class: 'ie-opt ie-field' }, [el('span', { class: 'ie-opt-label', text: label }), color]);
+    }
+
+    function actionOpt(text, onClick, className = '', id = '') {
+      const button = el('button', { class: `ie-btn ${className}`.trim(), type: 'button', text, ...(id ? { id } : {}) });
+      button.addEventListener('click', onClick);
+      return el('div', { class: 'ie-opt' }, [button]);
+    }
+
+    function noteOpt(text) {
+      return el('p', { class: 'ie-opt-note', text });
+    }
+
+    function selectedTextItem() {
+      return state.texts.find((item) => item.id === state.selectedText) || null;
+    }
+
+    function selectedPhotoItem() {
+      return state.photoStickers.find((item) => item.id === state.selectedPhoto) || null;
+    }
+
+    function selectedShapeItem() {
+      return state.shapes.find((item) => item.sticker && item.id === state.selectedShape) || null;
+    }
+
+    /* ------------------------------ 탭 옵션 ------------------------------ */
+
+    function cropOptions() {
+      const nodes = [];
+      nodes.push(seg('비율', ASPECTS, state.crop.aspect, (id) => {
         state.crop.aspect = id;
         fitCropToAspect();
         commit();
         paintSoon();
         renderBody();
       }));
-      const row = el('div', { class: 'ie-btn-grid' }, [
+      nodes.push(el('div', { class: 'ie-opt ie-inline' }, [
         el('button', { class: 'ie-btn', type: 'button', text: '↺ 90° 왼쪽', onclick: () => rotate(-90) }),
         el('button', { class: 'ie-btn', type: 'button', text: '↻ 90° 오른쪽', onclick: () => rotate(90) }),
-        el('button', { class: 'ie-btn', type: 'button', text: '⇄ 좌우 반전', onclick: () => flip('h') }),
-        el('button', { class: 'ie-btn', type: 'button', text: '⇅ 상하 반전', onclick: () => flip('v') }),
-        el('button', { class: 'ie-btn', type: 'button', text: '자르기 초기화', onclick: () => { state.crop.rect = { x: 0, y: 0, w: 1, h: 1 }; state.crop.aspect = 'free'; commit(); paintSoon(); renderBody(); } }),
-      ]);
-      box.append(row);
-      box.append(slider('미세 각도', 'angle', -45, 45, 1, state.transform.angle || 0, '°', (value) => {
+        el('button', { class: 'ie-btn', type: 'button', text: '⇄ 반전', onclick: () => flip('h') }),
+        el('button', { class: 'ie-btn', type: 'button', text: '⇅ 반전', onclick: () => flip('v') }),
+        el('button', { class: 'ie-btn', type: 'button', text: '초기화', onclick: () => { state.crop.rect = { x: 0, y: 0, w: 1, h: 1 }; state.crop.aspect = 'free'; commit(); paintSoon(); renderBody(); } }),
+      ]));
+      nodes.push(rangeOpt('미세 각도', -45, 45, 1, state.transform.angle || 0, '°', (value) => {
         state.transform.angle = value;
         // 각도를 돌리면 판이 커지므로 자르기를 조금 줄여 빈 곳이 보이지 않게 한다.
         const g = geometry();
@@ -1459,7 +2330,33 @@ const module = {
           state.crop.rect = { x: (1 - w) / 2, y: (1 - w) / 2, w, h: w };
         }
       }));
-      return box;
+      nodes.push(noteOpt('사진에서 남길 부분을 끌어 정하세요. 여백을 만들려면 여백 탭을 쓰세요.'));
+      return nodes;
+    }
+
+    function frameOptions() {
+      const f = state.frame;
+      const nodes = [];
+      nodes.push(rangeOpt('사진 크기', 20, 600, 1, Math.round(num(f.scale, 1) * 100), '%', (value) => {
+        state.frame.scale = value / 100;
+      }));
+      nodes.push(rangeOpt('회전', -180, 180, 1, num(f.rotate, 0), '°', (value) => {
+        state.frame.rotate = value;
+      }));
+      nodes.push(seg('배경', BG_FILLS, f.bg || 'blur', (id) => {
+        state.frame.bg = id;
+        commit();
+        paintSoon();
+        renderBody();
+      }));
+      if ((f.bg || 'blur') === 'solid') {
+        nodes.push(colorOpt('배경색', f.color || '#2E5E4E', (value) => { state.frame.color = value; }));
+      }
+      nodes.push(rangeOpt('모서리', 0, 160, 2, num(f.radius, 0), '', (value) => { state.frame.radius = value; }));
+      nodes.push(rangeOpt('테두리', 0, 40, 1, num(f.border, 0), '', (value) => { state.frame.border = value; }));
+      nodes.push(actionOpt('위치·크기 초기화', resetFrame));
+      nodes.push(noteOpt('사진을 줄이면 뒤에 배경이 보입니다. 사진을 끌어 옮기고, 두 손가락으로 크기와 각도를 바꾸세요.'));
+      return nodes;
     }
 
     function rotate(delta) {
@@ -1479,9 +2376,9 @@ const module = {
       renderBody();
     }
 
-    function colorTab() {
-      const box = el('div', { class: 'ie-stack' });
-      box.append(segRow('감성 프리셋', PRESETS.map(({ id, label }) => ({ id, label })), state.preset, (id) => {
+    function colorOptions() {
+      const nodes = [];
+      nodes.push(seg('프리셋', PRESETS.map(({ id, label }) => ({ id, label })), state.preset, (id) => {
         const preset = PRESETS.find((item) => item.id === id);
         state.color = { brightness: 100, contrast: 100, saturation: 100, temperature: 0, sharpen: 0, vignette: 0, ...(preset.color || {}) };
         state.preset = id;
@@ -1489,48 +2386,36 @@ const module = {
         paintSoon();
         renderBody();
       }));
-      box.append(slider('밝기', 'brightness', 50, 160, 1, state.color.brightness, '', (value) => { state.color.brightness = value; state.preset = 'custom'; }));
-      box.append(slider('대비', 'contrast', 50, 160, 1, state.color.contrast, '', (value) => { state.color.contrast = value; state.preset = 'custom'; }));
-      box.append(slider('채도', 'saturation', 0, 200, 1, state.color.saturation, '', (value) => { state.color.saturation = value; state.preset = 'custom'; }));
-      box.append(slider('색온도', 'temperature', -40, 40, 1, state.color.temperature, '', (value) => { state.color.temperature = value; state.preset = 'custom'; }));
-      box.append(slider('선명도', 'sharpen', 0, 100, 1, state.color.sharpen, '', (value) => { state.color.sharpen = value; state.preset = 'custom'; }));
-      box.append(slider('비네트', 'vignette', 0, 100, 1, state.color.vignette, '', (value) => { state.color.vignette = value; state.preset = 'custom'; }));
-      box.append(el('button', {
-        class: 'ie-btn',
-        type: 'button',
-        text: '색감 초기화',
-        onclick: () => {
-          state.color = { brightness: 100, contrast: 100, saturation: 100, temperature: 0, sharpen: 0, vignette: 0 };
-          state.preset = 'original';
-          commit();
-          paintSoon();
-          renderBody();
-        },
+      nodes.push(rangeOpt('밝기', 50, 160, 1, state.color.brightness, '', (value) => { state.color.brightness = value; state.preset = 'custom'; }));
+      nodes.push(rangeOpt('대비', 50, 160, 1, state.color.contrast, '', (value) => { state.color.contrast = value; state.preset = 'custom'; }));
+      nodes.push(rangeOpt('채도', 0, 200, 1, state.color.saturation, '', (value) => { state.color.saturation = value; state.preset = 'custom'; }));
+      nodes.push(rangeOpt('색온도', -40, 40, 1, state.color.temperature, '', (value) => { state.color.temperature = value; state.preset = 'custom'; }));
+      nodes.push(rangeOpt('선명도', 0, 100, 1, state.color.sharpen, '', (value) => { state.color.sharpen = value; state.preset = 'custom'; }));
+      nodes.push(rangeOpt('비네트', 0, 100, 1, state.color.vignette, '', (value) => { state.color.vignette = value; state.preset = 'custom'; }));
+      nodes.push(actionOpt('색감 초기화', () => {
+        state.color = { brightness: 100, contrast: 100, saturation: 100, temperature: 0, sharpen: 0, vignette: 0 };
+        state.preset = 'original';
+        commit();
+        paintSoon();
+        renderBody();
       }));
-      return box;
+      return nodes;
     }
 
-    function maskTab() {
-      const box = el('div', { class: 'ie-stack' });
-      box.append(segRow('방식', [{ id: 'mosaic', label: '모자이크' }, { id: 'blur', label: '블러' }], state.maskTool || 'mosaic', (id) => { state.maskTool = id; renderBody(); }));
-      box.append(segRow('모양', [{ id: 'brush', label: '붓' }, { id: 'rect', label: '사각' }], state.maskShape || 'brush', (id) => { state.maskShape = id; renderBody(); }));
-      box.append(slider('강도', 'maskStrength', 2, 24, 1, state.maskStrength || 8, '', (value) => { state.maskStrength = value; }));
+    function maskOptions() {
+      const nodes = [];
+      nodes.push(seg('방식', [{ id: 'mosaic', label: '모자이크' }, { id: 'blur', label: '블러' }], state.maskTool || 'mosaic', (id) => { state.maskTool = id; renderBody(); }));
+      nodes.push(seg('모양', [{ id: 'brush', label: '붓' }, { id: 'rect', label: '사각' }], state.maskShape || 'brush', (id) => { state.maskShape = id; renderBody(); }));
+      nodes.push(rangeOpt('강도', 2, 24, 1, state.maskStrength || 8, '', (value) => { state.maskStrength = value; }));
       if ((state.maskShape || 'brush') === 'brush') {
-        box.append(slider('붓 크기', 'maskSize', 8, 120, 2, state.maskSize || 34, '', (value) => { state.maskSize = value; }));
+        nodes.push(rangeOpt('붓 크기', 8, 120, 2, state.maskSize || 34, '', (value) => { state.maskSize = value; }));
       }
-      box.append(el('p', { class: 'ie-note', text: '사진 위를 끌어 가릴 곳을 칠하거나 사각형으로 그리세요.' }));
-      box.append(el('button', {
-        class: 'ie-btn ie-danger',
-        type: 'button',
-        text: '가리기 모두 지우기',
-        onclick: () => { state.masks = []; commit(); paintSoon(); renderBody(); },
-      }));
+      nodes.push(actionOpt('가리기 모두 지우기', () => { state.masks = []; commit(); paintSoon(); renderBody(); }, 'ie-danger'));
 
       // 사진 정보(EXIF) — 저장할 때 다시 인코딩하므로 결과물에는 남지 않는다.
       const meta = primaryMeta;
-      const card = el('div', { class: 'ie-card' }, [
-        el('h4', { class: 'ie-card-title', text: '사진 정보 (EXIF)' }),
-      ]);
+      const card = el('details', { class: 'ie-card ie-opt-card' });
+      card.append(el('summary', { class: 'ie-card-title', text: '사진 정보 (EXIF)' }));
       if (!meta) {
         card.append(el('p', { class: 'ie-note', text: '촬영 정보를 읽지 못했습니다.' }));
       } else {
@@ -1545,22 +2430,25 @@ const module = {
         });
         card.append(rows);
       }
-      box.append(card);
-      return box;
+      nodes.push(card);
+      nodes.push(noteOpt('사진 위를 끌어 가릴 곳을 칠하거나 사각형으로 그리세요.'));
+      return nodes;
     }
 
-    function collageTab() {
-      const box = el('div', { class: 'ie-stack' });
-      box.append(el('p', { class: 'ie-note', text: sources.length < 2 ? '사진을 2장 이상 열면 콜라주를 만들 수 있습니다. 위 [＋ 사진 추가]로 넣으세요.' : '칸을 누르면 고르고, 한 손가락으로 끌면 사진이 움직입니다. 두 손가락으로 벌리면 그 칸만 확대됩니다.' }));
-      box.append(segRow('배치', TEMPLATES.map(({ id, label }) => ({ id, label })), state.collage.template, (id) => {
+    function collageOptions() {
+      const nodes = [];
+      if (sources.length < 2) {
+        nodes.push(noteOpt('사진을 2장 이상 열면 콜라주를 만들 수 있습니다. [＋ 사진 추가]로 넣으세요.'));
+        nodes.push(actionOpt('＋ 사진 추가', () => { inputMode = 'append'; input.multiple = true; input.click(); }));
+        return nodes;
+      }
+      nodes.push(seg('배치', TEMPLATES.map(({ id, label }) => ({ id, label })), state.collage.template, (id) => {
         state.collage.template = id;
         commit();
         paintSoon();
         renderBody();
       }));
-      const add = el('button', { class: 'ie-btn', type: 'button', text: '＋ 사진 추가', onclick: () => { inputMode = 'append'; input.multiple = true; input.click(); } });
-      box.append(add);
-      const thumbs = el('div', { class: 'ie-cell-list' });
+      const thumbs = el('div', { class: 'ie-opt ie-cell-list' });
       const template = templateOf(state.collage.template);
       for (let index = 0; index < template.count; index += 1) {
         const src = sources[index];
@@ -1568,161 +2456,286 @@ const module = {
           class: `ie-cell${state.selectedCell === index ? ' is-on' : ''}`,
           type: 'button',
           'data-cell': String(index),
-          text: src ? `${index + 1}. ${src.name.slice(0, 12)}` : `${index + 1}. 비어 있음`,
+          text: src ? `${index + 1}` : `${index + 1}·빈칸`,
+          title: src ? src.name : '빈 칸',
         });
         button.addEventListener('click', () => { state.selectedCell = index; renderBody(); });
         thumbs.append(button);
       }
-      box.append(thumbs);
+      nodes.push(thumbs);
       const cell = state.selectedCell;
       if (sources[cell]) {
         const zoom = Math.max(1, Number(state.collage.zoom[cell]) || 1);
-        box.append(slider(`${cell + 1}번 확대`, 'zoom', 100, 260, 1, Math.round(zoom * 100), '%', (value) => {
+        nodes.push(rangeOpt(`${cell + 1}번 확대`, 100, 260, 1, Math.round(zoom * 100), '%', (value) => {
           state.collage.zoom[cell] = value / 100;
         }));
         const offset = state.collage.offset[cell] || { x: 0, y: 0 };
-        box.append(slider(`${cell + 1}번 가로`, 'ox', -50, 50, 1, Math.round(offset.x * 100), '', (value) => {
+        nodes.push(rangeOpt(`${cell + 1}번 가로`, -50, 50, 1, Math.round(offset.x * 100), '', (value) => {
           state.collage.offset[cell] = { ...(state.collage.offset[cell] || { x: 0, y: 0 }), x: value / 100 };
         }));
-        box.append(slider(`${cell + 1}번 세로`, 'oy', -50, 50, 1, Math.round(offset.y * 100), '', (value) => {
+        nodes.push(rangeOpt(`${cell + 1}번 세로`, -50, 50, 1, Math.round(offset.y * 100), '', (value) => {
           state.collage.offset[cell] = { ...(state.collage.offset[cell] || { x: 0, y: 0 }), y: value / 100 };
         }));
       }
-      box.append(slider('여백', 'gap', 0, 40, 1, state.collage.gap, 'px', (value) => { state.collage.gap = value; }));
-      box.append(slider('모서리 둥글기', 'radius', 0, 120, 2, state.collage.radius, 'px', (value) => { state.collage.radius = value; }));
-      const bg = el('input', { class: 'ie-color', type: 'color', value: state.collage.bg || '#FFFFFF', 'aria-label': '콜라주 배경색' });
-      bg.addEventListener('input', () => { state.collage.bg = bg.value; paintSoon(); });
-      bg.addEventListener('change', () => commit());
-      box.append(el('div', { class: 'ie-field' }, [el('span', { class: 'ie-label', text: '배경색' }), bg]));
-      return box;
+      nodes.push(rangeOpt('여백', 0, 40, 1, state.collage.gap, 'px', (value) => { state.collage.gap = value; }));
+      nodes.push(rangeOpt('모서리', 0, 120, 2, state.collage.radius, 'px', (value) => { state.collage.radius = value; }));
+      nodes.push(colorOpt('배경색', state.collage.bg || '#FFFFFF', (value) => { state.collage.bg = value; }));
+      return nodes;
     }
 
-    function drawTab() {
-      const box = el('div', { class: 'ie-stack' });
-      box.append(segRow('도구', [
-        { id: 'pen', label: '펜' }, { id: 'marker', label: '형광펜' },
-        { id: 'arrow', label: '화살표' }, { id: 'rect', label: '사각형' },
-        { id: 'circle', label: '원' }, { id: 'bubble', label: '말풍선' },
-      ], ['pen', 'marker', 'arrow', 'rect', 'circle', 'bubble'].includes(state.tool) ? state.tool : 'pen', (id) => {
-        state.tool = id;
+    function photoOptions() {
+      const nodes = [];
+      nodes.push(actionOpt('＋ 사진 얹기', () => { inputMode = 'photo'; input.multiple = false; input.click(); }, 'ie-btn-primary', 'ie-photo-add'));
+      const sticker = selectedPhotoItem();
+      if (!sticker) {
+        nodes.push(noteOpt('앨범 사진을 메인 사진 위에 얹습니다. 얹은 사진을 누를 때마다 사각→둥근사각→원형→하트→별로 모양이 바뀝니다.'));
+        return nodes;
+      }
+      nodes.push(seg('모양', PHOTO_SHAPES, sticker.shape || 'rect', (id) => {
+        sticker.shape = id;
+        commit();
+        paintSoon();
         renderBody();
       }));
+      nodes.push(rangeOpt('크기', 6, 160, 1, Math.round(num(sticker.w, 0.46) * 100), '%', (value) => { sticker.w = value / 100; }));
+      nodes.push(rangeOpt('사진 확대', 100, 400, 1, Math.round(num(sticker.zoom, 1) * 100), '%', (value) => { sticker.zoom = value / 100; }));
+      nodes.push(rangeOpt('사진 가로', -50, 50, 1, Math.round(num(sticker.ox, 0) * 100), '', (value) => { sticker.ox = value / 100; }));
+      nodes.push(rangeOpt('사진 세로', -50, 50, 1, Math.round(num(sticker.oy, 0) * 100), '', (value) => { sticker.oy = value / 100; }));
+      nodes.push(rangeOpt('회전', -180, 180, 1, num(sticker.rot, 0), '°', (value) => { sticker.rot = value; }));
+      nodes.push(seg('테두리', [{ id: 'white', label: '흰 테두리' }, { id: 'none', label: '없음' }], sticker.border ? 'white' : 'none', (id) => {
+        sticker.border = id === 'white';
+        commit();
+        paintSoon();
+      }));
+      nodes.push(el('div', { class: 'ie-opt ie-inline' }, [
+        el('button', {
+          class: 'ie-btn', type: 'button', text: '앞으로',
+          onclick: () => {
+            const index = state.photoStickers.indexOf(sticker);
+            if (index < state.photoStickers.length - 1) {
+              state.photoStickers.splice(index, 1);
+              state.photoStickers.push(sticker);
+              commit(); paintSoon(); renderBody();
+            }
+          },
+        }),
+        el('button', {
+          class: 'ie-btn ie-danger', type: 'button', text: '이 사진 지우기',
+          onclick: () => {
+            state.photoStickers = state.photoStickers.filter((item) => item.id !== sticker.id);
+            state.selectedPhoto = null;
+            commit(); paintSoon(); renderBody();
+          },
+        }),
+      ]));
+      nodes.push(noteOpt('얹은 사진을 끌어 옮기고, 두 손가락으로 크기와 각도를 바꾸세요. 한 번 더 누르면 모양이 바뀝니다.'));
+      return nodes;
+    }
 
-      const color = el('input', { class: 'ie-color', type: 'color', value: state.colorPen, 'aria-label': '그리기 색' });
-      color.addEventListener('input', () => { state.colorPen = color.value; paintSoon(); });
-      color.addEventListener('change', () => commit());
-      box.append(el('div', { class: 'ie-field' }, [el('span', { class: 'ie-label', text: '색' }), color]));
-      box.append(slider('굵기', 'widthPen', 1, 40, 1, state.widthPen, '', (value) => { state.widthPen = value; }));
+    function textOptions() {
+      const nodes = [];
+      nodes.push(actionOpt('글자 넣기', () => {
+        const text = {
+          id: `t-${Date.now()}`,
+          text: '글자를 입력하세요',
+          x: 0.5, y: 0.6,
+          size: 84,
+          color: '#FFFFFF',
+          band: 'none',
+          bgColor: '#2E5E4E',
+          font: 'sans',
+          align: 'center',
+          spacing: 0,
+          effect: 'shadow',
+          rot: 0,
+        };
+        state.texts.push(text);
+        state.selectedText = text.id;
+        commit();
+        paintSoon();
+        renderBody();
+        const field = body.querySelector('.ie-textarea');
+        if (field) { field.focus(); field.select(); }
+      }, 'ie-btn-primary'));
 
-      const addText = el('button', {
-        class: 'ie-btn ie-btn-primary',
-        type: 'button',
-        text: '글자 넣기',
-        onclick: () => {
-          const text = {
-            id: `t-${Date.now()}`,
-            text: '글자를 입력하세요',
-            x: 0.5, y: 0.5,
-            size: 48,
-            color: '#FFFFFF',
-            bg: 'none',
-            font: 'sans',
-            align: 'center',
-          };
-          state.texts.push(text);
-          state.selectedText = text.id;
+      const text = selectedTextItem();
+      if (!text) {
+        nodes.push(noteOpt('사진을 눌러 글자를 넣고, 글자를 끌어 옮기세요. 두 손가락으로 크기와 각도를 바꿉니다.'));
+        return nodes;
+      }
+      controlId += 1;
+      const field = el('textarea', { class: 'ie-textarea', 'aria-label': '글자 내용', rows: '2' });
+      field.value = text.text;
+      field.addEventListener('input', () => { text.text = field.value; paintSoon(); });
+      field.addEventListener('change', () => commit());
+      nodes.push(el('div', { class: 'ie-opt ie-text-opt' }, [field]));
+
+      const chips = el('div', { class: 'ie-seg ie-fonts', role: 'radiogroup', 'aria-label': '글꼴' });
+      FONTS.forEach((font) => {
+        const button = el('button', {
+          class: `ie-seg-btn ie-font-chip${(text.font || 'sans') === font.id ? ' is-on' : ''}`,
+          type: 'button',
+          role: 'radio',
+          'aria-checked': String((text.font || 'sans') === font.id),
+          text: font.label,
+          'data-value': font.id,
+          style: `font-family:${font.css}`,
+        });
+        button.addEventListener('click', () => {
+          text.font = font.id;
           commit();
           paintSoon();
           renderBody();
-        },
-      });
-      box.append(addText);
-
-      const selected = state.texts.find((item) => item.id === state.selectedText);
-      if (selected) {
-        const inputEl = el('textarea', { class: 'ie-textarea', 'aria-label': '글자 내용', rows: '2' });
-        inputEl.value = selected.text;
-        inputEl.addEventListener('input', () => { selected.text = inputEl.value; paintSoon(); });
-        inputEl.addEventListener('change', () => commit());
-        box.append(inputEl);
-        box.append(segRow('글꼴', FONTS.map(({ id, label }) => ({ id, label })), selected.font, (id) => {
-          selected.font = id;
-          commit();
-          paintSoon();
-        }));
-        box.append(slider('크기', 'textSize', 12, 140, 1, selected.size, '', (value) => { selected.size = value; }));
-        const textColor = el('input', { class: 'ie-color', type: 'color', value: /^#/.test(selected.color) ? selected.color : '#FFFFFF', 'aria-label': '글자 색' });
-        textColor.addEventListener('input', () => { selected.color = textColor.value; paintSoon(); });
-        textColor.addEventListener('change', () => commit());
-        box.append(el('div', { class: 'ie-field' }, [el('span', { class: 'ie-label', text: '글자 색' }), textColor]));
-        const bgColor = el('input', { class: 'ie-color', type: 'color', value: /^#/.test(selected.bg) ? selected.bg : '#2E5E4E', 'aria-label': '글자 배경 색' });
-        bgColor.addEventListener('input', () => { selected.bg = bgColor.value; paintSoon(); });
-        bgColor.addEventListener('change', () => commit());
-        const bgToggle = el('button', {
-          class: `ie-btn${selected.bg !== 'none' ? ' is-on' : ''}`,
-          type: 'button',
-          text: selected.bg === 'none' ? '배경 넣기' : '배경 빼기',
-          onclick: () => {
-            selected.bg = selected.bg === 'none' ? bgColor.value : 'none';
-            commit();
-            paintSoon();
-            renderBody();
-          },
         });
-        box.append(el('div', { class: 'ie-field' }, [el('span', { class: 'ie-label', text: '글자 배경' }), el('div', { class: 'ie-inline' }, [bgToggle, bgColor])]));
-        box.append(el('button', {
-          class: 'ie-btn ie-danger',
-          type: 'button',
-          text: '이 글자 지우기',
-          onclick: () => {
-            state.texts = state.texts.filter((item) => item.id !== selected.id);
-            state.selectedText = null;
-            commit();
-            paintSoon();
-            renderBody();
-          },
-        }));
+        chips.append(button);
+      });
+      nodes.push(el('div', { class: 'ie-opt ie-field' }, [el('span', { class: 'ie-opt-label', text: '글꼴' }), chips]));
+      nodes.push(seg('배경', BANDS, text.band || 'none', (id) => { text.band = id; commit(); paintSoon(); renderBody(); }));
+      nodes.push(seg('효과', EFFECTS, text.effect || 'none', (id) => { text.effect = id; commit(); paintSoon(); renderBody(); }));
+      nodes.push(colorOpt('글자 색', /^#/.test(text.color) ? text.color : '#FFFFFF', (value) => { text.color = value; }));
+      if ((text.band || 'none') !== 'none') {
+        nodes.push(colorOpt('배경 색', /^#/.test(text.bgColor) ? text.bgColor : '#2E5E4E', (value) => { text.bgColor = value; }));
       }
-
-      const counts = `획 ${state.strokes.length} · 도형 ${state.shapes.length} · 글자 ${state.texts.length}`;
-      box.append(el('p', { class: 'ie-note', text: counts }));
-      if (state.strokes.length || state.shapes.length || state.texts.length) {
-        box.append(el('button', {
-          class: 'ie-btn ie-danger',
-          type: 'button',
-          text: '그리기·글자 모두 지우기',
-          onclick: () => {
-            state.strokes = [];
-            state.shapes = [];
-            state.texts = [];
-            state.selectedText = null;
-            commit();
-            paintSoon();
-            renderBody();
-          },
-        }));
-      }
-      return box;
+      nodes.push(rangeOpt('크기', 12, 200, 1, num(text.size, 84), '', (value) => { text.size = value; }));
+      nodes.push(rangeOpt('자간', -5, 30, 1, num(text.spacing, 0), '', (value) => { text.spacing = value; }));
+      nodes.push(seg('정렬', [{ id: 'left', label: '왼쪽' }, { id: 'center', label: '가운데' }, { id: 'right', label: '오른쪽' }], text.align || 'center', (id) => {
+        text.align = id;
+        commit();
+        paintSoon();
+      }));
+      nodes.push(actionOpt('이 글자 지우기', () => {
+        state.texts = state.texts.filter((item) => item.id !== text.id);
+        state.selectedText = null;
+        commit();
+        paintSoon();
+        renderBody();
+      }, 'ie-danger'));
+      return nodes;
     }
 
-    function saveTab() {
-      const box = el('div', { class: 'ie-stack' });
-      box.append(segRow('형식', [
+    function drawOptions() {
+      const nodes = [];
+      nodes.push(seg('도구', [
+        { id: 'pen', label: '펜' }, { id: 'marker', label: '형광펜' }, { id: 'eraser', label: '지우개' },
+      ], state.tool === 'eraser' ? 'eraser' : state.tool, (id) => {
+        state.tool = id;
+        renderBody();
+      }));
+      nodes.push(rangeOpt('굵기', 1, 40, 1, state.widthPen, '', (value) => { state.widthPen = value; }));
+      if (state.tool !== 'eraser') nodes.push(colorOpt('색', state.colorPen, (value) => { state.colorPen = value; }));
+      nodes.push(actionOpt('모두 지우기', () => {
+        state.strokes = [];
+        commit();
+        paintSoon();
+        renderBody();
+      }, 'ie-danger'));
+      nodes.push(noteOpt('사진 위에 바로 그립니다. 지우개는 문지른 획을 지웁니다.'));
+      return nodes;
+    }
+
+    function addShapeSticker(kind) {
+      const entry = {
+        id: `s-${Date.now()}-${state.shapes.length}`,
+        kind,
+        sticker: true,
+        x: 0.5,
+        y: 0.5,
+        w: 0.34,
+        ratio: kind === 'arrow' ? 0.22 : 0.5,
+        rot: 0,
+        color: state.colorPen,
+        width: Math.max(4, state.widthPen),
+      };
+      state.shapes.push(entry);
+      state.selectedShape = entry.id;
+      state.selectedText = null;
+      state.tab = 'sticker';
+      commit();
+      paintSoon();
+      renderBody();
+    }
+
+    function stickerOptions() {
+      const nodes = [];
+      const emojiRow = el('div', { class: 'ie-seg ie-emoji' });
+      EMOJIS.forEach((emoji) => {
+        const button = el('button', { class: 'ie-seg-btn ie-emoji-btn', type: 'button', text: emoji, 'aria-label': `이모지 ${emoji}` });
+        button.addEventListener('click', () => {
+          addTextSticker(emoji, { size: 90, font: 'emoji', effect: 'shadow' });
+        });
+        emojiRow.append(button);
+      });
+      nodes.push(el('div', { class: 'ie-opt ie-field' }, [el('span', { class: 'ie-opt-label', text: '이모지' }), emojiRow]));
+
+      nodes.push(el('div', { class: 'ie-opt ie-inline' }, [
+        el('button', { class: 'ie-btn', type: 'button', text: '📍 위치', onclick: () => addTextSticker('📍 위치', { size: 44, font: 'round', effect: 'shadow', band: 'soft', edit: true }) }),
+        el('button', { class: 'ie-btn', type: 'button', text: '📅 날짜', onclick: () => addTextSticker(`📅 ${todayLabel()}`, { size: 40, font: 'round', effect: 'shadow', band: 'soft', edit: true }) }),
+      ]));
+
+      nodes.push(seg('도형', STICKER_SHAPES, '', (id) => addShapeSticker(id)));
+
+      const shape = selectedShapeItem();
+      if (shape) {
+        nodes.push(rangeOpt('도형 크기', 4, 160, 1, Math.round(num(shape.w, 0.34) * 100), '%', (value) => { shape.w = value / 100; }));
+        nodes.push(rangeOpt('도형 회전', -180, 180, 1, num(shape.rot, 0), '°', (value) => { shape.rot = value; }));
+        nodes.push(colorOpt('도형 색', /^#/.test(shape.color) ? shape.color : '#FFFFFF', (value) => { shape.color = value; }));
+        nodes.push(actionOpt('이 도형 지우기', () => {
+          state.shapes = state.shapes.filter((item) => item.id !== shape.id);
+          state.selectedShape = null;
+          commit();
+          paintSoon();
+          renderBody();
+        }, 'ie-danger'));
+      }
+      nodes.push(noteOpt('이모지·태그·도형을 사진 위에 얹고 끌어 옮기세요. 도형은 두 손가락으로 크기·각도를 바꿉니다.'));
+      return nodes;
+    }
+
+    function addTextSticker(value, opts = {}) {
+      const text = {
+        id: `t-${Date.now()}-${state.texts.length}`,
+        text: value,
+        x: 0.5,
+        y: 0.55,
+        size: opts.size || 64,
+        color: '#FFFFFF',
+        band: opts.band || 'none',
+        bgColor: '#2E5E4E',
+        font: opts.font || 'round',
+        align: 'center',
+        spacing: 0,
+        effect: opts.effect || 'shadow',
+        rot: 0,
+        sticker: true,
+      };
+      state.texts.push(text);
+      state.selectedText = text.id;
+      state.selectedShape = null;
+      // 위치·날짜 태그는 바로 고쳐 쓸 수 있게 글자 탭으로 넘긴다.
+      if (opts.edit) state.tab = 'text';
+      commit();
+      paintSoon();
+      renderBody();
+    }
+
+    function todayLabel() {
+      const now = new Date();
+      return `${now.getFullYear()}.${String(now.getMonth() + 1).padStart(2, '0')}.${String(now.getDate()).padStart(2, '0')}`;
+    }
+
+    function saveOptions() {
+      const nodes = [];
+      nodes.push(seg('형식', [
         { id: 'jpeg', label: 'JPEG' }, { id: 'png', label: 'PNG' }, { id: 'webp', label: 'WebP' },
       ], state.format, (id) => { state.format = id; renderBody(); }));
       if (state.format !== 'png') {
-        box.append(slider('화질', 'quality', 40, 100, 1, state.quality, '%', (value) => { state.quality = value; }));
+        nodes.push(rangeOpt('화질', 40, 100, 1, state.quality, '%', (value) => { state.quality = value; }));
       }
-      box.append(el('p', { class: 'ie-note', text: '저장할 때 사진을 다시 인코딩하므로 촬영 기기·시간·위치 같은 EXIF 정보가 모두 지워집니다.' }));
       const name = outputName();
-      box.append(el('p', { class: 'ie-note', text: `파일 이름: ${name}` }));
-      box.append(el('button', {
-        class: 'ie-btn ie-btn-primary ie-save-big',
-        type: 'button',
-        text: '이미지 저장',
-        onclick: save,
-      }));
-      return box;
+      nodes.push(noteOpt(`파일 이름: ${name}`));
+      nodes.push(actionOpt('이미지 저장', save, 'ie-btn-primary ie-save-big'));
+      nodes.push(noteOpt('저장할 때 사진을 다시 인코딩하므로 촬영 기기·시간·위치 같은 EXIF 정보가 모두 지워집니다.'));
+      return nodes;
     }
 
     function outputName() {
@@ -1737,6 +2750,7 @@ const module = {
       if (!sources.length) return;
       const btn = root.querySelector('.ie-save-big') || $('#ie-save');
       if (btn) { btn.disabled = true; btn.textContent = '저장 중…'; }
+      clearTimeout(sayTimer);
       msgEl.innerHTML = '';
       try {
         const g = geometry();
@@ -1746,11 +2760,11 @@ const module = {
         out.width = Math.max(1, Math.round(g.cropW * scale));
         out.height = Math.max(1, Math.round(g.cropH * scale));
         const octx2 = out.getContext('2d');
-        if (state.format === 'jpeg') {
+        if (state.format === 'jpeg' && !frameActive()) {
           octx2.fillStyle = '#FFFFFF';
           octx2.fillRect(0, 0, out.width, out.height);
         }
-        drawScene(octx2, g, scale, out.width, out.height, false);
+        composeScene(octx2, g, scale, out.width, out.height, false);
 
         const mime = state.format === 'jpeg' ? 'image/jpeg' : (state.format === 'webp' ? 'image/webp' : 'image/png');
         const blob = await new Promise((resolve, reject) => {
@@ -1773,6 +2787,9 @@ const module = {
         const before = primaryMeta || { count: 0, gps: null };
         msgEl.innerHTML = '';
         const card = el('div', { class: 'ie-saved' });
+        const close = el('button', { class: 'ie-saved-close', type: 'button', 'aria-label': '저장 안내 닫기', text: '✕' });
+        close.addEventListener('click', () => { msgEl.innerHTML = ''; });
+        card.append(close);
         card.append(el('p', { class: 'ie-saved-title', text: `저장했습니다: ${name}` }));
         card.append(el('p', { class: 'ie-note', text: `${out.width}×${out.height}px · ${formatBytes(bytes.length)} · ${state.format.toUpperCase()}` }));
         card.append(el('p', { class: 'ie-note', text: `저장 전 촬영 정보 ${before.count || 0}개${before.gps ? ' (위치 포함)' : ''} → 저장 후 ${after.count || 0}개${after.gps ? ' (위치 남음)' : ''}` }));
@@ -1829,12 +2846,7 @@ const module = {
 
     document.addEventListener('keydown', (event) => {
       const mod = event.metaKey || event.ctrlKey;
-      if (!mod) {
-        if (event.key === 'Escape' && state.tab === 'crop') {
-          // 자르기만 되돌리기
-        }
-        return;
-      }
+      if (!mod) return;
       if (event.key.toLowerCase() === 'z') {
         event.preventDefault();
         if (event.shiftKey) redo();
@@ -1873,6 +2885,8 @@ const module = {
       continued.files.forEach((file, index) => addSource(file, index > 0));
     }
 
+    loadFonts();
+
     // 처음에는 비어 있는 화면
     renderBody();
     syncHistoryButtons();
@@ -1880,6 +2894,8 @@ const module = {
     return () => {
       controller.abort();
       sources.forEach((src) => { if (typeof src.image?.close === 'function') src.image.close(); });
+      photoLayers.forEach((layer) => { if (typeof layer.image?.close === 'function') layer.image.close(); });
+      photoLayers.clear();
     };
   },
 };

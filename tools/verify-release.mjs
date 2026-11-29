@@ -2552,16 +2552,16 @@ check('v1.30.0 — 모듈 창은 전체화면 위', /order_front_tool\(&win\)/.t
 // ③ 이미지 편집
 check('v1.30.0 — 이미지 편집 등록(모자이크 카드 없음)', /imageEditor/.test(v130Registry) && !/photoPrivacy,/.test(v130Registry)
   && /id: 'image-editor'/.test(v130Editor) && /version: '1\.3[0-9]\.[0-9]'/.test(v130Editor));
-check('v1.30.0 — 편집 탭 6개', /자르기<\/button>/.test(v130Editor) && /색감<\/button>/.test(v130Editor)
+check('v1.30.0 — 편집 탭(자르기·색감·가리기·콜라주·저장)', /자르기<\/button>/.test(v130Editor) && /색감<\/button>/.test(v130Editor)
   && /가리기<\/button>/.test(v130Editor) && /콜라주<\/button>/.test(v130Editor)
-  && /글자·그리기<\/button>/.test(v130Editor) && /저장<\/button>/.test(v130Editor));
+  && /저장<\/button>/.test(v130Editor));
 check('v1.30.0 — 자르기 비율 1:1·4:5·9:16·16:9·3:4', /id: '1:1'/.test(v130Editor) && /id: '4:5'/.test(v130Editor)
   && /id: '9:16'/.test(v130Editor) && /id: '16:9'/.test(v130Editor) && /id: '3:4'/.test(v130Editor));
 check('v1.30.0 — 90° 회전·미세 각도·반전', /rotate\(-90\)/.test(v130Editor) && /rotate\(90\)/.test(v130Editor)
   && /flip\('h'\)/.test(v130Editor) && /flip\('v'\)/.test(v130Editor) && /미세 각도/.test(v130Editor));
-check('v1.30.0 — 색감 프리셋·여섯 슬라이더', /const PRESETS = \[/.test(v130Editor) && /slider\('밝기'/.test(v130Editor)
-  && /slider\('대비'/.test(v130Editor) && /slider\('채도'/.test(v130Editor) && /slider\('색온도'/.test(v130Editor)
-  && /slider\('선명도'/.test(v130Editor) && /slider\('비네트'/.test(v130Editor));
+check('v1.30.0 — 색감 프리셋·여섯 슬라이더', /const PRESETS = \[/.test(v130Editor) && /rangeOpt\('밝기'/.test(v130Editor)
+  && /rangeOpt\('대비'/.test(v130Editor) && /rangeOpt\('채도'/.test(v130Editor) && /rangeOpt\('색온도'/.test(v130Editor)
+  && /rangeOpt\('선명도'/.test(v130Editor) && /rangeOpt\('비네트'/.test(v130Editor));
 check('v1.30.0 — 모자이크·블러·EXIF 제거', /maskTool: 'mosaic'/.test(v130Editor) && /kind: maskTool/.test(v130Editor)
   && /id: 'mosaic'/.test(v130Editor) && /id: 'blur'/.test(v130Editor)
   && /parseMetadata/.test(v130Editor) && /촬영 정보/.test(v130Editor));
@@ -2730,6 +2730,54 @@ check('v1.31.0 — 전용 E2E 가 실제로 눌러 본다', /v1\.31\.0 — 채�
   && /v1\.31\.0 — GIF 파일이 만들어짐/.test(v131E2e) && /v1\.31\.0 — 서명이 들어간 PDF 저장/.test(v131E2e)
   && /v1\.31\.0 — 꼭짓점을 끌면 펴진 판이 바뀜/.test(v131E2e) && /v1\.31\.0 — 홈 탭 숫자 = 섹션 숫자/.test(v131E2e));
 check('v1.31.0 — 390px 넘침 검사', /390px 모든 화면 가로 넘침 0/.test(v131E2e));
+
+/* ================================================================
+   v1.32.0 — 인스타형 이미지 편집 · 포토 스티커 · 오프라인 글꼴 8종 · iOS PWA 줌 방지
+   ================================================================ */
+
+const v132Editor = read('modules/image-editor/module.js');
+const v132Css = read('css/app.css');
+const v132App = read('js/app.js');
+const v132E2e = read('tools/v132-e2e.mjs');
+
+check('v1.32.0 — 이미지 편집 버전·탭 10개', /version: '1\.32\.0'/.test(v132Editor)
+  && ['crop', 'frame', 'color', 'mask', 'collage', 'photo', 'text', 'draw', 'sticker', 'save']
+    .every((tab) => v132Editor.includes(`data-tab="${tab}"`)));
+check('v1.32.0 — 축소 여백 20~600% · 회전 -180~180 · 자유 이동', /rangeOpt\('사진 크기', 20, 600/.test(v132Editor)
+  && /rangeOpt\('회전', -180, 180/.test(v132Editor) && /kind: 'frame'/.test(v132Editor));
+check('v1.32.0 — 여백 배경 5종', ['blur', 'white', 'black', 'gradient', 'solid']
+  .every((id) => new RegExp(`id: '${id}'`).test(v132Editor)) && /function drawBackground\(/.test(v132Editor));
+check('v1.32.0 — 모서리 둥글기·테두리', /rangeOpt\('모서리', 0, 160/.test(v132Editor) && /rangeOpt\('테두리', 0, 40/.test(v132Editor));
+check('v1.32.0 — 포토 스티커 5종 순환(사각→둥근→원→하트→별)', /PHOTO_SHAPE_ORDER = PHOTO_SHAPES\.map/.test(v132Editor)
+  && /function cyclePhotoShape\(/.test(v132Editor) && /function drawPhotoSticker\(/.test(v132Editor)
+  && /'heart'/.test(v132Editor) && /'star'/.test(v132Editor));
+check('v1.32.0 — 도형 안 사진 확대·이동·테두리', /rangeOpt\('사진 확대', 100, 400/.test(v132Editor)
+  && /rangeOpt\('사진 가로', -50, 50/.test(v132Editor) && /sticker\.border/.test(v132Editor));
+check('v1.32.0 — 글꼴 8종(오프라인 woff2 동봉)', ['TipSans', 'TipMyeongjo', 'TipBlack', 'TipRound', 'TipBrush', 'TipPixel', 'TipMono', 'TipGowun']
+  .every((family) => new RegExp(`font-family: '${family}'`).test(v132Css))
+  && ['TipMyeongjo', 'TipBlack', 'TipRound', 'TipBrush', 'TipPixel', 'TipMono', 'TipGowun']
+    .every((name) => exists(`vendor/fonts/${name}.woff2`)));
+check('v1.32.0 — 글자 효과 4종·배경 띠 3종', ['outline', 'shadow', 'neon', 'marker']
+  .every((id) => new RegExp(`id: '${id}'`).test(v132Editor)) && ['none', 'solid', 'soft'].every((id) => new RegExp(`id: '${id}'`).test(v132Editor))
+  && /function drawText\(context, text, outW\)/.test(v132Editor));
+check('v1.32.0 — 글자 자간·정렬·두 손가락 크기/회전', /function measureLine\(context, line, spacing\)/.test(v132Editor)
+  && /target\.kind === 'text'/.test(v132Editor) && /rangeOpt\('자간', -5, 30/.test(v132Editor));
+check('v1.32.0 — 그리기 탭은 펜·형광펜·지우개만', /function drawOptions\(/.test(v132Editor)
+  && /id: 'eraser'/.test(v132Editor) && !/drawOptions[\s\S]{0,600}STICKER_SHAPES/.test(v132Editor));
+check('v1.32.0 — 스티커 탭 도형 4종·위치/날짜·이모지', ['rect', 'circle', 'arrow', 'bubble'].every((id) => new RegExp(`id: '${id}'`).test(v132Editor))
+  && v132Editor.includes('📍 위치') && v132Editor.includes('📅 날짜') && /const EMOJIS = \[/.test(v132Editor));
+check('v1.32.0 — iOS PWA 입력 16px·touch-action·확대 제스처 차단', /\.app-body input,[\s\S]{0,120}font-size: 16px/.test(v132Css)
+  && /touch-action: manipulation;/.test(v132Css) && /gesturestart/.test(v132App) && /gesturestart/.test(v132Editor) === false);
+check('v1.32.0 — sw.js 글꼴 7종 프리캐시·버전', ['TipMyeongjo', 'TipBlack', 'TipRound', 'TipBrush', 'TipPixel', 'TipMono', 'TipGowun']
+  .every((name) => read('sw.js').includes(`./vendor/fonts/${name}.woff2`)) && read('sw.js').includes('tip-v1.32.0'));
+check('v1.32.0 — README 버전·기능', read('README.md').includes('| v1.32.0 |') && read('README.md').includes('포토 스티커')
+  && read('README.md').includes('여백') && read('README.md').includes('오프라인 글꼴'));
+check('v1.32.0 — 전용 E2E 가 실제로 눌러 본다', /v1\.32\.0 — 20% 축소 \+ 화이트 배경이면 귀퉁이가 흰색/.test(v132E2e)
+  && /v1\.32\.0 — 누를 때마다 사각→둥근사각→원형→하트→별 순환/.test(v132E2e)
+  && /v1\.32\.0 — 글자 효과 4종이 서로 다른 픽셀/.test(v132E2e)
+  && /v1\.32\.0 — 그리기 탭은 펜·형광펜·지우개만/.test(v132E2e)
+  && /v1\.32\.0 — 390px 모든 input·select·textarea 16px 이상/.test(v132E2e)
+  && /v1\.32\.0 — 390px 모든 탭 가로 넘침 0/.test(v132E2e));
 
 /* ------------------------------ 결과 ------------------------------ */
 
