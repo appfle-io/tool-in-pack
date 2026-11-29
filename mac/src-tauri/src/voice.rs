@@ -528,6 +528,11 @@ pub fn voice_ready(app: AppHandle) {
     flush_pending(&app);
 }
 
+/// 메뉴 막대 아이콘이 'REC' 를 켤지 — 녹음이 살아 있는 상태인지만 본다(v1.33.0).
+pub fn menubar_recording() -> bool {
+    lock().phase.busy()
+}
+
 /// 지금 녹음 상태 — 노치·모듈·메인이 함께 본다.
 #[tauri::command]
 pub fn voice_status(app: AppHandle) -> VoiceState {

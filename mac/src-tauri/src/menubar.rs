@@ -1,0 +1,454 @@
+// TIP · 상단 메뉴 막대 모듈별 아이콘 (v1.33.0)
+//
+// 설정에서 켠 모듈만 메뉴 막대에 작은 아이콘으로 붙는다(기본은 전부 꺼짐).
+// 아이콘을 누르면 새 창을 띄우지 않고 **바로 아래 macOS 기본 드롭다운 메뉴**가 열린다
+// (`show_menu_on_left_click(true)`). 메뉴 항목을 누르면 그 자리에서 실행된다.
+//
+//  · 무엇을 보여 줄지는 화면(js/menubar.js)이 정해 `menubar_sync` 로 밀어 준다 —
+//    메뉴 항목 이름·단축키 힌트·켜짐 표시가 모두 그 값이다. Rust 는 그리기만 한다.
+//  · 화면 분할 항목만 Rust 가 직접 실행한다(앞 창을 옮기는 일은 화면 상태와 무관하게 빠르게).
+//  · 타이머 남은 시간과 녹음 중 표시(REC)는 Rust 가 1초마다 스스로 계산해 아이콘 옆 글자로 쓴다
+//    (화면이 숨어 있어도 시간이 흐르는 대로 줄어든다).
+//  · 아이콘은 macOS 템플릿 이미지라 라이트·다크 메뉴 막대에 맞춰 자동으로 색이 바뀐다.
+//
+// 지켜야 할 선(v1.33.0): 아이콘을 켜고 끄거나 눌러도 앱을 끝내지 않는다. 트레이는
+// `remove_tray_by_id` 로만 없애고, 메뉴 항목 처리에서 `app.exit` 을 부르지 않는다.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use tauri::{
+    image::Image,
+    menu::{MenuBuilder, MenuItem},
+    tray::TrayIconBuilder,
+    AppHandle, Emitter, Manager,
+};
+
+/// 메뉴 막대에 붙일 수 있는 모듈 7종 — (모듈 id, 이름, 설명).
+pub const MODULES: &[(&str, &str, &str)] = &[
+    ("window-snap", "화면 분할", "창 분할 레이아웃"),
+    ("calendar", "캘린더", "오늘·예정 일정"),
+    ("clipboard-history", "클립보드", "최근 복사한 항목"),
+    ("snippets", "스니펫", "자주 쓰는 문구"),
+    ("timer", "타이머", "타이머 · 뽀모도로"),
+    ("voice-recorder", "녹음", "음성 녹음"),
+    ("shelf", "임시 보관함", "빠른 메모 · 파일"),
+];
+
+/// 메뉴에 넣을 한 줄 — 화면이 만들어 보낸다.
+#[derive(Clone, serde::Deserialize)]
+pub struct Entry {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub label: String,
+    /// 메뉴에 넣지 않고 빈 줄로 띄운다.
+    #[serde(default)]
+    pub separator: bool,
+    /// 기본은 누를 수 있다(false 일 때만 흐리게).
+    #[serde(default)]
+    pub disabled: bool,
+    /// 앞에 체크 표시를 붙인다(타이머 돌고 있음·녹음 중 같은 상태).
+    #[serde(default)]
+    pub checked: bool,
+    /// 오른쪽에 보일 단축키 힌트("⌃⌥←").
+    #[serde(default)]
+    pub hint: String,
+}
+
+#[derive(Clone, serde::Deserialize)]
+pub struct MenuSpec {
+    pub module: String,
+    #[serde(default)]
+    pub entries: Vec<Entry>,
+}
+
+/// 아이콘과 메뉴를 한 번에 밀어 주는 묶음.
+/// (이름을 `TrayState` 로 둔 이유: `State` 는 Tauri 커맨드 인자에서 관리 상태로 오해될 수 있다.)
+#[derive(Clone, Default, serde::Deserialize)]
+pub struct TrayState {
+    #[serde(default)]
+    pub icons: Vec<String>,
+    #[serde(default)]
+    pub menus: Vec<MenuSpec>,
+    /// 창 분할 아이콘의 이름표(툴팁).
+    #[serde(default)]
+    pub snap_tooltip: Option<String>,
+}
+
+/// 타이머 표시 상태 — 화면(js/timer-store.js)이 바뀔 때만 민다.
+#[derive(Clone, Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TimerState {
+    #[serde(default)]
+    pub status: String,
+    /// 돌고 있을 때 끝나는 시각(에포크 ms).
+    #[serde(default)]
+    pub ends_at: f64,
+    /// 멈춰 있을 때 남은 시간(초).
+    #[serde(default)]
+    pub remaining: f64,
+}
+
+static STATE: Mutex<Option<TrayState>> = Mutex::new(None);
+static TIMER: Mutex<Option<TimerState>> = Mutex::new(None);
+/// 아이콘 옆에 지금 적혀 있는 글자 — 같은 값을 다시 쓰지 않으려고 둔다.
+static TITLES: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
+/// 메뉴 이벤트 처리기를 한 번만 붙였는지.
+static LISTENING: AtomicBool = AtomicBool::new(false);
+/// 1초 시계 스레드를 띄웠는지.
+static TICKING: AtomicBool = AtomicBool::new(false);
+
+fn tray_id(module: &str) -> String {
+    format!("mb-{module}")
+}
+
+fn module_name(module: &str) -> &'static str {
+    MODULES
+        .iter()
+        .find(|(id, _, _)| *id == module)
+        .map(|(_, name, _)| *name)
+        .unwrap_or("TIP")
+}
+
+fn module_tooltip(module: &str) -> &'static str {
+    MODULES
+        .iter()
+        .find(|(id, _, _)| *id == module)
+        .map(|(_, _, hint)| *hint)
+        .unwrap_or("TIP")
+}
+
+fn icon_bytes(module: &str) -> Option<&'static [u8]> {
+    Some(match module {
+        "window-snap" => include_bytes!("../icons/menubar/snap.png"),
+        "calendar" => include_bytes!("../icons/menubar/calendar.png"),
+        "clipboard-history" => include_bytes!("../icons/menubar/clipboard.png"),
+        "snippets" => include_bytes!("../icons/menubar/snippets.png"),
+        "timer" => include_bytes!("../icons/menubar/timer.png"),
+        "voice-recorder" => include_bytes!("../icons/menubar/voice.png"),
+        "shelf" => include_bytes!("../icons/menubar/shelf.png"),
+        _ => return None,
+    })
+}
+
+fn titles() -> std::sync::MutexGuard<'static, Option<HashMap<String, String>>> {
+    TITLES.lock().unwrap_or_else(|poison| poison.into_inner())
+}
+
+/// 아이콘 옆 글자(타이머 남은 시간·REC)를 바꾼다 — 같은 값이면 아무것도 하지 않는다.
+fn set_title(app: &AppHandle, module: &str, text: &str) {
+    {
+        let mut guard = titles();
+        let map = guard.get_or_insert_with(HashMap::new);
+        if map.get(module).map(String::as_str) == Some(text) {
+            return;
+        }
+        map.insert(module.to_string(), text.to_string());
+    }
+    apply_title(app, module, text);
+}
+
+fn apply_title(app: &AppHandle, module: &str, text: &str) {
+    if let Some(tray) = app.tray_by_id(&tray_id(module)) {
+        let value = if text.is_empty() { None } else { Some(text) };
+        let _ = tray.set_title(value);
+    }
+}
+
+fn cached_title(module: &str) -> String {
+    titles()
+        .as_ref()
+        .and_then(|map| map.get(module).cloned())
+        .unwrap_or_default()
+}
+
+/* ------------------------------ 메뉴 만들기 ------------------------------ */
+
+fn menu_item(
+    app: &AppHandle,
+    module: &str,
+    entry: &Entry,
+) -> Result<MenuItem<tauri::Wry>, tauri::Error> {
+    let label = if entry.hint.is_empty() {
+        entry.label.clone()
+    } else {
+        format!("{}    {}", entry.label, entry.hint)
+    };
+    let label = if entry.checked {
+        format!("✓ {label}")
+    } else {
+        label
+    };
+    let id = format!("mb:{module}:{}", entry.id);
+    MenuItem::with_id(app, id, label.as_str(), !entry.disabled, None::<&str>)
+}
+
+fn build_menu(
+    app: &AppHandle,
+    module: &str,
+    entries: &[Entry],
+) -> Result<tauri::menu::Menu<tauri::Wry>, tauri::Error> {
+    let mut builder = MenuBuilder::new(app);
+    if entries.is_empty() {
+        let empty = MenuItem::with_id(
+            app,
+            format!("mb:{module}:__empty"),
+            "표시할 항목이 없습니다",
+            false,
+            None::<&str>,
+        )?;
+        builder = builder.item(&empty);
+    } else {
+        for entry in entries {
+            if entry.separator {
+                builder = builder.separator();
+                continue;
+            }
+            let item = menu_item(app, module, entry)?;
+            builder = builder.item(&item);
+        }
+    }
+    builder.build()
+}
+
+/// 설정을 바꾸지 않았는데도 메뉴를 다시 그려야 할 때(녹음 상태 등) 쓴다 — 저장된 상태 그대로.
+fn rebuild(app: &AppHandle) {
+    let state = STATE.lock().unwrap_or_else(|poison| poison.into_inner()).clone();
+    if let Some(state) = state {
+        for spec in &state.menus {
+            if let Some(tray) = app.tray_by_id(&tray_id(&spec.module)) {
+                if let Ok(menu) = build_menu(app, &spec.module, &spec.entries) {
+                    let _ = tray.set_menu(Some(menu));
+                }
+            }
+        }
+    }
+}
+
+fn create_tray(app: &AppHandle, module: &str) -> Result<(), String> {
+    let Some(bytes) = icon_bytes(module) else {
+        return Err(format!("{module} 아이콘이 없습니다"));
+    };
+    let icon = Image::from_bytes(bytes).map_err(|error| error.to_string())?;
+    let entries: Vec<Entry> = STATE
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .as_ref()
+        .and_then(|state| state.menus.iter().find(|spec| spec.module == module).cloned())
+        .map(|spec| spec.entries)
+        .unwrap_or_default();
+    let tooltip = if module == "window-snap" {
+        STATE
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .as_ref()
+            .and_then(|state| state.snap_tooltip.clone())
+            .unwrap_or_else(|| "TIP · 창 분할".to_string())
+    } else {
+        format!("TIP · {}", module_name(module))
+    };
+
+    let menu = build_menu(app, module, &entries).map_err(|error| error.to_string())?;
+    TrayIconBuilder::with_id(tray_id(module))
+        .icon(icon)
+        .icon_as_template(true)
+        // 왼쪽 클릭 → 새 창 없이 바로 아래 드롭다운 메뉴.
+        .show_menu_on_left_click(true)
+        .menu(&menu)
+        .tooltip(tooltip)
+        .build(app)
+        .map_err(|error| error.to_string())?;
+
+    // 이미 계산해 둔 글자(타이머·REC)가 있으면 새 아이콘에도 바로 적는다.
+    let title = cached_title(module);
+    if !title.is_empty() {
+        apply_title(app, module, &title);
+    }
+    Ok(())
+}
+
+/// 화면이 밀어 준 상태를 그대로 반영한다 — 켠 아이콘만 남기고, 메뉴를 다시 그린다.
+pub fn apply_state(app: &AppHandle, state: TrayState) -> Vec<String> {
+    let mut failures = Vec::new();
+    let wanted: HashSet<String> = state.icons.iter().cloned().collect();
+    {
+        let mut guard = STATE.lock().unwrap_or_else(|poison| poison.into_inner());
+        *guard = Some(state.clone());
+    }
+
+    for (module, _, _) in MODULES {
+        let want = wanted.contains(*module);
+        let has = app.tray_by_id(&tray_id(module)).is_some();
+        if want && !has {
+            if let Err(error) = create_tray(app, module) {
+                failures.push(format!("{module}: {error}"));
+            }
+        } else if !want && has {
+            // 아이콘만 없앤다 — 앱은 그대로 살아 있다.
+            let _ = app.remove_tray_by_id(&tray_id(module));
+        }
+    }
+
+    // 메뉴는 켜 둔 아이콘에만 — 순서·체크 표시·힌트를 새로 반영한다.
+    for spec in &state.menus {
+        if !wanted.contains(&spec.module) {
+            continue;
+        }
+        if let Some(tray) = app.tray_by_id(&tray_id(&spec.module)) {
+            match build_menu(app, &spec.module, &spec.entries) {
+                Ok(menu) => {
+                    let _ = tray.set_menu(Some(menu));
+                }
+                Err(error) => failures.push(format!("{}: {error}", spec.module)),
+            }
+        }
+    }
+    failures
+}
+
+/* ------------------------------ 누르면 하는 일 ------------------------------ */
+
+fn handle_menu(app: &AppHandle, id: &str) {
+    let Some(rest) = id.strip_prefix("mb:") else { return };
+    let Some((module, action)) = rest.split_once(':') else { return };
+    if action == "__empty" {
+        return;
+    }
+
+    // 창 분할은 Rust 가 바로 실행한다 — 화면이 잠들어 있어도 단축키와 같은 속도로.
+    if module == "window-snap" {
+        let preset = action.to_string();
+        let handle = app.clone();
+        std::thread::spawn(move || {
+            if let Err(error) = crate::capture::snap_blocking(&handle, &preset) {
+                let text = error.trim_start_matches("[permission]").trim().to_string();
+                crate::emit_toast(&handle, &text);
+            }
+        });
+        return;
+    }
+
+    // 나머지는 화면이 한다(클립보드 복사·모듈 열기 등) — 어느 창이든 듣는다.
+    let _ = app.emit(
+        "tip://menubar",
+        serde_json::json!({ "module": module, "action": action }),
+    );
+}
+
+/* ------------------------------ 남은 시간·REC ------------------------------ */
+
+fn now_ms() -> f64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|value| value.as_millis() as f64)
+        .unwrap_or(0.0)
+}
+
+/// `14:20` 꼴 — 한 시간이 넘으면 `1:04:20`.
+pub fn clock_text(seconds: f64) -> String {
+    let total = seconds.max(0.0).floor() as i64;
+    let hours = total / 3600;
+    let minutes = (total % 3600) / 60;
+    let secs = total % 60;
+    if hours > 0 {
+        format!("{hours}:{minutes:02}:{secs:02}")
+    } else {
+        format!("{minutes}:{secs:02}")
+    }
+}
+
+fn timer_title(state: &TimerState) -> String {
+    match state.status.as_str() {
+        "running" => {
+            let left = (state.ends_at - now_ms()) / 1000.0;
+            if left <= 0.0 {
+                "0:00".to_string()
+            } else {
+                clock_text(left)
+            }
+        }
+        "paused" => {
+            if state.remaining <= 0.0 {
+                String::new()
+            } else {
+                clock_text(state.remaining)
+            }
+        }
+        _ => String::new(),
+    }
+}
+
+fn refresh_titles(app: &AppHandle) {
+    // 타이머 — 돌고 있으면 남은 시간을 1초마다 줄여 쓴다.
+    let timer = TIMER
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .clone()
+        .unwrap_or_default();
+    let text = timer_title(&timer);
+    set_title(app, "timer", &text);
+
+    // 녹음 — 녹음 중이면 REC.
+    let recording = crate::voice::menubar_recording();
+    set_title(app, "voice-recorder", if recording { "REC" } else { "" });
+}
+
+fn start_ticker(app: AppHandle) {
+    if TICKING.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_millis(1000));
+        refresh_titles(&app);
+    });
+}
+
+/// 앱이 켜질 때 한 번 — 메뉴 항목 처리기와 1초 시계를 붙인다.
+pub fn init(app: &AppHandle) {
+    if !LISTENING.swap(true, Ordering::Relaxed) {
+        // 트레이 메뉴 이벤트는 앱 전체로 오므로 처리기는 하나만 붙인다(여러 개면 같은 일을 여러 번 한다).
+        app.on_menu_event(|app, event| {
+            handle_menu(app, event.id().as_ref());
+        });
+    }
+    start_ticker(app.clone());
+}
+
+/* -------------------------------- 커맨드 -------------------------------- */
+
+/// 설정의 아이콘 7종 On/Off 와 각 메뉴 내용을 통째로 반영한다(재시작 없음).
+#[tauri::command]
+pub fn menubar_sync(app: AppHandle, state: TrayState) -> Vec<String> {
+    init(&app);
+    apply_state(&app, state)
+}
+
+/// 타이머 상태 — 아이콘 옆 남은 시간은 Rust 가 스스로 줄여 쓴다.
+#[tauri::command]
+pub fn menubar_timer(app: AppHandle, status: String, ends_at: f64, remaining: f64) {
+    {
+        let mut guard = TIMER.lock().unwrap_or_else(|poison| poison.into_inner());
+        *guard = Some(TimerState { status, ends_at, remaining });
+    }
+    refresh_titles(&app);
+}
+
+/// 녹음이 시작·종료될 때 화면이 한 번 불러 준다 — 다음 1초를 기다리지 않고 바로 REC 를 켜고 끈다.
+#[tauri::command]
+pub fn menubar_refresh(app: AppHandle) {
+    refresh_titles(&app);
+    rebuild(&app);
+}
+
+/// 지금 켜 둔 아이콘 목록 — 설정 화면이 처음 열릴 때 확인용.
+#[tauri::command]
+pub fn menubar_icons(app: AppHandle) -> Vec<String> {
+    MODULES
+        .iter()
+        .filter(|(module, _, _)| app.tray_by_id(&tray_id(module)).is_some())
+        .map(|(module, _, _)| (*module).to_string())
+        .collect()
+}

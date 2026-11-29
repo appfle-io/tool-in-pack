@@ -474,7 +474,12 @@ check('NSColorSampler 사용', captureRs.includes('NSColorSampler') && captureRs
 check('screencapture -i 사용', captureRs.includes('"screencapture"') && captureRs.includes('"-i"'));
 check('화면 기록 권한 확인', captureRs.includes('CGPreflightScreenCaptureAccess'));
 check('AXIsProcessTrusted 로 창 이동', captureRs.includes('AXIsProcessTrusted') && captureRs.includes('AXFocusedWindow'));
-check('창 분할 6종', ['left', 'right', 'top', 'bottom', 'max', 'center'].every((preset) => captureRs.includes(`"${preset}"`)));
+// v1.33.0 — 6종에서 23종(Rectangle 식)으로. 좌표는 snapgeom 이 낸다.
+const snapGeomSrc = read('mac/src-tauri/src/snapgeom.rs');
+const snapLayouts = [...snapGeomSrc.matchAll(/\("([a-z-]+)", "[^"]+"\)/g)].map((match) => match[1]);
+check('창 분할 23종', snapLayouts.length === 23
+  && ['left', 'right', 'top', 'bottom', 'max', 'center', 'next-monitor', 'prev-monitor', 'restore']
+    .every((preset) => snapLayouts.includes(preset)), snapLayouts.length + '종');
 check('손쉬운 사용 설정 열기', lib.includes('Privacy_Accessibility'));
 check('화면 기록 설정 열기', lib.includes('Privacy_ScreenCapture'));
 check('파일 이름 변경 허용 목록', /static DROP_ALLOWED/.test(read('mac/src-tauri/src/files.rs')) && /fn plan_targets\(/.test(read('mac/src-tauri/src/files.rs')));
@@ -2770,8 +2775,8 @@ check('v1.32.0 — 스티커 탭 도형 4종·위치/날짜·이모지', ['rect'
   && v132Editor.includes('📍 위치') && v132Editor.includes('📅 날짜') && /const EMOJIS = \[/.test(v132Editor));
 check('v1.32.0 — iOS PWA 입력 16px·touch-action·확대 제스처 차단', /\.app-body input,[\s\S]{0,120}font-size: 16px/.test(v132Css)
   && /touch-action: manipulation;/.test(v132Css) && /gesturestart/.test(v132App) && /gesturestart/.test(v132Editor) === false);
-check('v1.32.0 — sw.js 글꼴 7종 프리캐시·버전', ['TipMyeongjo', 'TipBlack', 'TipRound', 'TipBrush', 'TipPixel', 'TipMono', 'TipGowun']
-  .every((name) => read('sw.js').includes(`./vendor/fonts/${name}.woff2`)) && read('sw.js').includes('tip-v1.32.0'));
+check('v1.32.0 — sw.js 글꼴 7종 프리캐시', ['TipMyeongjo', 'TipBlack', 'TipRound', 'TipBrush', 'TipPixel', 'TipMono', 'TipGowun']
+  .every((name) => read('sw.js').includes(`./vendor/fonts/${name}.woff2`)) && read('sw.js').includes(`tip-v${VERSION}`));
 check('v1.32.0 — README 버전·기능', read('README.md').includes('| v1.32.0 |') && read('README.md').includes('포토 스티커')
   && read('README.md').includes('여백') && read('README.md').includes('오프라인 글꼴'));
 check('v1.32.0 — 전용 E2E 가 실제로 눌러 본다', /v1\.32\.0 — 20% 축소 \+ 화이트 배경이면 귀퉁이가 흰색/.test(v132E2e)
@@ -2780,6 +2785,89 @@ check('v1.32.0 — 전용 E2E 가 실제로 눌러 본다', /v1\.32\.0 — 20% �
   && /v1\.32\.0 — 그리기 탭은 펜·형광펜·지우개만/.test(v132E2e)
   && /v1\.32\.0 — 390px 모든 input·select·textarea 16px 이상/.test(v132E2e)
   && /v1\.32\.0 — 390px 모든 탭 가로 넘침 0/.test(v132E2e));
+
+/* ================================================================
+   v1.33.0 — Rectangle 식 창 분할 23가지 · 전용 단축키 · 메뉴 막대 아이콘 7종
+   ================================================================ */
+
+const v133Snap = read('modules/window-snap/module.js');
+const v133Actions = read('js/snap-actions.js');
+const v133Settings = read('js/feature-settings.js');
+const v133Menubar = read('js/menubar.js');
+const v133App = read('js/app.js');
+const v133Geom = read('mac/src-tauri/src/snapgeom.rs');
+const v133Capture = read('mac/src-tauri/src/capture.rs');
+const v133MenubarRs = read('mac/src-tauri/src/menubar.rs');
+const v133E2e = read('tools/v133-e2e.mjs');
+const v133Css = read('css/app.css');
+
+check('v1.33.0 — 창 분할 모듈 버전·이름', /version: '1\.33\.0'/.test(v133Snap) && v133Snap.includes('Rectangle'));
+const v133ActionRows = (v133Actions.slice(v133Actions.indexOf('export const SNAP_ACTIONS'), v133Actions.indexOf('export function snapAction'))
+  .match(/\{ id: '[a-z-]+', label:/g) || []).length;
+check('v1.33.0 — 배치 23종 표(snap-actions)', v133ActionRows === 23, String(v133ActionRows));
+check('v1.33.0 — 8묶음(2분할·3분할·2:1·1:2·모서리·최대가운데·모니터·크기)',
+  ['halves', 'thirds', 'two-one', 'one-two', 'corners', 'size', 'monitor', 'tune'].every((id) => v133Actions.includes(`id: '${id}'`)));
+check('v1.33.0 — 기본 키(Q·W·E·A·S·Z·X·R·T·F·G·⏎·C·V·D·B·=·-·⌫)',
+  ["code: 'KeyQ'", "code: 'KeyW'", "code: 'KeyE'", "code: 'KeyA'", "code: 'KeyS'", "code: 'KeyZ'", "code: 'KeyX'",
+    "code: 'KeyR'", "code: 'KeyT'", "code: 'KeyF'", "code: 'KeyG'", "code: 'Enter'", "code: 'KeyC'", "code: 'KeyV'",
+    "code: 'KeyD'", "code: 'KeyB'", "code: 'Equal'", "code: 'Minus'", "code: 'Backspace'"].every((code) => v133Actions.includes(code)));
+check('v1.33.0 — 모듈 화면이 23장 카드와 단축키를 그린다', v133Snap.includes('SNAP_ACTIONS.map(card') || v133Snap.includes('.map(card)')
+  ? v133Snap.includes('snap-card') && v133Snap.includes('snapShortcutLabel') && v133Snap.includes('snap_active_window')
+  : false);
+check('v1.33.0 — Rust 좌표는 순수 함수(snapgeom) + 단위 시험', v133Geom.includes('pub fn layout_frame') && v133Geom.includes('mod tests')
+  && v133Geom.includes('#[test]') && v133Geom.includes('thirds_tile_the_area_without_gap')
+  && v133Geom.includes('corners_are_quarters') && v133Geom.includes('monitor_move_keeps_the_ratio'));
+check('v1.33.0 — 좌표 경계를 한 번만 반올림(틈·겹침 0)', v133Geom.includes('pub fn edges') && v133Geom.includes('round()')
+  && v133Geom.includes('pub struct Edges'));
+check('v1.33.0 — 가운데 75% · 10% 미세 조절 · 화면 비율 모니터 이동',
+  /CENTER_RATIO: f64 = 0\.75/.test(v133Geom) && /STEP_RATIO: f64 = 0\.10/.test(v133Geom) && v133Geom.includes('pub fn move_between'));
+check('v1.33.0 — 화면마다 visibleFrame(메뉴 막대·Dock 제외)', v133Capture.includes('fn screen_areas')
+  && v133Capture.includes('visibleFrame()') && v133Capture.includes('primary_height'));
+check('v1.33.0 — 되돌리기는 창마다 한 칸 기록(SNAP_HISTORY)', v133Capture.includes('SNAP_HISTORY')
+  && v133Capture.includes('fn snap_history_put') && v133Capture.includes('"restore"'));
+check('v1.33.0 — 모니터 이동·되돌리기·23배치를 snap 이 처리', v133Capture.includes('"next-monitor" | "prev-monitor"')
+  && v133Capture.includes('snapgeom::layout_frame') && v133Capture.includes('snapgeom::neighbor_screen'));
+check('v1.33.0 — 메뉴 막대 아이콘 7종 정의', (v133MenubarRs.match(/\("(window-snap|calendar|clipboard-history|snippets|timer|voice-recorder|shelf)",/g) || []).length === 7);
+check('v1.33.0 — 아이콘을 누르면 바로 드롭다운(새 창 없음)', v133MenubarRs.includes('show_menu_on_left_click(true)'));
+check('v1.33.0 — 재시작 없이 만들고 없앤다', v133MenubarRs.includes('remove_tray_by_id') && v133MenubarRs.includes('TrayIconBuilder::with_id'));
+check('v1.33.0 — 타이머 남은 시간·REC 를 아이콘 옆에', v133MenubarRs.includes('pub fn clock_text') && v133MenubarRs.includes('"timer"')
+  && v133MenubarRs.includes('"REC"') && v133MenubarRs.includes('fn refresh_titles'));
+check('v1.33.0 — 아이콘·메뉴 처리에서 앱을 끝내지 않는다', !/app\.exit\(/.test(v133MenubarRs));
+check('v1.33.0 — 메뉴 항목은 화면이 정하고 Rust 는 그린다(menubar_sync)',
+  v133MenubarRs.includes('pub fn menubar_sync') && v133MenubarRs.includes('pub struct Entry') && v133MenubarRs.includes('pub struct MenuSpec'));
+check('v1.33.0 — 템플릿 아이콘 7장 동봉', ['snap', 'calendar', 'clipboard', 'snippets', 'timer', 'voice', 'shelf']
+  .every((name) => exists(`mac/src-tauri/icons/menubar/${name}.png`))
+  && v133MenubarRs.includes('include_bytes!("../icons/menubar/snap.png")'));
+check('v1.33.0 — 메뉴 막대에 켤 7종 설정 저장', v133Menubar.includes("tip.menubarIcons.v1") && v133Menubar.includes('MENUBAR_MODULES')
+  && v133App.includes('menubarIconsSection') && v133App.includes('startMenubar('));
+check('v1.33.0 — 메뉴 항목으로 복사·타이머·녹음이 실제로 동작', v133Menubar.includes("'tip://menubar'")
+  && v133Menubar.includes('clipboard_copy') && v133Menubar.includes('startTimer') && v133Menubar.includes('voice_toggle'));
+const v133PrefixBlock = v133Settings.slice(v133Settings.indexOf('export const SNAP_PREFIXES'), v133Settings.indexOf('export const DEFAULT_SNAP_PREFIX'));
+const v133PrefixRows = (v133PrefixBlock.match(/short: '/g) || []).length;
+check('v1.33.0 — 창 분할 전용 조합 5가지(⌃⌥ 기본)', v133PrefixRows === 5
+  && v133PrefixBlock.includes("short: '⌃⌥'") && v133Settings.includes("DEFAULT_SNAP_PREFIX = 'Control+Alt'"),
+  String(v133PrefixRows));
+check('v1.33.0 — 동작마다 키 지정·해제·기본값 복원', v133Settings.includes('export function setSnapKey')
+  && v133Settings.includes('export function clearSnapKey') && v133Settings.includes('export function resetSnapShortcuts'));
+check('v1.33.0 — 겹치는 키는 등록하지 않는다', v133Settings.includes('export function snapOwner')
+  && v133Settings.includes("reason: 'duplicate'"));
+check('v1.33.0 — 창 분할 단축키가 모듈 단축키와 분리 저장', v133Settings.includes("const SNAP_KEY = 'tip.snapShortcuts.v1'")
+  && v133Settings.includes('globalShortcutEntries') && v133Settings.includes('snapShortcutEntries'));
+check('v1.33.0 — 예전 snap:* 직접 조합을 새 저장소로 옮긴다', v133Settings.includes('ensureSnapShortcuts')
+  && v133Settings.includes("tip.shortcutMigration.v1330"));
+check('v1.33.0 — 설정 화면에 창 분할 표·메뉴 막대 7종', v133App.includes('function snapShortcutSection')
+  && v133App.includes('snap-set-row') && v133App.includes('모듈 아이콘 7종') && v133App.includes('menubar-row'));
+check('v1.33.0 — 설정에서 키를 누르면 그 키로 바뀐다', v133App.includes('function patchSnapRow') && v133App.includes('setSnapKey(action.id, event.code)'));
+check('v1.33.0 — 임시 보관함 목록이 메뉴 막대에 보인다', read('js/notch.js').includes('tip.shelf.summary.v1') && read('js/notch.js').includes('tip://shelf-changed'));
+check('v1.33.0 — 카드 그리드 CSS', v133Css.includes('.snap-board-row') && v133Css.includes('.snap-mini-part') && v133Css.includes('.snap-set-key'));
+check('v1.33.0 — README 버전·기능', read('README.md').includes('| v1.33.0 |') && read('README.md').includes('Rectangle')
+  && read('README.md').includes('메뉴 막대'));
+check('v1.33.0 — 전용 E2E 가 실제로 눌러 본다',
+  v133E2e.includes('v1.33.0 — 배치 카드 23장이 모두 있고 빠진 것·중복이 없음')
+  && v133E2e.includes('v1.33.0 — 카드 23장을 누르면 23가지 배치가 그대로 전달')
+  && v133E2e.includes('v1.33.0 — 겹치는 키는 저장되지 않음')
+  && v133E2e.includes('v1.33.0 — 7종을 모두 켜면 icons 7개')
+  && v133E2e.includes('v1.33.0 — 390px 창 분할 화면 가로 넘침 0'));
 
 /* ------------------------------ 결과 ------------------------------ */
 

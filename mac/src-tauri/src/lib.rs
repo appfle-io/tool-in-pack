@@ -25,6 +25,8 @@ use tauri::{
 };
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
+mod menubar;
+mod snapgeom;
 mod apps;
 mod autostart;
 mod capture;
@@ -952,7 +954,7 @@ fn open_external_url(url: String) -> Result<(), String> {
 }
 
 /// 화면에 짧은 안내를 띄운다 — 메인 창이 듣는다(js/app.js).
-fn emit_toast(app: &AppHandle, message: &str) {
+pub(crate) fn emit_toast(app: &AppHandle, message: &str) {
     let _ = app.emit("tip://toast", message.to_string());
 }
 
@@ -2268,6 +2270,11 @@ pub fn run() {
             clip::clipboard_add_text,
             clip::clipboard_add_image,
             clip::clipboard_restore,
+            // v1.33.0 — 메뉴 막대 모듈별 아이콘 7종(켜기/끄기·메뉴 내용·타이머·REC)
+            menubar::menubar_sync,
+            menubar::menubar_timer,
+            menubar::menubar_refresh,
+            menubar::menubar_icons,
             media::media_state,
             media::media_control,
             media::calendar_today,
@@ -2379,6 +2386,9 @@ pub fn run() {
 
             // v1.12.0 — 클립보드 히스토리 감시(기기 안에서만)와 기본 전역 단축키.
             clip::start(handle.clone());
+            // v1.33.0 — 메뉴 막대 모듈 아이콘 7종: 메뉴 항목 처리기와 1초 시계(타이머·REC).
+            // 켜 둔 아이콘은 화면(js/menubar.js)이 menubar_sync 로 알려 줄 때 만들어진다.
+            menubar::init(&handle);
             // v1.17.1 — 노치 커서 감시는 늘 돈다. '마우스를 올려서 열기'를 꺼 둔 사람도
             // 펼친 판 밖으로 커서가 나가거나 다른 앱으로 옮겨 가면 접혀야 한다.
             start_hover_watch(handle.clone());

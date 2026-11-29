@@ -4222,6 +4222,113 @@ body.is-dragging .module-card:not(.is-dragging) { cursor: grabbing; }
 .snap-label { font-size: 12px; font-weight: 650; }
 .snap-key { font-size: 12px; color: var(--muted-2); }
 
+/* v1.33.0 — Rectangle 식 23가지 배치 카드 */
+.snap-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.snap-head .v16-note { margin: 0; }
+.snap-perm {
+  flex: none;
+  font-size: 12px;
+  line-height: 18px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  color: var(--muted-2);
+}
+.snap-perm.is-ok { color: var(--accent-ink); border-color: var(--accent); }
+.snap-board { display: flex; flex-direction: column; gap: 12px; }
+.snap-board-group { display: flex; flex-direction: column; gap: 6px; }
+.snap-group-head { display: flex; align-items: baseline; gap: 6px; }
+.snap-group-title { margin: 0; font-size: 12px; font-weight: 700; color: var(--muted); }
+.snap-group-hint { font-size: 12px; color: var(--muted-2); }
+.snap-board-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 6px; }
+.snap-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 7px 8px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.snap-card:hover { border-color: var(--accent); }
+.snap-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.snap-card:disabled { opacity: 0.45; cursor: default; }
+.snap-mini {
+  position: relative;
+  flex: none;
+  width: 26px;
+  height: 18px;
+  border-radius: 3px;
+  border: 1px solid var(--line-strong);
+  background: var(--card-2);
+  overflow: hidden;
+}
+.snap-mini-part { position: absolute; background: var(--accent); opacity: 0.85; }
+.snap-mini-glyph {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-color: transparent;
+  background: var(--accent-soft);
+  font-size: 13px;
+  color: var(--accent-ink);
+}
+.snap-card-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.snap-card-label { font-size: 12px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.snap-card-key { font-size: 12px; color: var(--muted-2); }
+.snap-card-key.is-off { color: var(--muted-2); opacity: 0.7; }
+
+/* 설정 — 창 분할 단축키 표 */
+.snap-set-group { margin-top: 10px; }
+.snap-set-group:first-of-type { margin-top: 0; }
+.snap-set-title { margin: 0 0 4px; font-size: 12px; font-weight: 700; color: var(--muted); }
+.snap-set-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 4px 0;
+  border-top: 1px solid var(--line);
+}
+.snap-set-group .snap-set-row:first-of-type { border-top: none; }
+.snap-set-name { flex: 1; min-width: 0; font-size: 12px; }
+.snap-set-row .snap-mini { width: 22px; height: 16px; }
+.snap-set-key {
+  flex: none;
+  min-width: 74px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--card-2);
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.snap-set-key:hover { border-color: var(--accent); }
+.snap-set-key.is-off { color: var(--muted-2); }
+.snap-set-key.is-capture { border-color: var(--accent); color: var(--accent-ink); }
+.snap-set-key:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.snap-set-clear {
+  flex: none;
+  padding: 4px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.snap-set-clear:disabled { opacity: 0.45; cursor: default; }
+.snap-set-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+
 /* ---------- 파일 일괄 이름 변경 ---------- */
 .rn-rules { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
 .rn-row { display: flex; align-items: center; gap: 8px; font-size: 12px; }

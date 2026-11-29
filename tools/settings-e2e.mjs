@@ -711,13 +711,14 @@ await page.waitForTimeout(150);
 // v1.22.0 — 기본 단축키는 녹음(R) 하나였다. v1.29.0 부터 대면(M)·화상(O)까지 세 줄이지만,
 // 목록 줄에는 대표 칩 하나 + '+2' 로 보인다. (노치 숨기기 H 는 모듈이 아니라 목록에 없다.)
 const defaultShortcuts = await page.locator('.sheet-module-row .module-shortcut').count();
-check('모듈 — 기본 단축키는 녹음 하나', defaultShortcuts === 1, String(defaultShortcuts));
+// v1.33.0 — 창 분할도 기본 단축키(⌃⌥ 계열 23종)를 갖게 되어 두 모듈이다.
+check('모듈 — 기본 단축키가 있는 모듈 2개(녹음·창 분할)', defaultShortcuts === 2, String(defaultShortcuts));
 const voiceChip = await page.locator('.sheet-module-row:has-text("녹음") .module-shortcut').first().textContent();
 check('모듈 — 녹음 줄에 대표 칩 +2', (voiceChip || '').includes('+2'), voiceChip);
 await page.click('.sheet-chip:has-text("단축키 있음만")');
 await page.waitForTimeout(150);
 const defaultFiltered = await page.locator('.sheet-module-row').count();
-check('모듈 — 단축키 있음만 필터(녹음 모듈 1개)', defaultFiltered === 1, String(defaultFiltered));
+check('모듈 — 단축키 있음만 필터(녹음·창 분할 2개)', defaultFiltered === 2, String(defaultFiltered));
 check('모듈 — 기본 단축키 모듈은 녹음', (await page.locator('.sheet-module-row').first().textContent()).includes('녹음'), (await page.locator('.sheet-module-row').first().textContent()).trim().slice(0, 20));
 await page.click('.sheet-chip:has-text("단축키 있음만")');
 await page.waitForTimeout(150);
@@ -767,10 +768,12 @@ await page.waitForTimeout(200);
 const firstRowText = await page.locator('.sheet-module-list .sheet-module-row').first().textContent();
 check('모듈 — 단축키 있는 모듈이 위로', firstRowText.includes('스티커') || firstRowText.includes('타이머') || firstRowText.includes('녹음'), firstRowText.trim().slice(0, 24));
 const badgeTexts = await page.locator('.sheet-module-row .module-shortcut').allTextContents();
-check('모듈 — 단축키 표시(⌃⇧S 등)', badgeTexts.length === 3 && badgeTexts.some((text) => text.includes('S')), JSON.stringify(badgeTexts));
+// v1.33.0 — 창 분할(←) 칩이 함께 보인다.
+check('모듈 — 단축키 표시(⌃⇧S 등)', badgeTexts.length === 4 && badgeTexts.some((text) => text.includes('S'))
+  && badgeTexts.some((text) => text.includes('←')), JSON.stringify(badgeTexts));
 await page.click('.sheet-chip:has-text("단축키 있음만")');
 await page.waitForTimeout(150);
-check('모듈 — 단축키 있음만 필터(3개)', (await page.locator('.sheet-module-row').count()) === 3, String(await page.locator('.sheet-module-row').count()));
+check('모듈 — 단축키 있음만 필터(4개)', (await page.locator('.sheet-module-row').count()) === 4, String(await page.locator('.sheet-module-row').count()));
 await page.click('.sheet-chip:has-text("단축키 있음만")');
 await page.waitForTimeout(150);
 
@@ -804,13 +807,25 @@ check('모듈 — 공통 조합 변경 저장', (await stored('tip.shortcutPrefi
 const recomposed = await lastCall('set_module_shortcuts');
 check('모듈 — 바뀐 조합으로 다시 등록', JSON.stringify((recomposed?.args.items || []).filter(([key]) => key === 'sticky:new')) === JSON.stringify([['sticky:new', 'Alt+Shift+KeyS']]), JSON.stringify(recomposed && recomposed.args.items));
 
-// 창 분할 — 권장 단축키 채우기
+// 창 분할 (v1.33.0) — 전용 조합 + 23줄 표. 기본값 복원 버튼이 전용 저장소를 되돌린다.
 await page.click('.sheet-module-row:has-text("창 분할")');
-await page.waitForTimeout(150);
-await page.click('.sheet-reset');
-await page.waitForTimeout(300);
+await page.waitForTimeout(200);
+check('모듈 — 창 분할은 전용 단축키 표 23줄', (await page.locator('.snap-set-row').count()) === 23,
+  String(await page.locator('.snap-set-row').count()));
+check('모듈 — 창 분할 전용 조합 기본값 ⌃⌥', (await page.locator('.snap-prefix-select').inputValue()) === 'Control+Alt');
+await page.click('.sheet-module-row:has-text("창 분할")').catch(() => {});
+await page.click('.snap-reset');
+await page.waitForTimeout(320);
+const snapStore = await stored('tip.snapShortcuts.v1');
+check('모듈 — 창 분할 기본값 복원(⌃⌥ + 23키)', snapStore && snapStore.prefix === 'Control+Alt'
+  && Object.keys(snapStore.keys || {}).length === 23 && snapStore.keys['left'] === 'ArrowLeft',
+  JSON.stringify(snapStore && Object.keys(snapStore.keys || {})));
 const extras = await stored('tip.shortcutExtra.v1');
-check('모듈 — 창 분할 권장 단축키 6개', extras && extras['snap:left'] === 'Control+Alt+ArrowLeft' && Object.keys(extras).length === 6, JSON.stringify(extras && Object.keys(extras)));
+check('모듈 — 창 분할 단축키는 옛 extras 에 남지 않는다',
+  !extras || !Object.keys(extras).some((key) => key.startsWith('snap:')), JSON.stringify(extras || {}));
+const snapRegistered = await lastCall('set_module_shortcuts');
+check('모듈 — 창 분할 23키가 Rust 에 등록', ((snapRegistered?.args.items) || [])
+  .filter(([key]) => key.startsWith('snap:')).length === 23);
 
 /* ------------------------------ 녹음 모듈 (v1.22.0) ------------------------------ */
 

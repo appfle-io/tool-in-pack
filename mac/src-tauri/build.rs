@@ -35,6 +35,11 @@ const APP_COMMANDS: &[&str] = &[
     "clipboard_add_text",
     "clipboard_add_image",
     "clipboard_restore",
+    // 메뉴 막대 모듈 아이콘 7종 (v1.33.0) — 켜기/끄기·메뉴 내용·타이머·REC
+    "menubar_sync",
+    "menubar_timer",
+    "menubar_refresh",
+    "menubar_icons",
     // 미디어·캘린더
     "media_state",
     "media_control",

@@ -25,6 +25,13 @@ import {
   applyModuleValues, filesNoticePending, markFilesNoticeShown, NOTCH_TOGGLE_KEY, NOTCH_TOGGLE_LETTER,
 } from './feature-settings.js';
 import { listSnippets } from './snippets.js';
+// v1.33.0 — 메뉴 막대 모듈별 아이콘 7종 + 창 분할 전용 단축키
+import { startMenubar, getMenubarIcons, applyMenubarIcon, menubarIconCount, MENUBAR_MODULES } from './menubar.js';
+import {
+  SNAP_PREFIXES, getSnapPrefix, setSnapPrefix, getSnapKeys, setSnapKey, clearSnapKey,
+  resetSnapShortcuts, snapShortcutLabel, prettyAccelerator,
+} from './feature-settings.js';
+import { SNAP_ACTIONS, SNAP_GROUPS } from './snap-actions.js';
 import { tickTimer, alertTimerDone, timerState } from './timer-store.js';
 import { recordRecent, recentIds, getRecentEnabled, setRecentEnabled, clearRecent } from './recent.js';
 import { takeContinue } from './continue.js';
@@ -1513,7 +1520,7 @@ function startQuickbarDrag(event, row, handle, save) {
 /* --------------------------- 앱 업데이트 (v1.10.0) --------------------------- */
 
 /** 현재 버전 — sw.js 의 CACHE_VERSION·mac/Cargo.toml 과 함께 올린다. */
-const APP_VERSION = '1.32.0';
+const APP_VERSION = '1.33.0';
 
 /* v1.32.0 — iOS PWA 헛확대 방지: 페이지 전체에서 두 손가락 확대 제스처를 막는다.
    편집·서명·스캔 캔버스는 각자 touch-action: none 으로 한 손가락 그리기를 살린다. */
@@ -1565,6 +1572,41 @@ function menuBarSection() {
       toggle,
     ]),
     quickbarOpacityRow(),
+  ]);
+}
+
+/** v1.33.0 — 모듈별 메뉴 막대 아이콘 7종 On/Off.
+ *  켜면 그 모듈의 작은 아이콘이 메뉴 막대에 붙고, 누르면 새 창 없이 바로 아래 메뉴가 열린다.
+ *  값의 주인은 화면(localStorage)이고 js/menubar.js 가 Rust 로 밀어 준다(재시작 없음). */
+function menubarIconsSection(rerenderSheet) {
+  if (!TAURI) return el('div', { class: 'sheet-section mb-section menubar-icons-section' });
+  const icons = getMenubarIcons();
+  const rows = MENUBAR_MODULES.map((item) => {
+    const toggle = sheetSwitch(icons[item.id], item.label, (next) => {
+      applyMenubarIcon(item.id, next);
+      toast(next ? `메뉴 막대에 '${item.label}' 아이콘을 붙였습니다` : `메뉴 막대에서 '${item.label}' 아이콘을 뺐습니다`);
+      if (rerenderSheet) rerenderSheet();
+    });
+    return el('div', { class: 'mb-row menubar-row' }, [
+      el('span', { class: 'mb-label' }, [
+        el('b', { text: item.label }),
+        el('i', { class: 'notch-hint', text: item.hint }),
+      ]),
+      toggle,
+    ]);
+  });
+
+  return el('div', { class: 'sheet-section mb-section menubar-icons-section' }, [
+    el('h3', { text: '모듈 아이콘 7종' }),
+    el('p', {
+      class: 'mb-note',
+      text: '켜면 화면 위 메뉴 막대에 그 모듈의 작은 아이콘이 붙습니다(기본은 모두 꺼짐). 아이콘을 누르면 새 창 없이 바로 아래 메뉴가 열리고, 항목을 누르면 그 자리에서 실행됩니다. 타이머는 남은 시간이, 녹음 중에는 REC 가 아이콘 옆에 표시됩니다.',
+    }),
+    ...rows,
+    el('p', {
+      class: 'op-note',
+      text: `지금 켜 둔 아이콘은 ${menubarIconCount()}개입니다. 바꾸면 바로 적용되고 앱을 다시 켤 필요가 없습니다.`,
+    }),
   ]);
 }
 
@@ -2683,6 +2725,7 @@ function menuNotchTab(render) {
   parts.push(notchWidgetSection(render));
   parts.push(calendarFilterSection());
   parts.push(menuBarSection());
+  parts.push(menubarIconsSection(render));
   return parts;
 }
 
@@ -3001,6 +3044,164 @@ function actionLabel(actionKey) {
   return actionKey;
 }
 
+/** 창 분할 단축키 이름 — 중복 안내에 쓴다. */
+function snapActionName(actionKey) {
+  const id = String(actionKey || '').slice(5);
+  const found = SNAP_ACTIONS.find((action) => action.id === id);
+  return found ? `창 분할 · ${found.label}` : actionLabel(actionKey);
+}
+
+/** 창 분할 단축키 표 — 전용 조합 하나 + 동작 23종의 키.
+ *  v1.33.0 — 모듈 단축키(공통 조합 + 한 글자)와 완전히 분리한다. 키 칸을 누르고 원하는 키를
+ *  한 번 누르면 그 동작의 단축키가 된다(충돌 검사·해제·기본값 복원 포함). */
+function snapShortcutSection(render) {
+  const prefix = getSnapPrefix();
+  const prefixInfo = SNAP_PREFIXES.find((item) => item.id === prefix) || SNAP_PREFIXES[0];
+
+  const select = el('select', {
+    class: 'pt-input sheet-select snap-prefix-select',
+    'aria-label': '창 분할 전용 조합',
+  });
+  SNAP_PREFIXES.forEach(({ id, label, short }) => {
+    const option = el('option', { value: id, text: `${short}  ${label}` });
+    if (id === prefix) option.selected = true;
+    select.append(option);
+  });
+
+  let busy = false;
+  select.addEventListener('change', async () => {
+    if (busy) return;
+    busy = true;
+    setSnapPrefix(select.value);
+    const failures = await syncShortcuts();
+    busy = false;
+    render();
+    toast(failures.length
+      ? `조합을 바꿨지만 ${failures.length}개는 등록하지 못했습니다. 다른 조합도 써 보세요`
+      : `창 분할 단축키 조합을 ${prettyShortcut(select.value)} 로 바꿨습니다`);
+  });
+
+  const groups = SNAP_GROUPS.map((group) => {
+    const items = SNAP_ACTIONS.filter((action) => action.group === group.id);
+    if (!items.length) return null;
+    const rows = items.map((action) => patchSnapRow(action, render));
+    return el('div', { class: 'snap-set-group' }, [
+      el('h4', { class: 'snap-set-title', text: group.label }),
+      ...rows,
+    ]);
+  }).filter(Boolean);
+
+  const reset = el('button', {
+    class: 'primary-btn ghost snap-reset',
+    type: 'button',
+    text: '기본값 복원 (⌃⌥ + Rectangle 기본 키)',
+  });
+  reset.addEventListener('click', async () => {
+    resetSnapShortcuts();
+    const failures = await syncShortcuts();
+    render();
+    toast(failures.length ? `일부 단축키를 등록하지 못했습니다(${failures.length}개)` : '창 분할 단축키를 기본값으로 되돌렸습니다');
+  });
+
+  return el('div', { class: 'sheet-section mb-section snap-set-section' }, [
+    el('h3', { text: '창 분할 단축키' }),
+    el('p', {
+      class: 'mb-note',
+      text: '창 분할은 다른 모듈 단축키와 따로 움직입니다. 아래 조합 + 키 하나이고, 키 칸을 누른 뒤 원하는 키를 한 번 누르면 바뀝니다. 다른 동작이 쓰는 조합이면 등록되지 않습니다.',
+    }),
+    el('div', { class: 'mb-row' }, [
+      el('span', { class: 'mb-label' }, [
+        el('b', { text: '전용 조합' }),
+        el('i', { class: 'notch-hint', text: `지금 예: ${prefixInfo.short}${SNAP_ACTIONS[0].key}` }),
+      ]),
+      select,
+    ]),
+    ...groups,
+    el('div', { class: 'snap-set-actions' }, [reset]),
+    el('p', {
+      class: 'op-note',
+      text: '기본은 Rectangle 과 같습니다. 반쪽은 방향키, 1/3 은 Q·W·E, 2:1 은 A·S, 1:2 는 Z·X, 모서리는 R·T·F·G, 최대화 ⏎, 가운데 C·V, 모니터 D·B, 크기 =·-, 되돌리기 ⌫.',
+    }),
+  ]);
+}
+
+/** 표 한 줄 — 미리보기 · 이름 · 키 칸 · 해제. */
+function patchSnapRow(action, render) {
+  const accelerator = snapShortcutLabel(action.id);
+  const button = el('button', {
+    class: `snap-set-key${accelerator ? '' : ' is-off'}`,
+    type: 'button',
+    text: accelerator || '없음',
+    'aria-label': `${action.label} 단축키, 눌러서 새 키 지정`,
+  });
+
+  const clear = el('button', {
+    class: 'snap-set-clear',
+    type: 'button',
+    text: '해제',
+    'aria-label': `${action.label} 단축키 해제`,
+  });
+  clear.disabled = !accelerator;
+  clear.addEventListener('click', async () => {
+    clearSnapKey(action.id);
+    await syncShortcuts();
+    render();
+    toast(`${action.label} 단축키를 껐습니다`);
+  });
+
+  let capturing = false;
+  const finish = () => {
+    capturing = false;
+    document.removeEventListener('keydown', onKey, true);
+    button.classList.remove('is-capture');
+    button.textContent = snapShortcutLabel(action.id) || '없음';
+    button.classList.toggle('is-off', !snapShortcutLabel(action.id));
+  };
+  const onKey = async (event) => {
+    if (!capturing) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.code === 'Escape') { finish(); return; }
+    // 수식키만 누른 것은 기다린다.
+    if (/^(Control|Alt|Shift|Meta)(Left|Right)$/.test(event.code)) return;
+    const result = setSnapKey(action.id, event.code);
+    finish();
+    if (!result.ok) {
+      if (result.reason === 'duplicate') {
+        toast(`${prettyAccelerator(result.accelerator)} 는 ${snapActionName(result.owner)} 이(가) 쓰고 있습니다`);
+      } else {
+        toast('그 키는 단축키로 쓸 수 없습니다');
+      }
+      return;
+    }
+    const failures = await syncShortcuts();
+    render();
+    toast(failures.length ? `${action.label} 키를 저장했지만 등록하지 못했습니다` : `${action.label} → ${prettyAccelerator(result.accelerator)}`);
+  };
+
+  button.addEventListener('click', () => {
+    if (capturing) { finish(); return; }
+    capturing = true;
+    button.classList.add('is-capture');
+    button.textContent = '키를 누르세요';
+    document.addEventListener('keydown', onKey, true);
+  });
+
+  const mini = action.rect
+    ? el('span', { class: 'snap-mini', 'aria-hidden': 'true' }, el('span', {
+      class: 'snap-mini-part',
+      style: `left:${action.rect[0] * 100}%;top:${action.rect[1] * 100}%;width:${action.rect[2] * 100}%;height:${action.rect[3] * 100}%`,
+    }))
+    : el('span', { class: 'snap-mini snap-mini-glyph', 'aria-hidden': 'true', text: action.glyph || '·' });
+
+  return el('div', { class: 'snap-set-row', 'data-snap': action.id }, [
+    mini,
+    el('span', { class: 'snap-set-name', text: action.label }),
+    button,
+    clear,
+  ]);
+}
+
 function moduleTab(moduleId, render) {
   const mod = getModule(moduleId);
   if (!mod) {
@@ -3021,37 +3222,20 @@ function moduleTab(moduleId, render) {
     el('p', { class: 'sheet-tab-note', text: `이 화면의 설정은 ${mod.name} 하나에만 적용됩니다.` }),
   ];
 
-  const actions = actionsFor(moduleId);
-  const shortcutRows = actions.map((action) => shortcutRow(action, render));
-  parts.push(el('div', { class: 'sheet-section mb-section' }, [
-    el('h3', { text: '전역 단축키' }),
-    el('p', {
-      class: 'mb-note',
-      text: `공통 조합(${prettyShortcut(getShortcutPrefix())}) + 영문·숫자 한 글자(A~Z, 0~9)입니다. 글자를 바꾸면 바로 등록되고, 다른 모듈이 쓰는 글자는 등록되지 않습니다.`,
-    }),
-    ...shortcutRows,
-  ]));
-
   if (moduleId === 'window-snap') {
-    parts.push(el('div', { class: 'sheet-section' }, el('button', {
-      class: 'sheet-reset',
-      type: 'button',
-      text: '권장 단축키 채우기 (⌃⌥ + 방향키)',
-      onclick: async () => {
-        const table = {
-          'snap:left': 'Control+Alt+ArrowLeft',
-          'snap:right': 'Control+Alt+ArrowRight',
-          'snap:top': 'Control+Alt+ArrowUp',
-          'snap:bottom': 'Control+Alt+ArrowDown',
-          'snap:max': 'Control+Alt+Enter',
-          'snap:center': 'Control+Alt+KeyC',
-        };
-        Object.entries(table).forEach(([key, accelerator]) => setShortcut(key, accelerator));
-        const failures = await syncShortcuts();
-        render();
-        toast(failures.length ? `일부 단축키를 등록하지 못했습니다: ${failures[0].accelerator}` : '권장 단축키를 채웠습니다');
-      },
-    })));
+    // v1.33.0 — 창 분할은 전역 단축키(공통 조합 + 한 글자)가 아니라 전용 조합 + 키 하나를 쓴다.
+    parts.push(snapShortcutSection(render));
+  } else {
+    const actions = actionsFor(moduleId);
+    const shortcutRows = actions.map((action) => shortcutRow(action, render));
+    parts.push(el('div', { class: 'sheet-section mb-section' }, [
+      el('h3', { text: '전역 단축키' }),
+      el('p', {
+        class: 'mb-note',
+        text: `공통 조합(${prettyShortcut(getShortcutPrefix())}) + 영문·숫자 한 글자(A~Z, 0~9)입니다. 글자를 바꾸면 바로 등록되고, 다른 모듈이 쓰는 글자는 등록되지 않습니다.`,
+      }),
+      ...shortcutRows,
+    ]));
   }
 
   const options = valuesFor(moduleId);
@@ -3758,6 +3942,13 @@ if (TAURI && window.__TAURI__.event) {
     // 저장해 둔 '메뉴 막대에 표시' 값을 앱이 켜질 때 트레이에 반영한다.
     window.__TAURI__.core.invoke('set_tray_visible', { visible: getMenuBarVisible() })
       .catch((error) => console.warn('[TIP] tray visible:', error));
+
+    // v1.33.0 — 모듈별 메뉴 막대 아이콘 7종: 켜 둔 아이콘과 그 메뉴를 Rust 에 밀고,
+    // 메뉴에서 오는 신호(복사·열기·타이머·녹음)를 이 창이 처리한다.
+    startMenubar({
+      toast,
+      openSettings: (moduleId) => { openSheet('shortcuts', moduleId || null); },
+    });
 
     // 노치 아일랜드 사용 여부·마우스 오버·빠른 실행 단축키도 저장값을 Rust 에 밀어 준다(v1.12.0).
     if (getNotchSettings().enabled) {

@@ -9,6 +9,8 @@
  * (Rust 는 등록만 하고 저장하지 않는다 — 화면을 지우면 단축키도 함께 사라진다).
  */
 
+import { SNAP_ACTIONS, snapShortcutKey } from './snap-actions.js';
+
 const VALUES_KEY = 'tip.featureValues.v1';
 
 /** 시스템 명령 9종 — 설정과 검색이 함께 쓴다. */
@@ -273,6 +275,180 @@ function writeJson(key, value) {
   } catch { /* 저장하지 못하면 이번 실행에만 적용된다 */ }
 }
 
+/* ------------------------- 창 분할 전용 단축키 (v1.33.0) ------------------------- */
+
+/** 창 분할 단축키 저장소. 값 모양
+ *   { prefix: 'Control+Alt', keys: { left: 'ArrowLeft', right: 'ArrowRight', ... } }
+ * keys 에 없는 동작은 '단축키 없음'(꺼짐)이다. 지우면 꺼지고, 기본값 복원으로 되살린다. */
+const SNAP_KEY = 'tip.snapShortcuts.v1';
+const SNAP_MIGRATION_KEY = 'tip.shortcutMigration.v1330';
+
+/** 창 분할 전용 수식키 조합 — Rectangle 기본식(⌃⌥)부터 다섯 가지. */
+export const SNAP_PREFIXES = [
+  { id: 'Control+Alt', label: 'Control + Option', short: '⌃⌥' },
+  { id: 'Control+Alt+Command', label: 'Control + Option + Command', short: '⌃⌥⌘' },
+  { id: 'Control+Shift', label: 'Control + Shift', short: '⌃⇧' },
+  { id: 'Alt+Command', label: 'Option + Command', short: '⌥⌘' },
+  { id: 'Control+Command', label: 'Control + Command', short: '⌃⌘' },
+];
+export const DEFAULT_SNAP_PREFIX = 'Control+Alt';
+
+/** 단축키로 쓸 수 있는 키 — 기본 배치 23종이 쓰는 KeyboardEvent.code. */
+export const SNAP_KEY_CODES = [
+  'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown',
+  'KeyQ', 'KeyW', 'KeyE', 'KeyR', 'KeyT', 'KeyA', 'KeyS', 'KeyD', 'KeyF', 'KeyG',
+  'KeyZ', 'KeyX', 'KeyC', 'KeyV', 'KeyB',
+  'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9',
+  'Enter', 'Equal', 'Minus', 'Backspace', 'Space', 'BracketLeft', 'BracketRight',
+  'Semicolon', 'Quote', 'Comma', 'Period', 'Slash', 'Backslash',
+];
+
+function readSnapRaw() {
+  const saved = readJson(SNAP_KEY, null);
+  if (!saved || typeof saved !== 'object' || !saved.keys || typeof saved.keys !== 'object') return null;
+  return {
+    prefix: SNAP_PREFIXES.some((item) => item.id === saved.prefix) ? saved.prefix : DEFAULT_SNAP_PREFIX,
+    keys: { ...saved.keys },
+  };
+}
+
+function writeSnap(value) {
+  writeJson(SNAP_KEY, value);
+}
+
+/** 기본 배치 23종의 기본 키(Rectangle 식). */
+export function defaultSnapKeys() {
+  const keys = {};
+  SNAP_ACTIONS.forEach((action) => { keys[action.id] = action.code; });
+  return keys;
+}
+
+/** v1.32 이하의 'snap:*' 직접 조합(권장 단축키 채우기)을 새 저장소로 옮긴다 — 한 번만. */
+function ensureSnapShortcuts() {
+  let migrated = false;
+  try { migrated = localStorage.getItem(SNAP_MIGRATION_KEY) === '1'; } catch { return; }
+  if (migrated && readSnapRaw()) return;
+
+  const extras = { ...getShortcutExtras() };
+  const keys = defaultSnapKeys();
+  const prefixes = [];
+  SNAP_ACTIONS.forEach((action) => {
+    const key = `snap:${action.id}`;
+    const value = String(extras[key] || '').trim();
+    if (!value) return;
+    const match = value.match(/^(.*)\+(Key[A-Z]|Digit[0-9]|Arrow(?:Left|Right|Up|Down)|Enter|Equal|Minus|Backspace|Space)$/);
+    if (match) {
+      keys[action.id] = match[2];
+      prefixes.push(match[1]);
+    }
+    delete extras[key];
+  });
+  writeJson(EXTRA_KEY, extras);
+
+  let prefix = DEFAULT_SNAP_PREFIX;
+  // 예전에 정한 조합이 모두 같고 아는 조합이면 그대로 살린다.
+  if (prefixes.length && prefixes.every((item) => item === prefixes[0])) {
+    if (SNAP_PREFIXES.some((item) => item.id === prefixes[0])) prefix = prefixes[0];
+  }
+  if (!readSnapRaw()) writeSnap({ prefix, keys });
+  try {
+    localStorage.setItem(SNAP_MIGRATION_KEY, '1');
+  } catch { /* 다음 실행에 다시 시도한다 */ }
+}
+
+/** 창 분할 전용 수식키 조합. */
+export function getSnapPrefix() {
+  return (readSnapRaw() || { prefix: DEFAULT_SNAP_PREFIX }).prefix;
+}
+
+export function setSnapPrefix(prefix) {
+  if (!SNAP_PREFIXES.some((item) => item.id === prefix)) return false;
+  const current = readSnapRaw() || { prefix: DEFAULT_SNAP_PREFIX, keys: defaultSnapKeys() };
+  writeSnap({ prefix, keys: current.keys });
+  return true;
+}
+
+/** 동작 id → 저장된 키(code). 없으면 ''(꺼짐). */
+export function getSnapKeys() {
+  const stored = readSnapRaw();
+  return stored ? stored.keys : defaultSnapKeys();
+}
+
+/** 동작 하나의 지금 단축키 — 'Control+Alt+ArrowLeft' 꼴. 꺼져 있으면 ''. */
+export function snapAccelerator(id) {
+  const code = getSnapKeys()[id];
+  return code ? `${getSnapPrefix()}+${code}` : '';
+}
+
+/** 등록할 창 분할 단축키 목록 — Rust 에 그대로 넘긴다. */
+export function snapShortcutEntries() {
+  return SNAP_ACTIONS
+    .map((action) => [snapShortcutKey(action.id), snapAccelerator(action.id)])
+    .filter(([, accelerator]) => !!accelerator);
+}
+
+/** 동작 하나의 키를 바꾼다 — 겹치면 { ok:false, owner }. */
+export function setSnapKey(id, code) {
+  const value = String(code || '').trim();
+  if (!value) return { ok: false, reason: 'empty' };
+  if (!SNAP_KEY_CODES.includes(value)) return { ok: false, reason: 'invalid' };
+  const accelerator = `${getSnapPrefix()}+${value}`;
+  const owner = snapOwner(accelerator, id);
+  if (owner) return { ok: false, reason: 'duplicate', owner, accelerator };
+  const current = readSnapRaw() || { prefix: getSnapPrefix(), keys: {} };
+  writeSnap({ prefix: current.prefix, keys: { ...current.keys, [id]: value } });
+  return { ok: true, accelerator };
+}
+
+/** 동작 하나의 단축키를 끈다. */
+export function clearSnapKey(id) {
+  const current = readSnapRaw() || { prefix: getSnapPrefix(), keys: {} };
+  const keys = { ...current.keys };
+  delete keys[id];
+  writeSnap({ prefix: current.prefix, keys });
+  return keys;
+}
+
+/** 기본값으로 되돌린다 — 조합 ⌃⌥, 키 23종 모두. */
+export function resetSnapShortcuts() {
+  writeSnap({ prefix: DEFAULT_SNAP_PREFIX, keys: defaultSnapKeys() });
+  return getSnapKeys();
+}
+
+const SNAP_MODI = [
+  ['Control', '⌃'], ['Alt', '⌥'], ['Shift', '⇧'], ['Command', '⌘'],
+];
+const SNAP_CODE_LABEL = {
+  ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓',
+  Enter: '⏎', Equal: '=', Minus: '−', Backspace: '⌫', Space: 'Space',
+  BracketLeft: '[', BracketRight: ']', Semicolon: ';', Quote: "'",
+  Comma: ',', Period: '.', Slash: '/', Backslash: '\\',
+};
+
+/** accelerator 문자열을 사람이 읽는 짧은 꼴로 — 'Control+Alt+ArrowLeft' → '⌃⌥←'. */
+export function prettyAccelerator(accelerator) {
+  const parts = String(accelerator || '').split('+').filter(Boolean);
+  if (!parts.length) return '';
+  const code = parts.pop();
+  const mods = SNAP_MODI
+    .filter(([name]) => parts.includes(name))
+    .map(([, short]) => short)
+    .join('');
+  let label = SNAP_CODE_LABEL[code];
+  if (!label && /^Key[A-Z]$/.test(code)) label = code.slice(3);
+  if (!label && /^Digit[0-9]$/.test(code)) label = code.slice(5);
+  return `${mods}${label || code}`;
+}
+
+// v1.33.0 — 창 분할 단축키를 전용 저장소로 옮긴다(SNAP_KEY 초기화 뒤에 부른다).
+ensureSnapShortcuts();
+
+/** 화면에 보일 짧은 조합 — '⌃⌥←'. */
+export function snapShortcutLabel(id) {
+  const accelerator = snapAccelerator(id);
+  return accelerator ? prettyAccelerator(accelerator) : '';
+}
+
 /* ------------------------------ 기능 옵션 ------------------------------ */
 
 /** 화면이 고르는 값 — 모듈이 getFeatureValue 로 읽는다. */
@@ -409,8 +585,9 @@ ensureImageEditorLetter();
 // v1.31.0 — 영상 2종·텍스트 2종 단축키를 합쳐진 모듈로 옮긴다.
 ensureMergedLetters();
 
-/** 지금 실제로 등록할 단축키 — 글자(공통 조합과 합침) + 그대로 쓴 조합. */
-export function shortcutEntries() {
+/** 모듈·기능 단축키 — 공통 조합 + 한 글자(letters)와 직접 정한 조합(extras).
+ *  v1.33.0 부터 창 분할(snap:*)은 여기 넣지 않는다 — 전용 조합·전용 저장소를 쓴다. */
+export function globalShortcutEntries() {
   const prefix = getShortcutPrefix();
   const entries = [];
   Object.entries(getShortcutLetters()).forEach(([key, letter]) => {
@@ -418,16 +595,25 @@ export function shortcutEntries() {
     if (accelerator) entries.push([key, accelerator]);
   });
   Object.entries(getShortcutExtras()).forEach(([key, accelerator]) => {
-    if (String(accelerator || '').trim()) entries.push([key, String(accelerator).trim()]);
+    if (!key.startsWith('snap:') && String(accelerator || '').trim()) {
+      entries.push([key, String(accelerator).trim()]);
+    }
   });
   return entries;
 }
 
-/** 기능 id → 실제 accelerator. 글자가 먼저, 없으면 직접 정한 조합. */
+/** 지금 실제로 등록할 단축키 — 모듈·기능 + 창 분할 전용 23종. */
+export function shortcutEntries() {
+  return [...globalShortcutEntries(), ...snapShortcutEntries()];
+}
+
+/** 기능 id → 실제 accelerator.
+ *  창 분할은 전용 저장소, 나머지는 글자가 먼저·직접 정한 조합이 다음. */
 export function getShortcut(actionKey) {
+  if (String(actionKey).startsWith('snap:')) return snapAccelerator(String(actionKey).slice(5));
   const letter = getShortcutLetters()[actionKey];
   if (letter) return acceleratorForLetter(letter);
-  return getShortcutExtras()[actionKey] || '';
+  return (getShortcutExtras()[actionKey] || '');
 }
 
 /** v1.14.0 호환 — 전체 조합을 직접 넣는다(방향키처럼 글자가 아닌 것만). */
@@ -474,6 +660,15 @@ export function clearShortcut(actionKey) {
 export function shortcutOwner(accelerator, exceptKey) {
   const target = String(accelerator || '').trim();
   if (!target) return null;
+  const found = shortcutEntries().find(([key, value]) => key !== exceptKey && value === target);
+  return found ? found[0] : null;
+}
+
+/** 창 분할 단축키를 이미 쓰는 기능 — 창 분할끼리도, 모듈 단축키와도 겹치면 알려 준다. */
+export function snapOwner(accelerator, exceptId) {
+  const target = String(accelerator || '').trim();
+  if (!target) return null;
+  const exceptKey = snapShortcutKey(exceptId);
   const found = shortcutEntries().find(([key, value]) => key !== exceptKey && value === target);
   return found ? found[0] : null;
 }
@@ -577,16 +772,14 @@ export const MODULE_SETTINGS = {
     ],
     actions: [{ key: 'drag-ocr', label: '화면에서 글자 읽기', hint: '단축키를 누르고 화면을 드래그' }],
   },
+  // v1.33.0 — 창 분할은 전용 조합·전용 저장소를 쓴다. 동작 목록은 js/snap-actions.js 가 기준.
   'window-snap': {
     values: [],
-    actions: [
-      { key: 'snap:left', label: '왼쪽 절반', recommended: 'Control+Alt+ArrowLeft' },
-      { key: 'snap:right', label: '오른쪽 절반', recommended: 'Control+Alt+ArrowRight' },
-      { key: 'snap:top', label: '위쪽 절반', recommended: 'Control+Alt+ArrowUp' },
-      { key: 'snap:bottom', label: '아래쪽 절반', recommended: 'Control+Alt+ArrowDown' },
-      { key: 'snap:max', label: '최대화', recommended: 'Control+Alt+Enter' },
-      { key: 'snap:center', label: '가운데 70%', recommended: 'Control+Alt+KeyC' },
-    ],
+    actions: SNAP_ACTIONS.map((action) => ({
+      key: snapShortcutKey(action.id),
+      label: action.label,
+      snap: true,
+    })),
   },
   'bulk-rename': {
     values: [

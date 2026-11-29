@@ -1,6 +1,6 @@
 /* TIP app shell — precache the app shell and bump CACHE_VERSION on each deploy. */
 
-const CACHE_VERSION = 'tip-v1.32.0';
+const CACHE_VERSION = 'tip-v1.33.0';
 const APP_SHELL = [
   './',
   './index.html',
@@ -48,6 +48,9 @@ const APP_SHELL = [
   './js/snippets.js',
   './js/game-kit.js',
   './js/feature-settings.js',
+  // v1.33.0 — 창 분할 배치 표와 메뉴 막대 아이콘 다리
+  './js/snap-actions.js',
+  './js/menubar.js',
   './js/timer-store.js',
   './js/recent.js',
   './js/continue.js',

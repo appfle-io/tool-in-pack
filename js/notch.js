@@ -1466,6 +1466,22 @@ async function refreshCalendar() {
 
 const shelf = [];   // { id, file, url }
 
+/** v1.33.0 — 메뉴 막대 '임시 보관함' 아이콘에도 목록이 보이게 요약을 남긴다.
+ *  파일 자체는 이 창 메모리에만 있으므로 이름·종류만 적고, 메뉴에서 고르면 이 보관함을 연다. */
+function publishShelf() {
+  try {
+    localStorage.setItem('tip.shelf.summary.v1', JSON.stringify(
+      shelf.map((item) => ({ name: item.file.name, kind: item.file.type || '', size: item.file.size || 0 })),
+    ));
+  } catch { /* 저장하지 못하면 다음에 다시 적는다 */ }
+  try {
+    const tauri = window.__TAURI__;
+    if (tauri && tauri.event && typeof tauri.event.emit === 'function') {
+      Promise.resolve(tauri.event.emit('tip://shelf-changed', null)).catch(() => {});
+    }
+  } catch { /* 알리지 못해도 목록은 다음에 새로 그린다 */ }
+}
+
 function shelfCard() {
   const card = widgetCard('shelf', `
     <div class="wg-head">
@@ -1508,6 +1524,7 @@ const CONVERTERS = [
 ];
 
 function renderShelf() {
+  publishShelf();
   const list = panelEl.querySelector('#shelf-list');
   const count = panelEl.querySelector('#shelf-count');
   const card = panelEl.querySelector('.wg-shelf');
