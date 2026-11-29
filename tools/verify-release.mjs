@@ -2748,6 +2748,8 @@ check('v1.32.0 — 축소 여백 20~600% · 회전 -180~180 · 자유 이동', /
 check('v1.32.0 — 여백 배경 5종', ['blur', 'white', 'black', 'gradient', 'solid']
   .every((id) => new RegExp(`id: '${id}'`).test(v132Editor)) && /function drawBackground\(/.test(v132Editor));
 check('v1.32.0 — 모서리 둥글기·테두리', /rangeOpt\('모서리', 0, 160/.test(v132Editor) && /rangeOpt\('테두리', 0, 40/.test(v132Editor));
+check('v1.32.0 — 가운데 수평·수직 점선 자석 스냅', /function drawGuides\(/.test(v132Editor)
+  && /guides\.v = snapX/.test(v132Editor) && /function snapFrame\(/.test(v132Editor));
 check('v1.32.0 — 포토 스티커 5종 순환(사각→둥근→원→하트→별)', /PHOTO_SHAPE_ORDER = PHOTO_SHAPES\.map/.test(v132Editor)
   && /function cyclePhotoShape\(/.test(v132Editor) && /function drawPhotoSticker\(/.test(v132Editor)
   && /'heart'/.test(v132Editor) && /'star'/.test(v132Editor));

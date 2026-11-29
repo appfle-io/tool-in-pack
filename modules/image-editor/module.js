@@ -296,6 +296,9 @@ const module = {
     let frameDrag = null;
     let erasing = null;
     let compare = false;
+    /** 끌어 옮길 때 가운데에 붙었는지 — 점선 정렬선을 그린다. */
+    const guides = { v: false, h: false };
+    const SNAP = 0.014;
     let rafPending = 0;
     let controlId = 0;
     let fontsReady = false;
@@ -930,7 +933,7 @@ const module = {
       if (!frameActive()) {
         paintPhoto(context);
         drawOverlayDecor(context, outW, outH);
-        if (selection) drawSelection(context, outW, outH);
+        if (selection) { drawSelection(context, outW, outH); drawGuides(context, outW, outH); }
         return;
       }
       photoCanvas.width = outW;
@@ -970,7 +973,7 @@ const module = {
       }
 
       drawOverlayDecor(context, outW, outH);
-      if (selection) drawSelection(context, outW, outH);
+      if (selection) { drawSelection(context, outW, outH); drawGuides(context, outW, outH); }
     }
 
     /** 여백 배경 — 블러(원본 흐림)·화이트·블랙·그라데이션·단색. */
@@ -1713,10 +1716,45 @@ const module = {
       return null;
     }
 
-    /** 글자·스티커를 화면 픽셀만큼 옮긴다(프레임 좌표 0~1). */
+    /** 글자·스티커를 화면 픽셀만큼 옮긴다(프레임 좌표 0~1). 가운데에 가까우면 자석처럼 붙인다. */
     function moveOnCanvas(item, dxPx, dyPx) {
       item.x = Math.max(-0.2, Math.min(1.2, num(item.x, 0.5) + dxPx / Math.max(1, canvas.width)));
       item.y = Math.max(-0.2, Math.min(1.2, num(item.y, 0.5) + dyPx / Math.max(1, canvas.height)));
+      const snapX = Math.abs(num(item.x, 0.5) - 0.5) < SNAP;
+      const snapY = Math.abs(num(item.y, 0.5) - 0.5) < SNAP;
+      if (snapX) item.x = 0.5;
+      if (snapY) item.y = 0.5;
+      guides.v = snapX;
+      guides.h = snapY;
+    }
+
+    /** 사진 틀도 가운데에 붙으면 정렬선을 보여 준다. */
+    function snapFrame() {
+      const snapX = Math.abs(num(state.frame.x, 0)) < SNAP;
+      const snapY = Math.abs(num(state.frame.y, 0)) < SNAP;
+      if (snapX) state.frame.x = 0;
+      if (snapY) state.frame.y = 0;
+      guides.v = snapX;
+      guides.h = snapY;
+    }
+
+    /** 캔버스 가운데 수평·수직 점선. */
+    function drawGuides(context, outW, outH) {
+      if (!guides.v && !guides.h) return;
+      const unit = outW / 1000;
+      context.save();
+      context.strokeStyle = 'rgba(0,0,0,0.55)';
+      context.lineWidth = Math.max(2.5, 4 * unit);
+      context.setLineDash([]);
+      context.beginPath();
+      if (guides.v) { context.moveTo(outW / 2, 0); context.lineTo(outW / 2, outH); }
+      if (guides.h) { context.moveTo(0, outH / 2); context.lineTo(outW, outH / 2); }
+      context.stroke();
+      context.strokeStyle = 'rgba(255,255,255,0.95)';
+      context.lineWidth = Math.max(1, 1.6 * unit);
+      context.setLineDash([8 * unit, 6 * unit]);
+      context.stroke();
+      context.restore();
     }
 
     /* -------------------------- 그리기·지우개 -------------------------- */
@@ -1897,6 +1935,7 @@ const module = {
         if (Math.hypot(dx, dy) > 2) frameDrag.moved = true;
         state.frame.x = frameDrag.origin.x + dx / Math.max(1, canvas.width);
         state.frame.y = frameDrag.origin.y + dy / Math.max(1, canvas.height);
+        snapFrame();
         paintSoon();
         return;
       }
@@ -1951,6 +1990,8 @@ const module = {
         if (tooSmall) state.masks.pop();
       }
       drawing = null;
+      guides.v = false;
+      guides.h = false;
       if (collageDrag) { if (collageDrag.moved) commit(); collageDrag = null; }
       if (frameDrag) { if (frameDrag.moved) commit(); frameDrag = null; }
       if (photoDrag) {
