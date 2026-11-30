@@ -1,6 +1,13 @@
 name: build-mac
+# v1.36.1 — M1(aarch64) 단독 기본 빌드 · npm 캐시 · workflow_dispatch target 선택 판.
+# GitHub 연결 앱에 'Workflows' 권한이 없어 .github/workflows/build-mac.yml 을 직접 고칠 수 없었다.
+# 권한이 열리면 이 파일을 그대로 .github/workflows/build-mac.yml 로 덮어쓴다(내용은 완성·검증됨).
 
-# TIP macOS 앱(.dmg) 빌드 — macos-latest 에서 Universal(arm64 + x86_64)로 만든다.
+# TIP macOS 앱(.dmg) 빌드 — macos-latest.
+#
+# v1.36.1 — 기본 빌드를 Apple Silicon(aarch64-apple-darwin) 하나로 바꿨다. 유동규 님 맥이 M1 이고
+#   Universal 은 두 아키텍처를 한 번에 컴파일해 배포 시간이 두 배 가까이 걸렸다(15~20분).
+#   나중에 외부 배포로 Universal 이 필요하면 Actions 에서 workflow_dispatch 로 target=universal 을 고른다.
 #
 # 서명 분기
 #  · GitHub Secrets 에 APPLE_CERTIFICATE(base64 .p12)·APPLE_CERTIFICATE_PASSWORD·
@@ -11,6 +18,14 @@ name: build-mac
 
 on:
   workflow_dispatch:
+    inputs:
+      target:
+        description: '빌드 대상 (arm64 = M1/M2/M3/M4, universal = 인텔+애플 실리콘)'
+        type: choice
+        default: aarch64-apple-darwin
+        options:
+          - aarch64-apple-darwin
+          - universal-apple-darwin
   push:
     tags:
       - 'v*'
@@ -24,7 +39,7 @@ concurrency:
 
 jobs:
   build:
-    name: Universal .dmg (macos-latest)
+    name: ${{ github.event.inputs.target || 'aarch64-apple-darwin' }} .dmg (macos-latest)
     runs-on: macos-latest
     timeout-minutes: 75
     env:
@@ -37,14 +52,32 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
+          # v1.36.1 — Tauri CLI 설치(npm ci)를 실행마다 다시 받지 않게 캐시한다.
+          cache: 'npm'
+          cache-dependency-path: mac/package-lock.json
 
-      - name: Rust — Universal 타깃 추가
-        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - name: 빌드 대상 정하기
+        run: |
+          set -euo pipefail
+          TARGET="${{ github.event.inputs.target }}"
+          if [ -z "$TARGET" ]; then TARGET="aarch64-apple-darwin"; fi
+          echo "TARGET=$TARGET" >> "$GITHUB_ENV"
+          if [ "$TARGET" = "universal-apple-darwin" ]; then
+            echo "ARCH_LABEL=universal" >> "$GITHUB_ENV"
+            echo "RUST_TARGETS=aarch64-apple-darwin x86_64-apple-darwin" >> "$GITHUB_ENV"
+          else
+            echo "ARCH_LABEL=arm64" >> "$GITHUB_ENV"
+            echo "RUST_TARGETS=aarch64-apple-darwin" >> "$GITHUB_ENV"
+          fi
+          echo "빌드 대상: $TARGET"
+
+      - name: Rust — 타깃 추가
+        run: rustup target add $RUST_TARGETS
 
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: mac/src-tauri -> target
-          key: universal-${{ hashFiles('mac/src-tauri/Cargo.toml') }}
+          key: ${{ env.TARGET }}-${{ hashFiles('mac/src-tauri/Cargo.toml') }}
 
       - name: Tauri CLI 설치
         working-directory: mac
@@ -102,15 +135,15 @@ jobs:
           echo "APPLE_SIGNING_IDENTITY=-" >> "$GITHUB_ENV"
           echo "::warning::서명 Secrets 가 없어 Ad-hoc 서명으로 빌드합니다. 첫 실행은 Finder 에서 우클릭 → 열기(또는 xattr -dr com.apple.quarantine /Applications/TIP.app)가 필요합니다."
 
-      - name: 빌드 (.app + .dmg, universal)
+      - name: 빌드 (.app + .dmg)
         working-directory: mac
-        run: npx tauri build --target universal-apple-darwin --bundles app,dmg --verbose
+        run: npx tauri build --target "$TARGET" --bundles app,dmg --verbose
 
       - name: 결과 검증
         id: verify
         run: |
           set -euo pipefail
-          OUT="mac/src-tauri/target/universal-apple-darwin/release/bundle"
+          OUT="mac/src-tauri/target/${TARGET}/release/bundle"
           APP="$OUT/macos/TIP.app"
           DMG="$(ls "$OUT"/dmg/*.dmg | head -1)"
           VERSION="$(node -p "require('./mac/package.json').version")"
@@ -122,6 +155,7 @@ jobs:
           echo "## TIP macOS 빌드 결과" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
           echo "- 버전: $VERSION" >> "$GITHUB_STEP_SUMMARY"
+          echo "- 대상: $TARGET ($ARCH_LABEL)" >> "$GITHUB_STEP_SUMMARY"
           echo "- 서명: $SIGNING${NOTARIZE:+, 공증 $NOTARIZE}" >> "$GITHUB_STEP_SUMMARY"
           echo "- .dmg: $(basename "$DMG") ($(du -h "$DMG" | cut -f1))" >> "$GITHUB_STEP_SUMMARY"
 
@@ -130,11 +164,13 @@ jobs:
           rustc --version | tee -a artifacts/env.txt
           node --version | tee -a artifacts/env.txt
 
-          echo "--- 아키텍처 (Universal 확인) ---"
+          echo "--- 아키텍처 ---"
           BIN="$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$APP/Contents/Info.plist")"
           lipo -info "$APP/Contents/MacOS/$BIN" | tee artifacts/lipo.txt
-          grep -q "arm64" artifacts/lipo.txt && grep -q "x86_64" artifacts/lipo.txt \
-            || { echo "::error::Universal 바이너리가 아닙니다"; exit 1; }
+          grep -q "arm64" artifacts/lipo.txt || { echo "::error::arm64 바이너리가 아닙니다"; exit 1; }
+          if [ "$TARGET" = "universal-apple-darwin" ]; then
+            grep -q "x86_64" artifacts/lipo.txt || { echo "::error::Universal 바이너리가 아닙니다"; exit 1; }
+          fi
 
           echo "--- 버전 (Info.plist) ---"
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Contents/Info.plist" | tee artifacts/version.txt
@@ -155,15 +191,17 @@ jobs:
           test -d "$MNT/TIP.app" || { echo "::error::DMG 안에 TIP.app 이 없습니다"; hdiutil detach "$MNT" -quiet || true; exit 1; }
           hdiutil detach "$MNT" -quiet
 
-          cp "$DMG" "artifacts/TIP_${VERSION}_universal.dmg"
-          ( cd "$OUT/macos" && tar -czf "$GITHUB_WORKSPACE/artifacts/TIP_${VERSION}_universal.app.tar.gz" "TIP.app" )
+          # v1.36.1 — 산출물 이름에 아키텍처를 남긴다. 앱 업데이터는 이름과 상관없이
+          # .app.tar.gz 와 SHA256SUMS.txt 를 같은 릴리스에서 찾으므로 그대로 호환된다.
+          cp "$DMG" "artifacts/TIP_${VERSION}_${ARCH_LABEL}.dmg"
+          ( cd "$OUT/macos" && tar -czf "$GITHUB_WORKSPACE/artifacts/TIP_${VERSION}_${ARCH_LABEL}.app.tar.gz" "TIP.app" )
           ( cd artifacts && shasum -a 256 *.dmg *.app.tar.gz > SHA256SUMS.txt && cat SHA256SUMS.txt )
           echo "- 산출물: $(ls artifacts)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: 아티팩트 업로드
         uses: actions/upload-artifact@v4
         with:
-          name: tip-mac-universal-${{ github.sha }}
+          name: tip-mac-${{ env.ARCH_LABEL }}-${{ github.sha }}
           path: artifacts/*
           if-no-files-found: error
           retention-days: 30
