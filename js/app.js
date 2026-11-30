@@ -90,8 +90,33 @@ function orderedCategories() {
   });
 }
 
+/* v1.35.0 — 홈을 떠나기 직전의 스크롤 위치.
+ * 예전에는 renderModule 이 늘 window.scrollTo(0, 0) 을 불러, 모듈에 들어갔다 뒤로 오거나
+ * 설정 시트를 닫고 홈으로 돌아오면 맨 위로 튀었다. 홈이 화면에 있는 동안 스크롤을 기억해 두고,
+ * 홈을 다시 그릴 때(뒤로가기·설정 닫기·검색 지우기) 그 자리로 돌려 놓는다.
+ * 새 모듈로 들어갈 때는 지금처럼 맨 위에서 시작한다(renderModule). */
+let homeScrollY = 0;
+let homeVisible = true;
+window.addEventListener('scroll', () => {
+  // 해시가 모듈로 바뀌면 브라우저가 먼저 문서 맨 위로 스크롤한다(그 조각이 없을 때).
+  // 그 자동 스크롤(0)을 홈의 위치로 기억하면 돌아왔을 때 늘 맨 위가 된다. 홈 주소일 때만 적는다.
+  if (!homeVisible) return;
+  if ((location.hash || '#/').replace(/^#\/?/, '').replace(/\/+$/, '') !== '') return;
+  homeScrollY = window.scrollY || 0;
+}, { passive: true });
+
+function restoreHomeScroll() {
+  const top = Math.max(0, homeScrollY);
+  // 홈을 그린 직후에는 높이가 아직 확정되지 않아, 한 프레임 뒤에 옮긴다.
+  requestAnimationFrame(() => {
+    if (!homeVisible) return;
+    if (Math.abs(window.scrollY - top) > 1) window.scrollTo(0, top);
+  });
+}
+
 function renderHome() {
   view.innerHTML = '';
+  homeVisible = true;
 
   homeSectionsEl = el('div', { class: `home-sections${homeEditing ? ' is-editing' : ''}${homeLayout === 'grid' ? ' is-grid' : ''}` });
   const shell = el('div', { class: `home-shell${homeEditing ? ' is-editing' : ''}` }, [
@@ -103,6 +128,7 @@ function renderHome() {
   view.append(shell, homeSectionsEl);
   renderHomeSections();
   syncEditButton();
+  restoreHomeScroll();
 }
 
 /** 목록만 다시 그린다 — 검색·필터·접기의 결과가 바뀔 때. */
@@ -1161,8 +1187,13 @@ function renderModule(mod, intent = null) {
   }
 
   const root = el('section', { class: `module-screen is-${mod.width === 'form' ? 'form' : (mod.width === 'studio' ? 'studio' : 'work')}`, 'aria-label': mod.name });
+  // v1.35.0 — 홈의 스크롤 위치는 남겨 두고, 새 모듈은 맨 위에서 연다.
+  if (homeVisible && (location.hash || '#/').replace(/^#\/?/, '').replace(/\/+$/, '') === '') {
+    homeScrollY = window.scrollY || 0;
+  }
+  homeVisible = false;
   view.append(bar, root);
-  view.focus({ preventScroll: false });
+  view.focus({ preventScroll: true });
   window.scrollTo(0, 0);
 
   activeCleanup = mod.mount(root, {
@@ -1550,7 +1581,7 @@ function startQuickbarDrag(event, row, handle, save) {
 /* --------------------------- 앱 업데이트 (v1.10.0) --------------------------- */
 
 /** 현재 버전 — sw.js 의 CACHE_VERSION·mac/Cargo.toml 과 함께 올린다. */
-const APP_VERSION = '1.34.2';
+const APP_VERSION = '1.35.0';
 
 /* v1.32.0 — iOS PWA 헛확대 방지: 페이지 전체에서 두 손가락 확대 제스처를 막는다.
    편집·서명·스캔 캔버스는 각자 touch-action: none 으로 한 손가락 그리기를 살린다. */
@@ -1608,6 +1639,12 @@ function menuBarSection() {
 /** v1.33.0 — 모듈별 메뉴 막대 아이콘 7종 On/Off.
  *  켜면 그 모듈의 작은 아이콘이 메뉴 막대에 붙고, 누르면 새 창 없이 바로 아래 메뉴가 열린다.
  *  값의 주인은 화면(localStorage)이고 js/menubar.js 가 Rust 로 밀어 준다(재시작 없음). */
+/** 모듈 id → 설정 화면에 보이는 이름(팝오버에서 아이콘을 숨겼을 때 알림에 쓴다). */
+function menubarLabel(id) {
+  const item = MENUBAR_MODULES.find((entry) => entry.id === id);
+  return item ? item.label : id;
+}
+
 function menubarIconsSection(rerenderSheet) {
   if (!TAURI) return el('div', { class: 'sheet-section mb-section menubar-icons-section' });
   const icons = getMenubarIcons();
@@ -4356,6 +4393,15 @@ if (TAURI && window.__TAURI__.event) {
       toast,
       openSettings: (moduleId) => { openSheet('shortcuts', moduleId || null); },
     });
+
+    // v1.35.0 — 팝오버의 [아이콘 숨기기]를 설정 화면에 바로 반영한다(열려 있을 때만 다시 그린다).
+    if (window.__TAURI__.event) {
+      window.__TAURI__.event.listen('tip://menubar-icon-hidden', (event) => {
+        const module = event && event.payload && event.payload.module;
+        if (module) toast(`메뉴 막대에서 '${menubarLabel(module)}' 아이콘을 숨겼습니다`);
+        if (sheet && sheetTab === 'menunotch' && sheetRender) sheetRender();
+      }).catch(() => {});
+    }
 
     // 노치 아일랜드 사용 여부·마우스 오버·빠른 실행 단축키도 저장값을 Rust 에 밀어 준다(v1.12.0).
     if (getNotchSettings().enabled) {

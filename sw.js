@@ -1,6 +1,6 @@
 /* TIP app shell — precache the app shell and bump CACHE_VERSION on each deploy. */
 
-const CACHE_VERSION = 'tip-v1.34.2';
+const CACHE_VERSION = 'tip-v1.35.0';
 const APP_SHELL = [
   './',
   './index.html',
@@ -8,6 +8,8 @@ const APP_SHELL = [
   './recorder.html',
   './search.html',
   './clipboard.html',
+  // v1.35.0 — 메뉴 막대 아이콘 아래 팝오버(7종이 한 창을 나눠 쓴다)
+  './menubar.html',
   './sticky.html',
   // v1.30.0 — 마우스 커서 자리 원형 퀵 런처(별도 창)
   './radial.html',
@@ -19,6 +21,7 @@ const APP_SHELL = [
   './css/notch.css',
   './css/search.css',
   './css/clipboard.css',
+  './css/menubar.css',
   './css/sticky.css',
   './vendor/fonts/PretendardVariable.woff2',
   // v1.32.0 — 이미지 편집 글꼴 7종(오프라인에서도 같은 모양)
@@ -42,6 +45,8 @@ const APP_SHELL = [
   './js/notch.js',
   './js/search.js',
   './js/clipboard-panel.js',
+  // v1.35.0 — 메뉴 막대 팝오버 화면
+  './js/menubar-popover.js',
   './js/sticky.js',
   './js/calc.js',
   './js/chosung.js',

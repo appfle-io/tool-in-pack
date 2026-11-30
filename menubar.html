@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TIP · 메뉴 막대</title>
+  <meta name="color-scheme" content="dark light">
+  <meta name="robots" content="noindex">
+
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('tip.theme');
+        var dark = saved ? saved === 'dark'
+          : window.matchMedia('(prefers-color-scheme: dark)').matches;
+        document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+        var accent = localStorage.getItem('tip.accent');
+        document.documentElement.setAttribute('data-accent',
+          ['green', 'blue', 'purple', 'orange', 'rose', 'slate'].indexOf(accent) >= 0 ? accent : 'green');
+      } catch (e) {
+        document.documentElement.setAttribute('data-theme', 'dark');
+      }
+    })();
+  </script>
+
+  <link rel="stylesheet" href="./css/app.css">
+  <link rel="stylesheet" href="./css/menubar.css">
+  <script type="module" src="./js/menubar-popover.js"></script>
+</head>
+<body class="mb-body">
+  <!-- v1.35.0 — 메뉴 막대 아이콘 바로 아래에 뜨는 전용 팝오버. 아이콘 7종이 같은 창을 나눠 쓴다. -->
+  <main class="mb-pop" id="mb-pop" role="dialog" aria-label="TIP 메뉴 막대" data-module="calendar">
+    <header class="mb-head">
+      <span class="mb-dot" id="mb-dot" aria-hidden="true"></span>
+      <h1 class="mb-title" id="mb-title">캘린더</h1>
+      <span class="mb-live" id="mb-live" role="status" aria-live="polite"></span>
+      <button class="mb-close" id="mb-close" type="button" aria-label="닫기 (Esc)" title="닫기 (Esc)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </header>
+
+    <div class="mb-view" id="mb-view"></div>
+
+    <footer class="mb-foot">
+      <button class="mb-hide" id="mb-hide" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12s3.6-6 9-6 9 6 9 6-3.6 6-9 6-9-6-9-6z"/><path d="M4 20 20 4"/></svg>
+        <span>아이콘 숨기기</span>
+      </button>
+      <p class="mb-status" id="mb-status" role="status" aria-live="polite"></p>
+    </footer>
+  </main>
+</body>
+</html>

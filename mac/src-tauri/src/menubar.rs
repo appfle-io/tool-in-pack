@@ -22,9 +22,14 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{
     image::Image,
     menu::{MenuBuilder, MenuItem},
-    tray::TrayIconBuilder,
-    AppHandle, Emitter, Manager,
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
+
+/// v1.35.0 — 메뉴 막대 아이콘 아래에 뜨는 전용 팝오버 창의 이름.
+const POPOVER: &str = "menubar-popover";
+/// 아이콘과 팝오버 사이 간격(논리 pt).
+const POPOVER_GAP: f64 = 6.0;
 
 /// 메뉴 막대에 붙일 수 있는 모듈 8종 — (모듈 id, 이름, 설명).
 pub const MODULES: &[(&str, &str, &str)] = &[
@@ -96,6 +101,10 @@ pub struct TimerState {
 
 static STATE: Mutex<Option<TrayState>> = Mutex::new(None);
 static TIMER: Mutex<Option<TimerState>> = Mutex::new(None);
+/// 지금 팝오버가 보여 주고 있는 모듈 — 같은 아이콘을 다시 누르면 닫는다.
+static POPOVER_MODULE: Mutex<Option<String>> = Mutex::new(None);
+/// 바깥 클릭으로 닫힌 팝오버 — (모듈, 시각). 그 클릭이 같은 아이콘 위에서 끝나도 다시 열지 않게.
+static POPOVER_HIDDEN: Mutex<Option<(String, f64)>> = Mutex::new(None);
 /// 시스템 모니터가 아이콘 옆에 표시할 지표(cpu·ram·disk·battery·net) — 화면이 정한다(v1.34.0).
 static MONITOR: Mutex<Option<Vec<String>>> = Mutex::new(None);
 /// 지금 당장 다시 그려야 할 때 1초 시계를 기다리지 않게 하는 깃발.
@@ -260,13 +269,36 @@ fn create_tray(app: &AppHandle, module: &str) -> Result<(), String> {
     };
 
     let menu = build_menu(app, module, &entries).map_err(|error| error.to_string())?;
-    TrayIconBuilder::with_id(tray_id(module))
+    let mut builder = TrayIconBuilder::with_id(tray_id(module))
         .icon(icon)
         .icon_as_template(true)
-        // 왼쪽 클릭 → 새 창 없이 바로 아래 드롭다운 메뉴.
-        .show_menu_on_left_click(true)
         .menu(&menu)
-        .tooltip(tooltip)
+        .tooltip(tooltip);
+    if module == "window-snap" {
+        // 화면 분할은 지금처럼 기본 드롭다운 메뉴를 그대로 쓴다.
+        builder = builder.show_menu_on_left_click(true);
+    } else {
+        // v1.35.0 — 나머지 7종은 왼쪽 클릭에 아이콘 바로 아래 전용 팝오버(NSPanel)를 띄운다.
+        //  메뉴는 오른쪽 클릭에 그대로 남긴다(익숙한 길도 잃지 않게).
+        let handle = app.clone();
+        let module_id = module.to_string();
+        builder = builder.show_menu_on_left_click(false).on_tray_icon_event(
+            move |_tray, event| {
+                if let TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    button_state: MouseButtonState::Up,
+                    ..
+                } = event
+                {
+                    // 트레이 이벤트는 메인 스레드다 — 창 만들기·보이기는 다른 스레드에 맡긴다.
+                    let app = handle.clone();
+                    let module = module_id.clone();
+                    std::thread::spawn(move || toggle_popover(&app, &module));
+                }
+            },
+        );
+    }
+    builder
         .build(app)
         .map_err(|error| error.to_string())?;
 
@@ -315,6 +347,261 @@ pub fn apply_state(app: &AppHandle, state: TrayState) -> Vec<String> {
         }
     }
     failures
+}
+
+/* --------------------- 메뉴 막대 팝오버 (v1.35.0) --------------------- */
+//
+//  아이콘을 누르면 그 아이콘 바로 아래에 전용 NSPanel 팝오버가 뜬다. 다른 앱 전체화면 위에서도
+//  보이고, 바깥을 누르면 저절로 닫힌다. 팝오버는 **닫지 않고 숨기기만** 한다(클립보드 패널과 같은 규칙).
+//
+//  위치는 트레이 아이콘의 AppKit 프레임으로 잡는다 — tray-icon 크레이트의 `rect()` 는 Retina 화면에서
+//  픽셀과 포인트를 섞어 y 가 두 배로 어긋나므로 쓰지 않는다(ns_status_item 의 window frame 이 정확하다).
+//  메인 스레드에서 블로킹 getter 를 부르면 이벤트 루프가 멈추므로, 트레이 클릭(메인 스레드)에서는
+//  스레드를 하나 띄워 그 안에서 프레임을 읽고, 창을 배치·표시하는 일만 메인 스레드로 넘긴다.
+
+/// 모듈별 팝오버 크기(논리 pt). 내용이 잘리지 않을 만큼만.
+fn popover_size(module: &str) -> (f64, f64) {
+    match module {
+        "calendar" => (380.0, 560.0),
+        "system-monitor" => (352.0, 524.0),
+        "clipboard-history" => (364.0, 456.0),
+        "snippets" => (340.0, 424.0),
+        "timer" => (300.0, 272.0),
+        "voice-recorder" => (340.0, 304.0),
+        "shelf" => (352.0, 400.0),
+        _ => (340.0, 420.0),
+    }
+}
+
+fn popover_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
+    if let Some(win) = app.get_webview_window(POPOVER) {
+        return Ok(win);
+    }
+    let win = WebviewWindowBuilder::new(app, POPOVER, WebviewUrl::App("menubar.html".into()))
+        .title("TIP")
+        .inner_size(340.0, 420.0)
+        .resizable(false)
+        .maximizable(false)
+        .minimizable(false)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .visible(false)
+        .focused(false)
+        .build()?;
+
+    let handle = win.clone();
+    win.on_window_event(move |event| match event {
+        WindowEvent::CloseRequested { api, .. } => {
+            api.prevent_close();
+            let _ = handle.hide();
+        }
+        // 바깥을 누르면 즉시 숨긴다. 어느 아이콘의 팝오버였는지 남겨, 그 클릭이 아이콘 위에서
+        // 끝나도 다시 열리지 않게 한다(다른 아이콘을 누른 것이면 그 팝오버로 바꿔 끼운다).
+        WindowEvent::Focused(false) => {
+            let module = POPOVER_MODULE
+                .lock()
+                .unwrap_or_else(|poison| poison.into_inner())
+                .clone();
+            mark_popover_hidden(module.as_deref());
+            let _ = handle.hide();
+        }
+        // v1.35.0 — Finder 에서 팝오버로 파일을 끌어다 놓으면 임시 보관함(노치)에 담는다.
+        // 경로 허용 목록은 노치 창과 같은 것을 쓴다(read_shelf_file 이 읽을 수 있어야 한다).
+        WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) => {
+            crate::allow_shelf_paths(&paths);
+            let list: Vec<String> = paths
+                .iter()
+                .map(|path| path.to_string_lossy().to_string())
+                .collect();
+            if let Some(notch) = handle.app_handle().get_webview_window("notch") {
+                let _ = notch.emit("tip://shelf-drop", list);
+            }
+        }
+        _ => {}
+    });
+
+    Ok(win)
+}
+
+fn mark_popover_hidden(module: Option<&str>) {
+    if let Ok(mut slot) = POPOVER_HIDDEN.lock() {
+        *slot = module.map(|id| (id.to_string(), now_ms()));
+    }
+    if let Ok(mut slot) = POPOVER_MODULE.lock() {
+        *slot = None;
+    }
+}
+
+/// 방금(400ms 안에) **같은 아이콘**을 누른 클릭 때문에 닫혔는가 — 그 클릭의 끝이 아이콘 위였어도
+/// 다시 열지 않는다. 다른 아이콘이면 바로 그 팝오버로 바꿔 끼운다.
+fn just_closed_this(module: &str) -> bool {
+    let slot = POPOVER_HIDDEN
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .clone();
+    match slot {
+        Some((id, at)) => id == module && now_ms() - at < 400.0,
+        None => false,
+    }
+}
+
+/// 트레이 아이콘의 AppKit 프레임(포인트, 왼쪽 아래 원점) — 아이콘 바로 아래에 붙이는 기준.
+#[cfg(target_os = "macos")]
+fn tray_frame(app: &AppHandle, module: &str) -> Option<(f64, f64, f64, f64)> {
+    let tray = app.tray_by_id(&tray_id(module))?;
+    tray.with_inner_tray_icon(|inner| {
+        let mtm = objc2::MainThreadMarker::new()?;
+        let item = inner.ns_status_item()?;
+        let button = item.button(mtm)?;
+        let window = button.window()?;
+        let frame = window.frame();
+        Some((
+            frame.origin.x,
+            frame.origin.y,
+            frame.size.width,
+            frame.size.height,
+        ))
+    })
+    .ok()
+    .flatten()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn tray_frame(_app: &AppHandle, _module: &str) -> Option<(f64, f64, f64, f64)> {
+    None
+}
+
+/// 트레이 프레임 아래 가운데에 팝오버를 놓는다(화면 밖으로 나가지 않게 가둔다).
+#[cfg(target_os = "macos")]
+fn place_below_tray(win: &WebviewWindow, tray: (f64, f64, f64, f64), width: f64, height: f64) -> bool {
+    use objc2_app_kit::{NSScreen, NSWindow};
+    use objc2_foundation::{NSPoint, NSRect, NSSize};
+
+    let Some(mtm) = objc2::MainThreadMarker::new() else {
+        return false;
+    };
+    let Ok(ptr) = win.ns_window() else {
+        return false;
+    };
+    let (tx, ty, tw, _th) = tray;
+    let margin = 8.0;
+    let mut x = tx + tw / 2.0 - width / 2.0;
+    let mut bottom = ty - POPOVER_GAP - height;
+
+    // 아이콘이 있는 화면을 찾아 그 안으로 가둔다(보조 화면·독·메뉴 막대 높이를 존중).
+    let mut area: Option<(f64, f64, f64, f64)> = None;
+    let screens = NSScreen::screens(mtm);
+    for screen in screens.iter() {
+        let full = screen.frame();
+        if tx >= full.origin.x
+            && tx <= full.origin.x + full.size.width
+            && ty >= full.origin.y
+            && ty <= full.origin.y + full.size.height
+        {
+            let visible = screen.visibleFrame();
+            area = Some((
+                visible.origin.x,
+                visible.origin.y,
+                visible.size.width,
+                visible.size.height,
+            ));
+            break;
+        }
+    }
+    let (sx, sy, sw, _sh) = area.unwrap_or_else(|| {
+        NSScreen::mainScreen(mtm)
+            .map(|screen| {
+                let visible = screen.visibleFrame();
+                (
+                    visible.origin.x,
+                    visible.origin.y,
+                    visible.size.width,
+                    visible.size.height,
+                )
+            })
+            .unwrap_or((0.0, 0.0, 1440.0, 900.0))
+    });
+    x = x.max(sx + margin).min(sx + sw - width - margin);
+    bottom = bottom.max(sy + margin);
+
+    // SAFETY: 메인 스레드에서 이 창의 NSWindow 프레임만 바꾼다.
+    unsafe {
+        let window = &*(ptr as *const NSWindow);
+        window.setFrame_display(NSRect::new(NSPoint::new(x, bottom), NSSize::new(width, height)), true);
+    }
+    true
+}
+
+#[cfg(not(target_os = "macos"))]
+fn place_below_tray(_win: &WebviewWindow, _tray: (f64, f64, f64, f64), _width: f64, _height: f64) -> bool {
+    false
+}
+
+fn hide_popover(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window(POPOVER) {
+        let _ = win.hide();
+    }
+    // Esc·닫기 버튼·아이콘 숨기기로 닫힌 것은 '바깥 클릭'이 아니다 — 다음 클릭은 그대로 연다.
+    mark_popover_hidden(None);
+}
+
+/// 아이콘을 누를 때 — 같은 아이콘을 다시 누르면 닫고, 다른 아이콘이면 그 팝오버로 바꿔 끼운다.
+/// **다른 스레드에서만** 부른다(main 스레드에서 is_visible 같은 getter 는 이벤트 루프를 멈춘다).
+fn toggle_popover(app: &AppHandle, module: &str) {
+    if let Some(win) = app.get_webview_window(POPOVER) {
+        let visible = win.is_visible().unwrap_or(false);
+        if visible {
+            let current = POPOVER_MODULE
+                .lock()
+                .unwrap_or_else(|poison| poison.into_inner())
+                .clone();
+            if current.as_deref() == Some(module) {
+                let _ = win.hide();
+                mark_popover_hidden(None);
+                return;
+            }
+        }
+    }
+    // 바깥 클릭으로 방금 닫혔으면 그 클릭의 끝(같은 아이콘 위)으로 다시 열지 않는다.
+    if just_closed_this(module) {
+        return;
+    }
+    show_popover(app, module);
+}
+
+fn show_popover(app: &AppHandle, module: &str) {
+    let Some(tray) = tray_frame(app, module) else {
+        eprintln!("[TIP] {module} 트레이 위치를 읽지 못했습니다");
+        return;
+    };
+    let win = match popover_window(app) {
+        Ok(win) => win,
+        Err(error) => {
+            eprintln!("[TIP] 메뉴 막대 팝오버를 만들지 못했습니다: {error}");
+            return;
+        }
+    };
+    let (width, height) = popover_size(module);
+    let handle = app.clone();
+    let module_id = module.to_string();
+    // 창 배치·표시는 메인 스레드에서(NSWindow·NSPanel API). 여기로 넘기고 이 스레드는 끝난다.
+    let _ = app.run_on_main_thread(move || {
+        place_below_tray(&win, tray, width, height);
+        if !crate::notch::pin_popover(&win) {
+            eprintln!("[TIP] 팝오버 패널 설정을 건너뜁니다");
+        }
+        let _ = win.show();
+        let _ = crate::notch::order_front_popover(&win);
+        let _ = crate::notch::make_key(&win);
+        crate::notch::set_dock_shown(&handle, false);
+        if let Ok(mut slot) = POPOVER_MODULE.lock() {
+            *slot = Some(module_id.clone());
+        }
+        let _ = win.emit("tip://popover-show", serde_json::json!({ "module": module_id }));
+    });
 }
 
 /* ------------------------------ 누르면 하는 일 ------------------------------ */
@@ -511,6 +798,31 @@ pub fn menubar_icons(app: AppHandle) -> Vec<String> {
         .filter(|(module, _, _)| app.tray_by_id(&tray_id(module)).is_some())
         .map(|(module, _, _)| (*module).to_string())
         .collect()
+}
+
+/// 팝오버를 닫는다 — 화면이 Esc·항목 실행·아이콘 숨기기 뒤에 부른다(v1.35.0).
+#[tauri::command]
+pub fn hide_menubar_popover(app: AppHandle) {
+    hide_popover(&app);
+}
+
+/// 팝오버의 [아이콘 숨기기] — 그 아이콘을 메뉴 막대에서 즉시 뺀다(v1.35.0).
+/// 저장(localStorage)은 팝오버 화면이 이미 했다. 여기서는 즉시 반영만 하고, 메인 창이
+/// 설정 화면을 다시 그리도록 알린다.
+#[tauri::command]
+pub fn menubar_hide_icon(app: AppHandle, module: String) {
+    let _ = app.remove_tray_by_id(&tray_id(&module));
+    {
+        let mut guard = STATE.lock().unwrap_or_else(|poison| poison.into_inner());
+        if let Some(state) = guard.as_mut() {
+            state.icons.retain(|id| id != &module);
+        }
+    }
+    hide_popover(&app);
+    let _ = app.emit(
+        "tip://menubar-icon-hidden",
+        serde_json::json!({ "module": module }),
+    );
 }
 
 /// 시스템 모니터가 아이콘 옆에 표시할 지표 — 화면이 켜고 끌 때마다 부른다(v1.34.0).

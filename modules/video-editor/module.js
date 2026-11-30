@@ -61,6 +61,11 @@ const TAB_LABELS = [
 const MEDIA_ACCEPT = 'video/*,image/*';
 const AUDIO_ACCEPT = 'audio/*,.mp3,.m4a,.aac,.wav,.aiff,.flac';
 
+// v1.35.0 — 타임라인 배율(px/초). 기본 56px/초가 1.0×이고, 핀치·버튼 모두 0.5×~4.0× 안에서 움직인다.
+const ZOOM_BASE = 56;
+const ZOOM_MIN = ZOOM_BASE * 0.5;
+const ZOOM_MAX = ZOOM_BASE * 4;
+
 const ICON_PLAY = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.2v13.6L19 12z"/></svg>';
 const ICON_PAUSE = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6.5" y="5" width="4" height="14" rx="1.2"/><rect x="13.5" y="5" width="4" height="14" rx="1.2"/></svg>';
 const ICON_SCISSORS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6.5" cy="17.5" r="2.5"/><circle cx="17.5" cy="6.5" r="2.5"/><path d="M8.4 15.6 18 6M15.6 8.4 6 18"/></svg>';
@@ -674,9 +679,12 @@ const module = {
     const timelineToolbar = el('div', { class: 've-tl-toolbar' });
     const ruler = el('div', { class: 've-ruler' });
     const trackArea = el('div', { class: 've-tracks' });
-    const playheadEl = el('div', { class: 've-playhead' });
+    // v1.35.0 — 플레이헤드: 눈금자 위 44px 손잡이를 직접 끌 수 있고, 끄는 동안 시간이 손가락 위에 붙는다.
+    const playheadGrip = el('span', { class: 've-ph-grip', 'aria-hidden': 'true' });
+    const playheadEl = el('div', { class: 've-playhead' }, [playheadGrip]);
+    const playheadTip = el('span', { class: 've-ph-tip', 'aria-hidden': 'true', hidden: true });
     const snapGuide = el('div', { class: 've-snap-guide', 'aria-hidden': 'true' });
-    const timelineInner = el('div', { class: 've-tl-inner' }, [ruler, trackArea, playheadEl, snapGuide]);
+    const timelineInner = el('div', { class: 've-tl-inner' }, [ruler, trackArea, playheadEl, snapGuide, playheadTip]);
     const timelineScroll = el('div', { class: 've-tl-scroll' }, [timelineInner]);
     const timeline = el('section', { class: 've-timeline' }, [timelineToolbar, timelineScroll]);
 
@@ -3649,13 +3657,38 @@ const module = {
       return Math.max(320, Math.ceil(total * state.zoom) + 80);
     }
 
+    /** v1.35.0 — 00:04.25 꼴(1/100초) — 플레이헤드를 끄는 동안 손가락 위에 보인다. */
+    function preciseClock(seconds) {
+      const value = Math.max(0, Number(seconds) || 0);
+      const minutes = Math.floor(value / 60);
+      const rest = value - minutes * 60;
+      const whole = Math.floor(rest);
+      const centi = Math.floor((rest - whole) * 100);
+      return `${String(minutes).padStart(2, '0')}:${String(whole).padStart(2, '0')}.${String(centi).padStart(2, '0')}`;
+    }
+
+    function showPlayheadTip() {
+      playheadTip.hidden = false;
+      playheadTip.textContent = preciseClock(state.playhead);
+      playheadEl.classList.add('is-dragging');
+    }
+
+    function hidePlayheadTip() {
+      playheadTip.hidden = true;
+      playheadEl.classList.remove('is-dragging');
+    }
+
     function updatePlayhead() {
       const left = state.playhead * state.zoom;
       playheadEl.style.transform = `translateX(${left}px)`;
+      playheadTip.style.transform = `translateX(${left}px) translateX(-50%)`;
+      if (!playheadTip.hidden) playheadTip.textContent = preciseClock(state.playhead);
       const rulerTime = timeNow.textContent;
       playheadEl.dataset.time = rulerTime;
       // 화면에는 0.1초까지 보이지만, 자동 검사는 정밀한 위치를 읽는다.
       playheadEl.dataset.seconds = Number(state.playhead).toFixed(3);
+      playheadEl.setAttribute('aria-valuenow', Number(state.playhead).toFixed(2));
+      playheadEl.setAttribute('aria-valuetext', preciseClock(state.playhead));
       updateScrubber();
       renderTimelineMeta();
     }
@@ -3674,6 +3707,17 @@ const module = {
       ruler.innerHTML = '';
       const step = state.zoom >= 90 ? 1 : state.zoom >= 45 ? 2 : 5;
       const total = Math.ceil(totalDuration(project.clips) + 6);
+      // v1.35.0 — 충분히 확대하면 0.1초 잔눈금을 더한다(핀치 확대의 감각).
+      if (state.zoom >= 150) {
+        const fine = el('div', { class: 've-subticks', 'aria-hidden': 'true' });
+        for (let tenth = 0; tenth <= total * 10; tenth += 1) {
+          if (tenth % 10 === 0) continue;
+          const tick = el('span', { class: 've-subtick' });
+          tick.style.left = `${(tenth / 10) * state.zoom}px`;
+          fine.append(tick);
+        }
+        ruler.append(fine);
+      }
       for (let second = 0; second <= total; second += step) {
         const tick = el('div', { class: `ve-tick${second % (step * 2) === 0 ? ' is-major' : ''}` }, [
           el('span', { class: 've-tick-label', text: `${Math.floor(second / 60)}:${String(second % 60).padStart(2, '0')}` }),
@@ -3903,11 +3947,26 @@ const module = {
       const redoBtn = el('button', { class: 've-icon-btn', type: 'button', html: ICON_REDO, 'aria-label': '다시 실행 (⇧⌘Z)', title: '다시 실행' });
       redoBtn.addEventListener('click', redo);
 
+      // v1.35.0 — 배율 버튼과 두 손가락 핀치가 같은 값을 쓴다(0.5×~4.0×, 기본 1.0×=56px/초).
+      // 확대·축소해도 지금 보던 자리(플레이헤드)가 화면에서 튀지 않게 스크롤을 맞춘다.
+      const zoomStep = (factor) => {
+        const anchor = state.playhead * state.zoom - timelineScroll.scrollLeft;
+        state.zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, state.zoom * factor));
+        renderTimeline();
+        timelineScroll.scrollLeft = Math.max(0, state.playhead * state.zoom - anchor);
+        renderToolbar();
+      };
       const zoomOut = el('button', { class: 've-icon-btn', type: 'button', html: icons.minus, 'aria-label': '타임라인 축소' });
-      zoomOut.addEventListener('click', () => { state.zoom = Math.max(16, state.zoom / 1.4); renderTimeline(); });
+      zoomOut.addEventListener('click', () => zoomStep(1 / 1.4));
       const zoomIn = el('button', { class: 've-icon-btn', type: 'button', html: icons.plus, 'aria-label': '타임라인 확대' });
-      zoomIn.addEventListener('click', () => { state.zoom = Math.min(240, state.zoom * 1.4); renderTimeline(); });
-      const zoomValue = el('span', { class: 've-zoom', text: `${Math.round(state.zoom)}px/초` });
+      zoomIn.addEventListener('click', () => zoomStep(1.4));
+      const zoomValue = el('span', {
+        class: 've-zoom',
+        text: `${(state.zoom / ZOOM_BASE).toFixed(1)}×`,
+        title: `1초에 ${Math.round(state.zoom)}px`,
+        'aria-label': `타임라인 배율 ${(state.zoom / ZOOM_BASE).toFixed(1)}배`,
+      });
+      zoomValue.dataset.zoom = (state.zoom / ZOOM_BASE).toFixed(2);
 
       const snapBtn = el('button', {
         class: `ve-icon-btn${state.snap ? ' is-on' : ''}`,
@@ -5144,16 +5203,41 @@ const module = {
         console.warn('[TIP video] 웹 오디오', error);
       }
 
-      const mime = ['video/mp4;codecs=avc1.42E01E', 'video/webm;codecs=vp9', 'video/webm'].find((candidate) => {
+      // v1.35.0 — iOS Safari(PWA)의 MediaRecorder 는 MP4(H.264) 만 만든다. MP4 를 먼저 찾고,
+      // 형식을 하나도 못 쓰면 형식 없이 한 번 더 시도한 뒤, 그래도 안 되면 원인을 화면에 밝힌다.
+      const RECORDER_TYPES = [
+        'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
+        'video/mp4;codecs=avc1.42E01E',
+        'video/mp4',
+        'video/webm;codecs=vp9,opus',
+        'video/webm;codecs=vp9',
+        'video/webm;codecs=vp8',
+        'video/webm',
+      ];
+      if (typeof window.MediaRecorder !== 'function' || typeof canvasEl.captureStream !== 'function') {
+        text.textContent = '이 브라우저는 영상 저장을 지원하지 않습니다';
+        say('영상 녹화를 지원하지 않는 브라우저입니다. iOS 는 Safari 14.5 이상에서 됩니다', 5200);
+        return;
+      }
+      const mime = RECORDER_TYPES.find((candidate) => {
         try { return MediaRecorder.isTypeSupported(candidate); } catch { return false; }
       }) || '';
       let recorder;
       try {
         recorder = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 8_000_000 } : undefined);
       } catch (error) {
-        console.warn('[TIP video] MediaRecorder', error);
-        say('이 브라우저에서는 녹화 저장을 할 수 없습니다');
-        return;
+        console.warn('[TIP video] MediaRecorder', error, mime);
+        try {
+          // 형식 지정이 거절되면 브라우저 기본값으로 한 번 더.
+          recorder = new MediaRecorder(stream);
+        } catch (fallbackError) {
+          console.warn('[TIP video] MediaRecorder 기본값', fallbackError);
+          text.textContent = mime ? '녹화를 시작하지 못했습니다' : '쓸 수 있는 영상 형식이 없습니다';
+          say(mime
+            ? `녹화를 시작하지 못했습니다 (${mime}). 다른 브라우저나 Mac 앱에서 저장하세요`
+            : '이 브라우저는 녹화 형식(MP4·WebM)을 하나도 지원하지 않습니다. iOS 는 Safari 14.5 이상이 필요합니다', 5600);
+          return;
+        }
       }
       const chunks = [];
       recorder.ondataavailable = (event) => { if (event.data && event.data.size) chunks.push(event.data); };
@@ -5294,16 +5378,148 @@ const module = {
       return Math.max(0, x / state.zoom);
     }
 
+    /** v1.35.0 — 포인터 캡처. 브라우저가 이미 포인터를 놓쳤으면(합성 이벤트 등) 조용히 넘긴다. */
+    function capturePointer(node, event) {
+      try {
+        node.setPointerCapture?.(event.pointerId);
+      } catch { /* 이미 끝난 포인터 — 끌기는 window 리스너가 이어 받는다 */ }
+    }
+
+    /** v1.35.0 — 고른 블록의 양끝 44px(짧은 블록은 1/3) 안쪽이면 그 쪽 트림이 된다. */
+    function trimSideAt(blockEl, event) {
+      const rect = blockEl.getBoundingClientRect();
+      const zone = Math.min(44, Math.max(18, rect.width / 3));
+      if (event.clientX - rect.left <= zone) return 'left';
+      if (rect.right - event.clientX <= zone) return 'right';
+      return null;
+    }
+
+    /* ------------------ v1.35.0 — 두 손가락 핀치 확대 · 끝단 자동 스크롤 ------------------ */
+
+    /** 지금 타임라인에 닿아 있는 손가락 — pointerId → 좌표. */
+    const timelinePointers = new Map();
+    let pinch = null;
+
+    function pinchDistance() {
+      const points = [...timelinePointers.values()];
+      if (points.length < 2) return 0;
+      return Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y);
+    }
+
+    function pinchCenterX() {
+      const points = [...timelinePointers.values()];
+      if (points.length < 2) return 0;
+      return (points[0].x + points[1].x) / 2;
+    }
+
+    /** 두 번째 손가락이 닿는 순간 — 그 아래의 시각과 배율을 기억한다. */
+    function beginPinch() {
+      const distance = pinchDistance();
+      if (!distance) { pinch = null; return; }
+      drag = null;
+      hideSnapGuide();
+      const rect = timelineScroll.getBoundingClientRect();
+      const centerX = pinchCenterX();
+      const time = Math.max(0, (centerX - rect.left + timelineScroll.scrollLeft) / state.zoom);
+      pinch = { distance, zoom: state.zoom, time, centerX, rectLeft: rect.left };
+      timelineScroll.classList.add('is-pinching');
+    }
+
+    /** 손가락 사이 거리 비율만큼 배율을 바꾸고, 그 사이의 시각을 제자리에 묶어 둔다. */
+    function updatePinch() {
+      if (!pinch) return;
+      const distance = pinchDistance();
+      if (!distance) return;
+      const ratio = distance / pinch.distance;
+      const next = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, pinch.zoom * ratio));
+      if (Math.abs(next - state.zoom) < 0.01) return;
+      state.zoom = next;
+      renderTimeline();
+      timelineScroll.scrollLeft = Math.max(0, pinch.time * state.zoom - (pinch.centerX - pinch.rectLeft));
+      const label = timelineToolbar.querySelector('.ve-zoom');
+      if (label) {
+        label.textContent = `${(state.zoom / ZOOM_BASE).toFixed(1)}×`;
+        label.dataset.zoom = (state.zoom / ZOOM_BASE).toFixed(2);
+        label.title = `1초에 ${Math.round(state.zoom)}px`;
+      }
+      timelineScroll.dataset.zoom = (state.zoom / ZOOM_BASE).toFixed(2);
+    }
+
+    function endPinch() {
+      pinch = null;
+      timelineScroll.classList.remove('is-pinching');
+      renderToolbar();
+      renderTimeline();
+    }
+
+    /* 끝단으로 끌면 타임라인이 따라 흐른다 — 끄는 동안 requestAnimationFrame 으로 계속. */
+    const EDGE_ROOM = 52;
+    const EDGE_STEP = 16;
+    let edgeDir = 0;
+    let edgeFrame = 0;
+    let edgeEvent = null;
+
+    function autoScrollTimeline(event) {
+      edgeEvent = event;
+      const rect = timelineScroll.getBoundingClientRect();
+      const left = event.clientX - rect.left;
+      const right = rect.right - event.clientX;
+      let dir = 0;
+      if (left < EDGE_ROOM && timelineScroll.scrollLeft > 0) dir = -1;
+      else if (right < EDGE_ROOM) dir = 1;
+      edgeDir = dir;
+      if (dir && !edgeFrame) edgeFrame = requestAnimationFrame(edgeTick);
+    }
+
+    function edgeTick() {
+      edgeFrame = 0;
+      if (!drag || !edgeDir || !edgeEvent) { edgeDir = 0; return; }
+      const max = Math.max(0, timelineInner.offsetWidth - timelineScroll.clientWidth);
+      const before = timelineScroll.scrollLeft;
+      timelineScroll.scrollLeft = Math.max(0, Math.min(max, before + edgeDir * EDGE_STEP));
+      if (timelineScroll.scrollLeft !== before) {
+        if (drag.mode === 'seek') seek(timeFromEvent(edgeEvent));
+        else moveTimelineDrag(edgeEvent);
+      }
+      edgeFrame = requestAnimationFrame(edgeTick);
+    }
+
+    function stopAutoScroll() {
+      edgeDir = 0;
+      edgeEvent = null;
+      if (edgeFrame) cancelAnimationFrame(edgeFrame);
+      edgeFrame = 0;
+    }
+
     timelineScroll.addEventListener('pointerdown', (event) => {
       const target = event.target;
       if (!(target instanceof Element)) return;
+
+      // 두 손가락이 닿으면 핀치로 넘어간다(한 손가락 끌기는 접는다).
+      timelinePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (timelinePointers.size === 2) {
+        beginPinch();
+        event.preventDefault();
+        return;
+      }
+      if (pinch) return;
+
+      // 플레이헤드 손잡이 — 누르는 즉시 그 자리에서 끈다.
+      if (target.closest('.ve-ph-grip')) {
+        drag = { mode: 'seek', grip: true, startX: event.clientX, last: event };
+        showPlayheadTip();
+        capturePointer(playheadGrip, event);
+        event.preventDefault();
+        return;
+      }
+
       const clipBlock = target.closest('[data-clip-id]');
       const subBlock = target.closest('[data-sub-id]');
       const audioBlock = target.closest('[data-audio-id]');
       const overlayBlock = target.closest('[data-overlay-id]');
       const maskBlock = target.closest('[data-mask-id]');
       const shapeBlock = target.closest('[data-shape-id]');
-      const trim = target.closest('[data-trim]');
+      const trimEl = target.closest('[data-trim]');
 
       if (clipBlock || subBlock || audioBlock || overlayBlock || maskBlock || shapeBlock) {
         const kind = clipBlock ? 'clip' : subBlock ? 'subtitle' : audioBlock ? 'audio'
@@ -5314,17 +5530,20 @@ const module = {
               : overlayBlock ? overlayBlock.dataset.overlayId
                 : maskBlock ? maskBlock.dataset.maskId
                   : shapeBlock.dataset.shapeId;
-        state.selected = { kind, id };
         const blockEl = clipBlock || subBlock || audioBlock || overlayBlock || maskBlock || shapeBlock;
+        // v1.35.0 — 이미 고른 블록의 양끝 44px 안쪽을 잡으면 트림으로 본다(손가락 오터치 방지).
+        const alreadyOn = blockEl.classList.contains('is-on');
+        const trim = trimEl || (alreadyOn ? trimSideAt(blockEl, event) : null);
+        state.selected = { kind, id };
         if (trim) {
-          const side = trim.dataset.trim;
+          const side = trim.dataset ? trim.dataset.trim : trim;
           const clip = kind === 'clip' ? clipOf(id) : null;
           const subtitle = kind === 'subtitle' ? subtitleOf(id) : null;
           const audio = kind === 'audio' ? audioOf(id) : null;
           const overlay = kind === 'overlay' ? overlayOf(id) : null;
           const mask = kind === 'mask' ? maskOf(id) : null;
           const shape = kind === 'shape' ? shapeOf(id) : null;
-          drag = { mode: 'trim', kind, id, side, startX: event.clientX, clip, subtitle, audio, overlay, mask, shape };
+          drag = { mode: 'trim', kind, id, side, startX: event.clientX, scrollLeft: timelineScroll.scrollLeft, clip, subtitle, audio, overlay, mask, shape };
           commit();
         } else {
           const item = itemOf(kind, id);
@@ -5333,12 +5552,13 @@ const module = {
             kind,
             id,
             startX: event.clientX,
+            scrollLeft: timelineScroll.scrollLeft,
             original: JSON.parse(JSON.stringify(item)),
             index: clipBlock ? project.clips.findIndex((clip) => clip.id === id) : -1,
             moved: false,
           };
         }
-        blockEl.setPointerCapture?.(event.pointerId);
+        capturePointer(blockEl, event);
         // 여기서 타임라인을 통째로 다시 그리면 방금 잡은 포인터가 붙어 있던 요소가 사라져
         // 끌기가 첫 줌에 끊긴다. 선택 표시만 바꾸고 다시 그리기는 pointermove 에 맡긴다.
         timelineScroll.querySelectorAll('.is-on').forEach((node) => node.classList.remove('is-on'));
@@ -5351,7 +5571,7 @@ const module = {
 
       // 빈 곳 — 플레이헤드 옮기기
       if (target.closest('.ve-ruler') || target.closest('.ve-track') || target === timelineInner) {
-        drag = { mode: 'seek' };
+        drag = { mode: 'seek', last: event };
         seek(timeFromEvent(event));
         event.preventDefault();
       }
@@ -5359,13 +5579,15 @@ const module = {
 
     // 끌기는 window 에서 받는다 — 움직일 때마다 타임라인을 다시 그리므로(블록이 새로 만들어짐)
     // timelineScroll 에만 걸어 두면 포인터 캡처가 붙은 요소가 사라져 이벤트가 끊긴다.
-    window.addEventListener('pointermove', (event) => {
+    function moveTimelineDrag(event) {
       if (!drag) return;
       if (drag.mode === 'seek') {
         seek(timeFromEvent(event));
+        showPlayheadTip();
         return;
       }
-      const deltaX = event.clientX - drag.startX;
+      // 스크롤이 따라 흐르면 그만큼도 끌기 거리에 넣는다(끝단 자동 스크롤).
+      const deltaX = event.clientX - drag.startX + (timelineScroll.scrollLeft - (drag.scrollLeft || 0));
       const deltaSeconds = deltaX / state.zoom;
 
       if (drag.mode === 'move') {
@@ -5583,9 +5805,26 @@ const module = {
           drawPreview();
         }
       }
-    });
+    }
+
+    window.addEventListener('pointermove', (event) => {
+      if (timelinePointers.has(event.pointerId)) {
+        timelinePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      }
+      if (pinch) {
+        updatePinch();
+        event.preventDefault();
+        return;
+      }
+      if (!drag) return;
+      drag.last = event;
+      moveTimelineDrag(event);
+      autoScrollTimeline(event);
+    }, { signal });
 
     const endDrag = (event) => {
+      stopAutoScroll();
+      hidePlayheadTip();
       if (!drag) return;
       // 클립을 끌지 않고 그냥 눌렀으면 그 자리로 플레이헤드를 옮긴다(캡컷과 같은 감각).
       const tapped = drag.mode === 'move' && !drag.moved;
@@ -5599,8 +5838,19 @@ const module = {
       }
       drag = null;
     };
-    window.addEventListener('pointerup', (event) => endDrag(event), { signal });
-    window.addEventListener('pointercancel', (event) => endDrag(event), { signal });
+
+    /** 포인터가 떨어지면 끌기·핀치 어느 쪽이든 정리한다. */
+    const endPointer = (event) => {
+      if (event && event.pointerId != null) timelinePointers.delete(event.pointerId);
+      if (pinch) {
+        if (timelinePointers.size < 2) endPinch();
+        return;
+      }
+      endDrag(event);
+    };
+    window.addEventListener('pointerup', endPointer, { signal });
+    window.addEventListener('pointercancel', endPointer, { signal });
+    window.addEventListener('blur', () => { timelinePointers.clear(); if (pinch) endPinch(); stopAutoScroll(); hidePlayheadTip(); }, { signal });
 
     // 미리보기 끌기 — 자막·오버레이·모자이크·스티커. 가운데(±6px)에서는 자석처럼 붙는다.
     let canvasDrag = null;
@@ -5617,8 +5867,65 @@ const module = {
     const nearHandle = (box, x, y) => x >= box.x + box.width - 14 && x <= box.x + box.width + 8
       && y >= box.y + box.height - 14 && y <= box.y + box.height + 8;
 
+    /* -------- v1.35.0 — 미리보기 위 두 손가락 핀치: 고른 자막·PIP·모자이크·스티커 크기 -------- */
+    const canvasPointers = new Map();
+    let canvasPinch = null;
+
+    function canvasPointDistance() {
+      const points = [...canvasPointers.values()];
+      if (points.length < 2) return 0;
+      return Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y);
+    }
+
+    /** 지금 고른 것 중 크기를 바꿀 수 있는 항목과 그 기준값. */
+    function canvasPinchTarget() {
+      const selected = state.selected;
+      if (!selected) return null;
+      const item = itemOf(selected.kind, selected.id);
+      if (!item) return null;
+      if (selected.kind === 'subtitle') {
+        return { kind: 'subtitle', item, base: { size: Number(item.size) || 54 } };
+      }
+      if (selected.kind === 'overlay') {
+        return { kind: 'overlay', item, base: { scale: Number(item.scale) || 0.32 } };
+      }
+      if (selected.kind === 'mask' || selected.kind === 'shape') {
+        return { kind: selected.kind, item, base: { w: Number(item.w) || 0.3, h: Number(item.h) || 0.3 } };
+      }
+      return null;
+    }
+
+    function applyCanvasPinch() {
+      if (!canvasPinch || !canvasPointers.size) return;
+      const distance = canvasPointDistance();
+      if (!distance || !canvasPinch.distance) return;
+      const ratio = distance / canvasPinch.distance;
+      const { kind, item, base } = canvasPinch;
+      if (kind === 'subtitle') {
+        item.size = Math.max(16, Math.min(220, base.size * ratio));
+      } else if (kind === 'overlay') {
+        item.scale = Math.max(0.06, Math.min(1, base.scale * ratio));
+      } else {
+        item.w = Math.max(0.04, Math.min(1, base.w * ratio));
+        item.h = Math.max(0.04, Math.min(1, base.h * ratio));
+      }
+      drawPreview();
+    }
+
     canvas.addEventListener('pointerdown', (event) => {
       const rect = canvas.getBoundingClientRect();
+      canvasPointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (canvasPointers.size === 2) {
+        const target = canvasPinchTarget();
+        if (target) {
+          canvasDrag = null;
+          canvasPinch = { ...target, distance: canvasPointDistance() };
+          commit();
+        }
+        event.preventDefault();
+        return;
+      }
+      if (canvasPinch) return;
       const x = ((event.clientX - rect.left) / rect.width) * canvas.width;
       const y = ((event.clientY - rect.top) / rect.height) * canvas.height;
 
@@ -5639,7 +5946,7 @@ const module = {
         commit();
         renderProps();
         drawPreview();
-        canvas.setPointerCapture?.(event.pointerId);
+        capturePointer(canvas, event);
         event.preventDefault();
         return;
       }
@@ -5661,7 +5968,7 @@ const module = {
         commit();
         renderProps();
         drawPreview();
-        canvas.setPointerCapture?.(event.pointerId);
+        capturePointer(canvas, event);
         event.preventDefault();
         return;
       }
@@ -5681,7 +5988,7 @@ const module = {
         commit();
         renderProps();
         drawPreview();
-        canvas.setPointerCapture?.(event.pointerId);
+        capturePointer(canvas, event);
         event.preventDefault();
         return;
       }
@@ -5701,11 +6008,19 @@ const module = {
       commit();
       renderProps();
       drawPreview();
-      canvas.setPointerCapture?.(event.pointerId);
+      capturePointer(canvas, event);
       event.preventDefault();
     });
 
     canvas.addEventListener('pointermove', (event) => {
+      if (canvasPointers.has(event.pointerId)) {
+        canvasPointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      }
+      if (canvasPinch) {
+        applyCanvasPinch();
+        event.preventDefault();
+        return;
+      }
       if (!canvasDrag) return;
       const rect = canvas.getBoundingClientRect();
       const x = ((event.clientX - rect.left) / rect.width) * canvas.width;
@@ -5742,13 +6057,27 @@ const module = {
       drawPreview();
     });
 
-    canvas.addEventListener('pointerup', () => {
+    canvas.addEventListener('pointerup', (event) => {
+      if (event && event.pointerId != null) canvasPointers.delete(event.pointerId);
+      if (canvasPinch) {
+        if (canvasPointers.size < 2) {
+          canvasPinch = null;
+          renderProps();
+          renderTimeline();
+          drawPreview();
+        }
+        return;
+      }
       if (!canvasDrag) return;
       canvasDrag = null;
       state.guides = null;
       renderProps();
       renderTimeline();
       drawPreview();
+    });
+    canvas.addEventListener('pointercancel', (event) => {
+      if (event && event.pointerId != null) canvasPointers.delete(event.pointerId);
+      if (canvasPinch && canvasPointers.size < 2) canvasPinch = null;
     });
 
     // 키보드 — 입력칸에 있을 때는 가로채지 않는다.

@@ -1100,7 +1100,7 @@ fn shortcut_pressed(app: &AppHandle, shortcut: &tauri_plugin_global_shortcut::Sh
 const SHELF_MAX_BYTES: u64 = 50 * 1024 * 1024;
 
 /// 드롭 이벤트로 받은 경로를 허용 목록에 넣는다(최대 SHELF_ALLOWED_MAX개, 넘으면 비운다).
-fn allow_shelf_paths(paths: &[PathBuf]) {
+pub(crate) fn allow_shelf_paths(paths: &[PathBuf]) {
     let mut slot = match SHELF_ALLOWED.lock() {
         Ok(slot) => slot,
         Err(_) => return,
@@ -2351,6 +2351,9 @@ pub fn run() {
             menubar::menubar_timer,
             menubar::menubar_refresh,
             menubar::menubar_icons,
+            // v1.35.0 — 메뉴 막대 아이콘 아래 팝오버(7종) 숨기기·아이콘 숨기기
+            menubar::hide_menubar_popover,
+            menubar::menubar_hide_icon,
             // v1.34.0 — 네트워크 어댑터 정보·RDAP·시스템 모니터 지표·메뉴 막대 표시 항목
             net::net_info,
             net::rdap_lookup,

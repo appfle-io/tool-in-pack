@@ -695,9 +695,9 @@ check('capabilities 에 모든 allow-<command> 권한', missingPerms.length === 
 check('capabilities allow- 권한 수가 커맨드 수와 같다', capabilityPerms.filter((p) => p.startsWith('allow-')).length === manifestCommands.length,
   `${capabilityPerms.filter((p) => p.startsWith('allow-')).length}/${manifestCommands.length}`);
 check('capabilities 에 deny- 권한 없음', !capabilityPerms.some((permission) => permission.startsWith('deny-')));
-// v1.17.0 — quickbar 창이 빠져 앱 창은 5종.
-check('capabilities 창 목록 그대로(앱 창만)', ['"main"', '"tool"', '"notch"', '"search"', '"clip"', '"sticky-*"', '"recorder"', '"radial"']
-  .every((window) => capability.includes(window)) && capabilityJson.windows.length === 8, String(capabilityJson.windows.length));
+// v1.17.0 — quickbar 창이 빠져 앱 창은 5종. v1.35.0 — 메뉴 막대 팝오버를 더해 9종.
+check('capabilities 창 목록 그대로(앱 창만)', ['"main"', '"tool"', '"notch"', '"search"', '"clip"', '"sticky-*"', '"recorder"', '"radial"', '"menubar-popover"']
+  .every((window) => capability.includes(window)) && capabilityJson.windows.length === 9, String(capabilityJson.windows.length));
 check('postcode·parcel 창은 어떤 권한도 없다', !capabilityJson.windows.includes('postcode') && !capabilityJson.windows.includes('parcel'));
 
 // 2. 우편번호 창 저장소 분리 — incognito + localStorage 미사용
@@ -3149,6 +3149,62 @@ check('v1.34.1 — README 버전·기능', read('README.md').includes('| v1.34.1
   check('v1.34.2 — E2E 가 NFD 이름 앱을 이름·초성으로 찾는다',
     v1333E2e.includes('v1.34.2 — 빠른 실행 검색: 한글 이름 앱(NFD 파일 이름)이 이름·초성으로 찾아진다'));
   check('v1.34.2 — README 버전·기능', read('README.md').includes('| v1.34.2 |') && read('README.md').includes('NFD'));
+}
+
+
+/* ================================================================
+   v1.35.0 — 메뉴 막대 팝오버 7종 · PWA 영상편집 타임라인 · 홈 스크롤
+   ================================================================ */
+{
+  const mbRs = read('mac/src-tauri/src/menubar.rs');
+  const mbJs = read('js/menubar-popover.js');
+  const mbHtml = read('menubar.html');
+  const mbCss = read('css/menubar.css');
+  const e2e = read('tools/v1350-e2e.mjs');
+  check('v1.35.0 — 아이콘 클릭이 팝오버를 연다(화면 분할은 기존 메뉴)', mbRs.includes('show_menu_on_left_click(false)')
+    && mbRs.includes('.on_tray_icon_event(') && mbRs.includes('builder.show_menu_on_left_click(true)'));
+  check('v1.35.0 — 팝오버는 NSPanel(다른 앱 전체화면 위)', /pub fn pin_popover/.test(read('mac/src-tauri/src/notch.rs'))
+    && /POPOVER_WINDOW_LEVEL/.test(read('mac/src-tauri/src/notch.rs')) && mbRs.includes('crate::notch::pin_popover'));
+  check('v1.35.0 — 트레이 아이콘 프레임으로 바로 아래에 붙인다(tray rect() 대신 NSStatusItem)',
+    mbRs.includes('ns_status_item()') && mbRs.includes('fn place_below_tray') && mbRs.includes('fn tray_frame'));
+  check('v1.35.0 — 바깥 클릭·Esc 로 닫힌다', mbRs.includes('WindowEvent::Focused(false)')
+    && mbJs.includes("event.key === 'Escape'") && mbJs.includes("invoke('hide_menubar_popover')"));
+  check('v1.35.0 — [아이콘 숨기기]가 저장·Rust·설정 화면을 함께 맞춘다',
+    mbRs.includes('fn menubar_hide_icon') && mbJs.includes("setMenubarIcon(current, false)")
+    && mbJs.includes("invoke('menubar_hide_icon'") && read('js/menubar.js').includes("'tip://menubar-icon-hidden'")
+    && read('js/app.js').includes("'tip://menubar-icon-hidden'"));
+  check('v1.35.0 — 팝오버 7종 화면(캘린더 일·주·월/모니터/클립보드/스니펫/타이머/녹음/보관함)',
+    ['mountCalendar', 'mountMonitor', 'mountClipboard', 'mountSnippets', 'mountTimer', 'mountRecorder', 'mountShelf']
+      .every((name) => mbJs.includes(`async function ${name}(`)) && mbHtml.includes('id="mb-hide"')
+    && mbHtml.includes('id="mb-view"') && mbCss.includes('.mb-cal-grid') && mbCss.includes('.mb-level-track'));
+  check('v1.35.0 — 팝오버 파일이 캐시·수집 목록에 있다', read('sw.js').includes("'./menubar.html'")
+    && read('sw.js').includes("'./js/menubar-popover.js'") && read('sw.js').includes("'./css/menubar.css'")
+    && read('mac/scripts/collect-web.sh').includes('menubar.html'));
+  check('v1.35.0 — 보관함 삭제·비우기는 노치 창이 맡는다', read('js/notch.js').includes("'tip://shelf-remove'")
+    && read('js/notch.js').includes("'tip://shelf-clear'") && mbRs.includes('crate::allow_shelf_paths'));
+
+  const ve = read('modules/video-editor/module.js');
+  const veCss = read('css/app.css');
+  check('v1.35.0 — 플레이헤드 44px 손잡이와 시간 툴팁', ve.includes("class: 've-ph-grip'") && ve.includes('function showPlayheadTip')
+    && ve.includes('function preciseClock') && veCss.includes('.ve-ph-tip') && veCss.includes('width: 44px'));
+  check('v1.35.0 — 두 손가락 핀치 0.5×~4.0×', ve.includes('function beginPinch') && ve.includes('function updatePinch')
+    && /const ZOOM_MIN = ZOOM_BASE \* 0\.5;/.test(ve) && /const ZOOM_MAX = ZOOM_BASE \* 4;/.test(ve));
+  check('v1.35.0 — 드래그 중 스크롤 가로채기 제거(touch-action: none)', veCss.includes('.ve-ph-grip') 
+    && /touch-action: none;/.test(veCss) && veCss.includes('.ve-canvas { display: block; max-width: 100%; max-height: 100%; border-radius: 6px; background: #000; cursor: default; touch-action: none; }'));
+  check('v1.35.0 — 고른 클립에만 트림 핸들(끝 44px)', veCss.includes('.ve-clip.is-on .ve-trim') && ve.includes('function trimSideAt'));
+  check('v1.35.0 — 끝단 자동 스크롤', ve.includes('function autoScrollTimeline') && ve.includes('function edgeTick')
+    && ve.includes('stopAutoScroll()'));
+  check('v1.35.0 — 프리뷰 위 핀치 크기 조절', ve.includes('function canvasPinchTarget') && ve.includes('function applyCanvasPinch'));
+  check('v1.35.0 — iOS Safari PWA 내보내기(MP4 먼저)', ve.includes("'video/mp4;codecs=avc1.42E01E,mp4a.40.2'")
+    && ve.includes('RECORDER_TYPES') && ve.includes('Safari 14.5'));
+
+  const app = read('js/app.js');
+  check('v1.35.0 — 홈 스크롤 위치 기억', app.includes('let homeScrollY = 0;') && app.includes('function restoreHomeScroll')
+    && app.includes('restoreHomeScroll();') && /homeScrollY = window\.scrollY \|\| 0;/.test(app));
+
+  check('v1.35.0 — 신규 E2E 가 팝오버 7종·핀치·홈 스크롤을 잰다', e2e.includes('아이콘 숨기기')
+    && e2e.includes('두 손가락 핀치') && e2e.includes('홈 스크롤 위치가 그대로') && e2e.includes('끝으로 끌면 타임라인이 따라 스크롤된다'));
+  check('v1.35.0 — README 버전·기능', read('README.md').includes('| v1.35.0 |') && read('README.md').includes('팝오버'));
 }
 
 /* ------------------------------ 결과 ------------------------------ */

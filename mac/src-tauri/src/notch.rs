@@ -40,6 +40,11 @@ const TOOL_WINDOW_LEVEL: objc2_app_kit::NSWindowLevel = 8;
 #[cfg(target_os = "macos")]
 const RADIAL_WINDOW_LEVEL: objc2_app_kit::NSWindowLevel = 20;
 
+/// 메뉴 막대 팝오버의 레벨 — 메뉴 막대(24) 위, 노치(27) 아래. (v1.35.0)
+/// 아이콘 바로 아래에 붙으므로 메뉴 막대를 가리지 않으면서 어떤 앱 창보다도 위에 뜬다.
+#[cfg(target_os = "macos")]
+const POPOVER_WINDOW_LEVEL: objc2_app_kit::NSWindowLevel = 26;
+
 /// 노치 높이를 화면에서 읽지 못했을 때 쓰는 값(노치 디스플레이의 메뉴 막대 높이).
 #[cfg(target_os = "macos")]
 const DEFAULT_NOTCH_H: f64 = 32.0;
@@ -167,6 +172,22 @@ pub fn pin(win: &tauri::WebviewWindow) -> bool {
 #[cfg(target_os = "macos")]
 pub fn pin_search(win: &tauri::WebviewWindow) -> bool {
     configure_panel(win)
+}
+
+/// 메뉴 막대 팝오버를 NSPanel 로 만든다(v1.35.0).
+/// 전체화면 앱 위에서도 보이고, 바깥 클릭(포커스 잃기)으로 숨는 것은 화면(Rust) 책임이다.
+#[cfg(target_os = "macos")]
+pub fn pin_popover(win: &tauri::WebviewWindow) -> bool {
+    if !configure_panel(win) {
+        return false;
+    }
+    order_front_level(win, POPOVER_WINDOW_LEVEL)
+}
+
+/// 팝오버를 앞으로(메뉴 막대 바로 아래층).
+#[cfg(target_os = "macos")]
+pub fn order_front_popover(win: &tauri::WebviewWindow) -> bool {
+    order_front_level(win, POPOVER_WINDOW_LEVEL)
 }
 
 /// 단축키로 여는 모듈 창(tool)도 같은 패널로 만든다(v1.20.0).
@@ -566,6 +587,16 @@ pub fn set_dock_shown(_app: &tauri::AppHandle, _shown: bool) {}
 
 #[cfg(not(target_os = "macos"))]
 pub fn pin_radial(_win: &tauri::WebviewWindow) -> bool {
+    false
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn pin_popover(_win: &tauri::WebviewWindow) -> bool {
+    false
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn order_front_popover(_win: &tauri::WebviewWindow) -> bool {
     false
 }
 

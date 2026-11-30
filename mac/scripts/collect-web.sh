@@ -12,7 +12,7 @@ out="$here/dist-web"
 rm -rf "$out"
 mkdir -p "$out"
 
-for file in index.html notch.html recorder.html radial.html search.html clipboard.html sticky.html address-frame.html postcode.html postcode-done.html manifest.json; do
+for file in index.html notch.html recorder.html radial.html search.html clipboard.html menubar.html sticky.html address-frame.html postcode.html postcode-done.html manifest.json; do
   cp "$root/$file" "$out/$file"
 done
 

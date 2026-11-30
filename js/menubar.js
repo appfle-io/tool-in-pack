@@ -511,6 +511,13 @@ export function startMenubar(ctx) {
       });
     }).catch(() => {});
 
+    // v1.35.0 — 팝오버의 [아이콘 숨기기]: 저장값을 내리고 아이콘·메뉴를 다시 그린다.
+    tauri.event.listen('tip://menubar-icon-hidden', (event) => {
+      const module = event && event.payload && event.payload.module;
+      if (module) setMenubarIcon(module, false);
+      refreshMenubar();
+    }).catch(() => {});
+
     // 클립보드·보관함이 바뀌면 그 아이콘 메뉴만 새로 그린다.
     tauri.event.listen('tip://clipboard-changed', () => schedulePush(700)).catch(() => {});
     tauri.event.listen('tip://shelf-changed', () => schedulePush(300)).catch(() => {});

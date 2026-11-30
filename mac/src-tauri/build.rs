@@ -40,6 +40,9 @@ const APP_COMMANDS: &[&str] = &[
     "menubar_timer",
     "menubar_refresh",
     "menubar_icons",
+    // v1.35.0 — 메뉴 막대 팝오버(7종)·아이콘 숨기기
+    "hide_menubar_popover",
+    "menubar_hide_icon",
     // v1.34.0 — 네트워크 · 도메인(어댑터 상세) · 시스템 모니터(지표·메뉴 막대 표시)
     "net_info",
     "rdap_lookup",

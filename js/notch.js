@@ -3239,6 +3239,23 @@ if (TAURI && window.__TAURI__.event) {
     setDragState(false);
     addShelfPaths(event && event.payload).catch(() => toast('파일을 담지 못했습니다'));
   });
+
+  // v1.35.0 — 메뉴 막대 임시보관함 팝오버의 [삭제]·[모두 비우기]. 파일은 이 창 메모리에 있으므로
+  // 그쪽(팝오버)에서는 지울 수 없어 여기에 청한다.
+  listen('tip://shelf-remove', (event) => {
+    const name = String((event && event.payload && event.payload.name) || '');
+    if (!name) return;
+    const index = shelf.findIndex((item) => item.file && item.file.name === name);
+    if (index < 0) return;
+    URL.revokeObjectURL(shelf[index].url);
+    shelf.splice(index, 1);
+    renderShelf();
+  });
+  listen('tip://shelf-clear', () => {
+    shelf.forEach((item) => URL.revokeObjectURL(item.url));
+    shelf.splice(0, shelf.length);
+    renderShelf();
+  });
 }
 
 /* ------------------------------ 설정 다시 읽기 ------------------------------ */

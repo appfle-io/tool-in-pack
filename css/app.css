@@ -6306,7 +6306,7 @@ body.is-file-drag::after {
   overflow: hidden;
 }
 
-.ve-canvas { display: block; max-width: 100%; max-height: 100%; border-radius: 6px; background: #000; cursor: default; }
+.ve-canvas { display: block; max-width: 100%; max-height: 100%; border-radius: 6px; background: #000; cursor: default; touch-action: none; }
 
 .ve-transport { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
@@ -6570,13 +6570,47 @@ body.is-file-drag::after {
   font-variant-numeric: tabular-nums;
 }
 
+/* v1.35.0 — 트림 핸들은 **고른 클립에만** 뚜렷이 보인다(오터치 방지).
+   손잡이 폭은 16px 이지만 실제 터치는 끝에서 44px 안쪽까지 잡는다(module.js 의 trimSideAt). */
 .ve-trim {
   position: absolute;
   top: 0;
   bottom: 0;
-  width: 8px;
+  width: 0;
+  opacity: 0;
+  pointer-events: none;
   background: rgba(0, 0, 0, 0.18);
   cursor: ew-resize;
+  touch-action: none;
+  transition: opacity 0.12s ease;
+}
+
+.ve-clip.is-on .ve-trim,
+.ve-sub-block.is-on .ve-trim,
+.ve-audio-block.is-on .ve-trim,
+.ve-overlay-block.is-on .ve-trim,
+.ve-mask-block.is-on .ve-trim,
+.ve-shape-block.is-on .ve-trim {
+  width: 16px;
+  opacity: 1;
+  pointer-events: auto;
+  background: rgba(0, 0, 0, 0.28);
+}
+
+/* 잡는 자리를 보여 주는 밝은 세로 막대 */
+.ve-trim::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 4px;
+  height: 40%;
+  min-height: 16px;
+  max-height: 26px;
+  transform: translate(-50%, -50%);
+  border-radius: 2px;
+  background: currentColor;
+  opacity: 0.65;
 }
 
 .ve-clip .ve-trim:hover { background: rgba(0, 0, 0, 0.32); }
@@ -6672,7 +6706,84 @@ body.is-file-drag::after {
   background: #FF5A4D;
   pointer-events: none;
   z-index: 5;
+  touch-action: none;
 }
+
+/* ---------- v1.35.0: 타임라인 터치 조작(플레이헤드 손잡이·핀치·트림 핸들·끝단 스크롤) ---------- */
+
+/* 끄는 동안 브라우저가 스크롤을 가로채지 않게 한다(pointercancel 방지).
+   클립은 세로 스크롤은 그대로 두고 가로 끌기만 받는다(pan-y). */
+.ve-tl-scroll { touch-action: pan-x pan-y; overscroll-behavior: contain; }
+.ve-tl-scroll.is-pinching { cursor: ew-resize; }
+.ve-clip,
+.ve-sub-block,
+.ve-audio-block,
+.ve-overlay-block,
+.ve-mask-block,
+.ve-shape-block { touch-action: pan-y; }
+.ve-ruler { touch-action: none; }
+
+/* 플레이헤드 손잡이 — 눈금자 위 44×44 터치 영역. 보이는 손잡이는 그 안의 18px. */
+.ve-ph-grip {
+  position: absolute;
+  left: -21px;
+  top: -2px;
+  width: 44px;
+  height: 44px;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: grab;
+  -webkit-tap-highlight-color: transparent;
+  z-index: 6;
+}
+.ve-ph-grip::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 1px;
+  width: 18px;
+  height: 18px;
+  transform: translateX(-50%);
+  border-radius: 0 0 10px 10px;
+  background: #FF5A4D;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+.ve-ph-grip::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 6px;
+  width: 7px;
+  height: 7px;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.92);
+}
+.ve-playhead.is-dragging .ve-ph-grip { cursor: grabbing; }
+
+/* 끄는 동안 손가락 위에 붙는 시간 툴팁 (00:04.25) */
+.ve-ph-tip {
+  position: absolute;
+  left: 0;
+  top: 32px;
+  z-index: 7;
+  padding: 3px 9px;
+  border-radius: 8px;
+  background: rgba(22, 24, 23, 0.94);
+  color: #FFFFFF;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.3);
+}
+.ve-ph-tip[hidden] { display: none; }
+
+/* 확대했을 때의 0.1초 잔눈금 */
+.ve-subticks { position: absolute; inset: 0; pointer-events: none; }
+.ve-subtick { position: absolute; top: 18px; bottom: 0; width: 1px; background: var(--line); }
 
 .ve-playhead::before {
   content: '';
