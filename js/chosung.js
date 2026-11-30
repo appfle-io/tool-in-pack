@@ -71,11 +71,19 @@ export function chosungRank(text, query) {
 
 /** 편의 — 초성 질의면 초성 순위, 아니면 이름 부분 일치(0/1/99). */
 export function koreanRank(text, query) {
-  const q = String(query || '').trim().toLowerCase();
+  // v1.34.2 — 둘 다 완성형(NFC)으로. macOS 파일 이름은 한글이 자모로 풀린 NFD 라서
+  // '피클'(NFC)로 '피클.app'(NFD)을 찾지 못했다. 초성 검색도 완성형 음절에서만 초성을 뽑는다.
+  const q = nfcText(query).trim().toLowerCase();
   if (!q) return 0;
-  const haystack = String(text || '').toLowerCase();
+  const source = nfcText(text);
+  const haystack = source.toLowerCase();
   if (haystack.startsWith(q)) return 0;
   if (haystack.includes(q)) return 1;
-  if (isChosungQuery(q)) return chosungRank(text, q);
+  if (isChosungQuery(q)) return chosungRank(source, q);
   return 99;
+}
+
+function nfcText(value) {
+  const text = String(value || '');
+  return typeof text.normalize === 'function' ? text.normalize('NFC') : text;
 }

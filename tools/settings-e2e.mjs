@@ -4409,6 +4409,33 @@ check('v1.30.0 — 캐시 목록에 radial·dial.js 있음', sw.includes("'./rad
   check('v1.34.1 — Mac 앱: 클립보드 모듈은 단축키 패널로 연다', routed.opened && (routed.hash === '#/' || routed.hash === '') && !routed.moduleView,
     JSON.stringify(routed));
   await ctx.close();
+
+  // ★ v1.34.2 — macOS 파일 이름은 한글이 NFD(자모 분리)라 '피클'(NFC)로 '피클.app'을 못 찾았다.
+  const appCtx = await browser.newContext({ viewport: { width: 760, height: 520 }, locale: 'ko-KR', colorScheme: 'dark' });
+  await appCtx.addInitScript(MOCK);
+  const nfdName = '피클'.normalize('NFD');
+  await appCtx.addInitScript(`(() => {
+    const apps = [{ name: ${JSON.stringify(nfdName)}, displayName: ${JSON.stringify(nfdName)}, path: '/Applications/' + ${JSON.stringify(nfdName)} + '.app' }];
+    const core = window.__TAURI__.core;
+    const base = core.invoke.bind(core);
+    core.invoke = (cmd, args) => cmd === 'list_installed_apps' ? Promise.resolve(apps) : base(cmd, args);
+  })();`);
+  const finder = await appCtx.newPage();
+  finder.on('pageerror', (error) => consoleErrors.push(`v1341 app search: ${String(error)}`));
+  await finder.goto(`${BASE}/search.html`, { waitUntil: 'networkidle' });
+  await finder.waitForTimeout(400);
+  const appHit = async (query) => {
+    await finder.fill('#palette-input', query);
+    await finder.waitForTimeout(250);
+    return finder.evaluate(() => [...document.querySelectorAll('.palette-row')]
+      .filter((row) => (row.querySelector('.palette-row-meta')?.textContent || '').includes('앱'))
+      .map((row) => (row.querySelector('.palette-row-text')?.textContent || '').normalize('NFC').trim().split(/\s+/)[0]));
+  };
+  const byName = await appHit('피클');
+  const byChosung = await appHit('ㅍㅋ');
+  check('v1.34.2 — 빠른 실행 검색: 한글 이름 앱(NFD 파일 이름)이 이름·초성으로 찾아진다',
+    byName.includes('피클') && byChosung.includes('피클'), JSON.stringify({ byName, byChosung }));
+  await appCtx.close();
 }
 
 /* ------------------------------ 결과 ------------------------------ */

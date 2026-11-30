@@ -76,8 +76,15 @@ function invoke(command, args) {
   return window.__TAURI__.core.invoke(command, args || {});
 }
 
+/** v1.34.2 — NFC 로 맞춘다. macOS 파일 이름(예: /Applications/피클.app)은 한글이 자모로 풀린
+ *  NFD 라서, 키보드로 친 완성형 '피클'(NFC)과 글자가 달라 앱이 검색되지 않았다. */
+function nfc(text) {
+  const value = String(text || '');
+  return typeof value.normalize === 'function' ? value.normalize('NFC') : value;
+}
+
 function normalize(text) {
-  return String(text || '').toLowerCase().replace(/\s+/g, ' ').trim();
+  return nfc(text).toLowerCase().replace(/\s+/g, ' ').trim();
 }
 
 function flash(text, ms = 1400) {
@@ -561,7 +568,10 @@ async function loadApps() {
   if (!TAURI || !searchScopeEnabled('apps')) return;
   try {
     const list = await invoke('list_installed_apps');
-    appIndex = Array.isArray(list) ? list : [];
+    // 이름을 완성형(NFC)으로 — 초성 검색(koreanRank)과 화면 표시가 같은 글자를 보게.
+    appIndex = (Array.isArray(list) ? list : []).map((app) => (app && typeof app === 'object'
+      ? { ...app, name: nfc(app.name), displayName: nfc(app.displayName) }
+      : app));
     if (inputEl.value.trim()) render();
   } catch (error) {
     console.warn('[TIP search] 앱 목록:', error);

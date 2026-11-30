@@ -3137,6 +3137,20 @@ check('v1.34.1 — E2E 가 Ctrl·한글 입력·겹침을 잰다',
   && v1333E2e.includes('v1.34.1 — 검색 단축키와 겹치면 모듈에 못 줌'));
 check('v1.34.1 — README 버전·기능', read('README.md').includes('| v1.34.1 |') && read('README.md').includes('[⌃ Ctrl] [⇧ Shift] [S]'));
 
+/* ------------------- v1.34.2 — 한글 이름 앱(NFD 파일 이름) 검색 ------------------- */
+{
+  const v1342Search = read('js/search.js');
+  const v1342Chosung = read('js/chosung.js');
+  check('v1.34.2 — 검색어·이름을 NFC 로 맞춘다', /function nfc\(text\)[\s\S]{0,160}normalize\('NFC'\)/.test(v1342Search)
+    && v1342Search.includes('return nfc(text).toLowerCase()')
+    && v1342Search.includes('name: nfc(app.name), displayName: nfc(app.displayName)'));
+  check('v1.34.2 — 초성 검색(koreanRank)도 NFC', /export function koreanRank\([\s\S]{0,400}nfcText\(query\)[\s\S]{0,200}nfcText\(text\)/.test(v1342Chosung)
+    && v1342Chosung.includes("text.normalize('NFC')"));
+  check('v1.34.2 — E2E 가 NFD 이름 앱을 이름·초성으로 찾는다',
+    v1333E2e.includes('v1.34.2 — 빠른 실행 검색: 한글 이름 앱(NFD 파일 이름)이 이름·초성으로 찾아진다'));
+  check('v1.34.2 — README 버전·기능', read('README.md').includes('| v1.34.2 |') && read('README.md').includes('NFD'));
+}
+
 /* ------------------------------ 결과 ------------------------------ */
 
 const width = String(passes.length + fails.length).length;
