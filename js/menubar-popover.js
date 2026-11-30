@@ -9,6 +9,8 @@
  */
 
 import { el, escapeHtml, formatBytes } from './ui.js';
+// v1.36.2 — 팝오버 입력칸의 ⌘A·⌘C·⌘V·⌘X·⌘Z 를 웹뷰 안에서 직접 처리한다.
+import { installPanelEditKeys } from './panel-edit.js';
 import { listSnippets, snippetPreview } from './snippets.js';
 import {
   timerState, remainingSeconds, formatClock, startTimer, pauseTimer, resumeTimer, resetTimer,
@@ -1544,6 +1546,9 @@ listen('tip://shelf-drop', async (event) => {
   if (result.added) setStatus(`파일 ${result.added}개를 보관함에 담았습니다`);
   else setStatus(result.problem || '파일을 담지 못했습니다', 3600);
 });
+
+// v1.36.2 — 패널 공통 텍스트 단축키(⌘A·⌘C·⌘V·⌘X·⌘Z).
+installPanelEditKeys();
 
 const initial = new URLSearchParams(location.search).get('module') || 'calendar';
 open(initial);

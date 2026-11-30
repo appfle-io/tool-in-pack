@@ -114,6 +114,8 @@ const APP_COMMANDS: &[&str] = &[
     "set_module_shortcuts",
     "get_module_shortcuts",
     "copy_text",
+    // v1.36.2 — 패널 입력칸의 ⌘V(클립보드 글자 읽기)
+    "read_clipboard_text",
     "open_external_url",
     // 앱·파일
     "list_installed_apps",

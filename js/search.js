@@ -17,6 +17,8 @@ import { calculate } from './calc.js';
 import { koreanRank } from './chosung.js';
 // v1.28.0 — 키워드 표를 홈 검색과 함께 쓴다(js/module-keywords.js).
 import { KEYWORDS } from './module-keywords.js';
+// v1.36.2 — 검색어 칸의 ⌘A·⌘C·⌘V·⌘X·⌘Z 를 웹뷰 안에서 직접 처리한다.
+import { installPanelEditKeys } from './panel-edit.js';
 import { findSnippets, snippetPreview } from './snippets.js';
 import {
   searchScopeEnabled, getSystemCommandEnabled, filesNoticePending, markFilesNoticeShown,
@@ -652,6 +654,9 @@ window.addEventListener('focus', () => inputEl.focus());
 if (new URLSearchParams(location.search).has('bg')) {
   document.body.classList.add('has-preview-bg');
 }
+
+// v1.36.2 — 패널 공통 텍스트 단축키(⌘A·⌘C·⌘V·⌘X·⌘Z).
+installPanelEditKeys();
 
 render();
 loadApps();

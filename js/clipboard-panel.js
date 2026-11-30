@@ -8,6 +8,9 @@
  * 창은 실제로 닫히지 않는다(Rust 가 hide 만 한다) — 다시 단축키를 누르면 그 자리에 다시 뜬다.
  */
 
+// v1.36.2 — 찾기 칸의 ⌘A·⌘C·⌘V·⌘X·⌘Z 를 웹뷰 안에서 직접 처리한다.
+import { installPanelEditKeys } from './panel-edit.js';
+
 const TAURI = !!(window.__TAURI__ && window.__TAURI__.core);
 const CORE = TAURI ? window.__TAURI__.core : null;
 const WEB_KEY = 'tip.clipboard.v1';
@@ -396,6 +399,9 @@ permEl.addEventListener('click', () => {
     console.warn('[TIP clipboard panel] 권한 설정 열기 실패', error);
   });
 });
+
+// v1.36.2 — 패널 공통 텍스트 단축키(⌘A·⌘C·⌘V·⌘X·⌘Z).
+installPanelEditKeys();
 
 loadItems().then(() => searchEl.focus());
 searchEl.focus();

@@ -1105,6 +1105,90 @@ fn copy_text(text: String) -> Result<(), String> {
     board.set_text(text).map_err(|error| format!("복사하지 못했습니다: {error}"))
 }
 
+/// 클립보드의 **글자**를 읽는다 — v1.36.2, 패널 입력칸의 ⌘V.
+///
+/// 액세서리 모드 + NonactivatingPanel 에서는 앱 메뉴의 붙여넣기 키 이퀄라이저가 닿지 않아,
+/// 패널 화면(js/panel-edit.js)이 클립보드 글자를 직접 받아 커서 자리에 넣는다.
+/// 이미지·파일만 들어 있으면 빈 문자열을 돌려주고, 화면은 아무것도 넣지 않는다.
+#[tauri::command]
+fn read_clipboard_text() -> Result<String, String> {
+    let mut board = arboard::Clipboard::new().map_err(|error| format!("클립보드를 열지 못했습니다: {error}"))?;
+    Ok(board.get_text().unwrap_or_default())
+}
+
+/// v1.36.2 — macOS 표준 앱 메뉴를 직접 세운다(편집 메뉴의 실행 취소·잘라내기·복사·
+/// 붙여넣기·전체 선택 포함).
+///
+/// Tauri 는 기본 메뉴(Menu::default)를 macOS 에서만 자동으로 붙이지만, 그것은 영어 제목이고
+/// 이 앱은 한국어다. 더 중요하게는 **메뉴가 있어야** 일반 창(메인·모듈)에서 ⌘C·⌘V 같은
+/// 키 이퀄라이저가 응답자 사슬(responder chain)을 타고 웹뷰에 닿는다. 항목은 모두
+/// PredefinedMenuItem 이라 동작은 macOS 가 맡고, 여기서는 제목만 한국어로 준다.
+/// 메뉴 막대 아이콘의 트레이 메뉴는 따로(TrayIconBuilder)라 서로 간섭하지 않는다.
+#[cfg(target_os = "macos")]
+fn mac_app_menu(
+    app: &AppHandle,
+) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    use tauri::menu::{AboutMetadata, Menu, PredefinedMenuItem, Submenu};
+
+    let about = AboutMetadata {
+        name: Some("TIP".into()),
+        version: Some(app.package_info().version.to_string()),
+        copyright: Some("© 2026 유동규".into()),
+        ..Default::default()
+    };
+    let app_menu = Submenu::with_items(
+        app,
+        "TIP",
+        true,
+        &[
+            &PredefinedMenuItem::about(app, Some("TIP 정보"), Some(about))?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::services(app, Some("서비스"))?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::hide(app, Some("TIP 가리기"))?,
+            &PredefinedMenuItem::hide_others(app, Some("다른 앱 가리기"))?,
+            &PredefinedMenuItem::show_all(app, Some("모두 보기"))?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::quit(app, Some("TIP 종료"))?,
+        ],
+    )?;
+    // v1.36.2 — 편집 메뉴. ⌘Z · ⇧⌘Z · ⌘X · ⌘C · ⌘V · ⌘A 의 키 이퀄라이저가 여기서 붙는다.
+    let edit_menu = Submenu::with_items(
+        app,
+        "편집",
+        true,
+        &[
+            &PredefinedMenuItem::undo(app, Some("실행 취소"))?,
+            &PredefinedMenuItem::redo(app, Some("다시 실행"))?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::cut(app, Some("잘라내기"))?,
+            &PredefinedMenuItem::copy(app, Some("복사"))?,
+            &PredefinedMenuItem::paste(app, Some("붙여넣기"))?,
+            &PredefinedMenuItem::select_all(app, Some("전체 선택"))?,
+        ],
+    )?;
+    let view_menu = Submenu::with_items(
+        app,
+        "보기",
+        true,
+        &[&PredefinedMenuItem::fullscreen(app, Some("전체 화면 전환"))?],
+    )?;
+    // 창 메뉴는 Tauri 가 아는 id(WINDOW_SUBMENU_ID)로 만들어 macOS 창 목록과 이어지게 한다.
+    let window_menu = Submenu::with_id_and_items(
+        app,
+        tauri::menu::WINDOW_SUBMENU_ID,
+        "윈도우",
+        true,
+        &[
+            &PredefinedMenuItem::minimize(app, Some("최소화"))?,
+            &PredefinedMenuItem::maximize(app, Some("확대/축소"))?,
+            &PredefinedMenuItem::close_window(app, Some("창 닫기"))?,
+        ],
+    )?;
+
+    Menu::with_items(app, &[&app_menu, &edit_menu, &view_menu, &window_menu])
+}
+
 /// 바깥 주소를 기본 앱으로 연다 — 웹 검색(http·https 허용 목록)과 문의 메일(mailto)만.
 #[tauri::command]
 fn open_external_url(url: String) -> Result<(), String> {
@@ -2641,9 +2725,23 @@ pub fn run() {
             native::translate_text,
             native::translate_languages,
             native::translate_status,
+            read_clipboard_text,
         ])
         .setup(|app| {
             let handle = app.handle().clone();
+
+            // v1.36.2 — macOS 앱 메뉴를 한국어로 직접 세운다(편집: ⌘Z·⇧⌘Z·⌘X·⌘C·⌘V·⌘A).
+            // Tauri 기본 메뉴는 영어이고, 메뉴가 있어야 일반 창(메인·모듈)에서 키 이퀄라이저가
+            // 응답자 사슬을 타고 웹뷰의 입력칸에 닿는다. 메뉴 막대 아이콘의 트레이 메뉴는 따로다.
+            #[cfg(target_os = "macos")]
+            match mac_app_menu(&handle) {
+                Ok(menu) => {
+                    if let Err(error) = app.set_menu(menu) {
+                        eprintln!("[TIP] 앱 메뉴를 붙이지 못했습니다: {error}");
+                    }
+                }
+                Err(error) => eprintln!("[TIP] 앱 메뉴를 만들지 못했습니다: {error}"),
+            }
 
             // v1.12.0 — 클립보드 히스토리 감시(기기 안에서만)와 기본 전역 단축키.
             clip::start(handle.clone());

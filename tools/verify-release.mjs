@@ -3462,6 +3462,96 @@ check('v1.34.1 — README 버전·기능', read('README.md').includes('| v1.34.1
   check('v1.36.1 — README 버전·기능', read('README.md').includes('| v1.36.1 |') && read('README.md').includes('한글 자소 복구'));
 }
 
+/* ---------- v1.36.2 — 패널 편집 단축키(⌘A·⌘C·⌘V·⌘X·⌘Z) 복구 · 영상 편집 보호 ---------- */
+{
+  const panelEdit = read('js/panel-edit.js');
+  const panelsOf = ['js/sticky.js', 'js/search.js', 'js/notch.js', 'js/menubar-popover.js', 'js/clipboard-panel.js'];
+  const appSrc = read('js/app.js');
+  const videoModule = read('modules/video-editor/module.js');
+  const libSrc = read('mac/src-tauri/src/lib.rs');
+  const buildSrc = read('mac/src-tauri/build.rs');
+  const capsJson = read('mac/src-tauri/capabilities/default.json');
+  const e2e1362 = read('tools/v1362-e2e.mjs');
+  const realWorkflow = read('.github/workflows/build-mac.yml');
+  const readme = read('README.md');
+
+  check('v1.36.2 — 패널 공통 핸들러(js/panel-edit.js)와 설치 함수',
+    exists('js/panel-edit.js') && panelEdit.includes('export function installPanelEditKeys')
+    && panelEdit.includes("document.addEventListener('keydown', onKeyDown, true)"));
+
+  check('v1.36.2 — 다섯 패널이 같은 핸들러를 붙인다',
+    panelsOf.every((path) => read(path).includes("from './panel-edit.js'") && read(path).includes('installPanelEditKeys()')),
+    panelsOf.filter((path) => !read(path).includes('installPanelEditKeys()')).join(','));
+
+  check('v1.36.2 — 메인 창·영상 편집에는 붙이지 않는다',
+    !appSrc.includes('panel-edit') && !read('index.html').includes('panel-edit.js') && !videoModule.includes('panel-edit')
+    && videoModule.includes("if (meta && event.key.toLowerCase() === 'c')") && videoModule.includes("if (meta && event.key.toLowerCase() === 'v')"));
+
+  check('v1.36.2 — ⌘(macOS)·Ctrl(그 밖) 판별과 조합 가드',
+    panelEdit.includes('event.metaKey || (!IS_MAC && event.ctrlKey)') && panelEdit.includes('event.altKey')
+    && panelEdit.includes('event.isComposing'));
+
+  check('v1.36.2 — 글자 입력칸(INPUT·TEXTAREA·contentEditable)일 때만 손댄다',
+    panelEdit.includes('function isEditable') && panelEdit.includes('const TEXT_TYPES')
+    && panelEdit.includes("el.tagName === 'TEXTAREA'") && panelEdit.includes('el.isContentEditable'));
+
+  check('v1.36.2 — 다섯 키 모두 처리(전체 선택·복사·붙여넣기·잘라내기·되돌리기)',
+    ["key === 'a'", "key === 'c'", "key === 'v'", "key === 'x'", "key === 'z'"].every((needle) => panelEdit.includes(needle))
+    && panelEdit.includes('event.shiftKey'));
+
+  check('v1.36.2 — ⌘A 는 입력칸 안만 고른다(select/문단 아님)',
+    panelEdit.includes('function selectAllIn') && panelEdit.includes('range.selectNodeContents(el)') && panelEdit.includes('el.select();'));
+
+  check('v1.36.2 — ⌘V 는 커서 자리에 넣고 input 이벤트를 직접 쏜다',
+    panelEdit.includes('async function readClipboard') && panelEdit.includes("'insertFromPaste'")
+    && panelEdit.includes('function fireInput') && panelEdit.includes("new InputEvent('input'")
+    && panelEdit.includes('document.activeElement !== el'));
+
+  check('v1.36.2 — ⌘Z 는 입력칸 기록으로 되돌리고 치기만 한 단계는 묶는다',
+    panelEdit.includes('TYPING_TYPES') && panelEdit.includes('COALESCE_MS') && panelEdit.includes('MAX_STATES')
+    && panelEdit.includes("fireInput(el, 'historyUndo', null)") && panelEdit.includes('function redo(el)'));
+
+  check('v1.36.2 — 클립보드는 웹 → Rust → execCommand 순서',
+    panelEdit.includes('navigator.clipboard.writeText') && panelEdit.includes("CORE.invoke('copy_text'")
+    && panelEdit.includes("document.execCommand('copy')"));
+
+  check('v1.36.2 — Mac ⌘V 는 Rust(read_clipboard_text)로 클립보드 글자를 읽는다',
+    panelEdit.includes("CORE.invoke('read_clipboard_text')"));
+
+  check('v1.36.2 — Rust: 한국어 앱 메뉴(편집)를 직접 세운다',
+    libSrc.includes('fn mac_app_menu') && libSrc.includes('Submenu::with_items(\n        app,\n        "편집"')
+    && ['undo', 'redo', 'cut', 'copy', 'paste', 'select_all'].every((name) => libSrc.includes(`PredefinedMenuItem::${name}(app`)));
+
+  check('v1.36.2 — Rust: 메뉴를 앱에 붙이고 트레이 메뉴는 따로',
+    libSrc.includes('app.set_menu(menu)') && libSrc.includes('TrayIconBuilder::with_id("tip")')
+    && libSrc.includes('#[cfg(target_os = "macos")]'));
+
+  check('v1.36.2 — Rust: 클립보드 글자 읽기 커맨드(글자만)',
+    libSrc.includes('fn read_clipboard_text') && libSrc.includes('board.get_text().unwrap_or_default()'));
+
+  check('v1.36.2 — 새 커맨드가 invoke_handler·build.rs·capabilities 에 함께 있다',
+    libSrc.includes('            read_clipboard_text,') && buildSrc.includes('"read_clipboard_text"')
+    && capsJson.includes('"allow-read-clipboard-text"'));
+
+  check('v1.36.2 — 워크플로: 태그 빌드는 M1(aarch64) 단독',
+    realWorkflow.includes('TARGET="aarch64-apple-darwin"') && realWorkflow.includes('ARCH_LABEL=arm64')
+    && realWorkflow.includes('universal-apple-darwin'));
+
+  check('v1.36.2 — 한글 입력 상태의 자모 키(ㅊ)도 자리(event.code)로 되짚는다',
+    panelEdit.includes('const HANGUL_JAMO') && panelEdit.includes('function actionKey')
+    && panelEdit.includes("code.startsWith('Key')") && e2e1362.includes('한글 입력 상태(ㅊ)'));
+
+  check('v1.36.2 — 캐시 목록에 panel-edit.js', read('sw.js').includes("'./js/panel-edit.js'"));
+
+  check('v1.36.2 — 신규 E2E 가 다섯 패널과 영상 편집 회귀를 잰다',
+    e2e1362.includes('빠른 메모') && e2e1362.includes('빠른 실행 검색') && e2e1362.includes('노치 빠른 메모')
+    && e2e1362.includes('팝오버 빠른 메모') && e2e1362.includes('클립보드 찾기')
+    && e2e1362.includes('타임라인 ⌘C 가 클립을 복사한다') && e2e1362.includes('타임라인 ⌘V 가 클립을 붙여넣는다')
+    && e2e1362.includes('메인 창에는 패널 핸들러가 붙지 않는다'));
+
+  check('v1.36.2 — README 버전·기능', readme.includes('| v1.36.2 |') && readme.includes('⌘A'));
+}
+
 /* ------------------------------ 결과 ------------------------------ */
 
 const width = String(passes.length + fails.length).length;

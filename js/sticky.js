@@ -6,6 +6,8 @@
  */
 
 import { confirmDialog } from './ui.js';
+// v1.36.2 — 입력칸의 ⌘A·⌘C·⌘V·⌘X·⌘Z 를 웹뷰 안에서 직접 처리한다.
+import { installPanelEditKeys } from './panel-edit.js';
 
 const TAURI = !!(window.__TAURI__ && window.__TAURI__.core);
 const C = TAURI ? window.__TAURI__.core : null;
@@ -183,6 +185,9 @@ window.addEventListener('beforeunload', () => {
 if ('serviceWorker' in navigator) {
   // 스티커 창은 앱 안 전용 — 서비스 워커는 등록하지 않는다.
 }
+
+// v1.36.2 — 패널 공통 텍스트 단축키(⌘A·⌘C·⌘V·⌘X·⌘Z).
+installPanelEditKeys();
 
 paintColor('green');
 load();

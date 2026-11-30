@@ -131,6 +131,7 @@
     "allow-set-module-shortcuts",
     "allow-get-module-shortcuts",
     "allow-copy-text",
+    "allow-read-clipboard-text",
     "allow-open-external-url",
     "allow-list-installed-apps",
     "allow-open-local-app",

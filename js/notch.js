@@ -31,6 +31,8 @@
  */
 
 import { getModule } from '../modules/registry.js';
+// v1.36.2 — 빠른 메모·찾기 칸의 ⌘A·⌘C·⌘V·⌘X·⌘Z 를 웹뷰 안에서 직접 처리한다.
+import { installPanelEditKeys } from './panel-edit.js';
 import { quickOrderIds } from './quickbar.js';
 import { getNotchSettings, syncStore, applyTheme, getTheme, getQuickbarOpacity } from './store.js';
 import { recentIds, getRecentEnabled } from './recent.js';
@@ -3335,3 +3337,6 @@ invoke('set_notch_hover', { enabled: getNotchSettings().hoverOpen }).catch(() =>
 // 빠른 메모 입력 중·파일 드래그 중에는 Rust 가 접지 않게 한다(v1.12.4).
 document.addEventListener('focusin', syncHold);
 document.addEventListener('focusout', () => setTimeout(syncHold, 0));
+
+// v1.36.2 — 패널 공통 텍스트 단축키(⌘A·⌘C·⌘V·⌘X·⌘Z).
+installPanelEditKeys();

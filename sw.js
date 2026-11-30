@@ -1,6 +1,6 @@
 /* TIP app shell — precache the app shell and bump CACHE_VERSION on each deploy. */
 
-const CACHE_VERSION = 'tip-v1.36.1';
+const CACHE_VERSION = 'tip-v1.36.2';
 const APP_SHELL = [
   './',
   './index.html',
@@ -50,6 +50,8 @@ const APP_SHELL = [
   // v1.35.1 — 임시 보관함 저장소 다리(노치·팝오버·반원이 같이 쓴다)
   './js/shelf-store.js',
   './js/sticky.js',
+  // v1.36.2 — 패널 입력칸 공통 단축키(⌘A·⌘C·⌘V·⌘X·⌘Z)
+  './js/panel-edit.js',
   './js/calc.js',
   './js/chosung.js',
   './js/snippets.js',
