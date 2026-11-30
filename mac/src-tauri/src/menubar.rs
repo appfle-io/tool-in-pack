@@ -107,6 +107,10 @@ static POPOVER_MODULE: Mutex<Option<String>> = Mutex::new(None);
 static POPOVER_HIDDEN: Mutex<Option<(String, f64)>> = Mutex::new(None);
 /// 시스템 모니터가 아이콘 옆에 표시할 지표(cpu·ram·disk·battery·net) — 화면이 정한다(v1.34.0).
 static MONITOR: Mutex<Option<Vec<String>>> = Mutex::new(None);
+/// 팝오버가 스스로 연 창(파일 고르기 패널)이 앞에 있는 동안은 바깥 클릭으로 숨기지 않는다(v1.35.2).
+/// macOS 의 NSOpenPanel 이 키 창이 되면 팝오버는 Focused(false) 를 받아 곧바로 숨었다 — 그러면
+/// 파일을 고르고 돌아와도 팝오버가 사라져 결과를 볼 수 없었다.
+static POPOVER_HOLD: AtomicBool = AtomicBool::new(false);
 /// 지금 당장 다시 그려야 할 때 1초 시계를 기다리지 않게 하는 깃발.
 static MONITOR_DIRTY: AtomicBool = AtomicBool::new(false);
 /// 아이콘 옆에 지금 적혀 있는 글자 — 같은 값을 다시 쓰지 않으려고 둔다.
@@ -403,6 +407,10 @@ fn popover_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         // 바깥을 누르면 즉시 숨긴다. 어느 아이콘의 팝오버였는지 남겨, 그 클릭이 아이콘 위에서
         // 끝나도 다시 열리지 않게 한다(다른 아이콘을 누른 것이면 그 팝오버로 바꿔 끼운다).
         WindowEvent::Focused(false) => {
+            // 우리가 연 패널(파일 고르기)이 앞에 있는 동안은 그대로 둔다.
+            if POPOVER_HOLD.load(Ordering::Relaxed) {
+                return;
+            }
             let module = POPOVER_MODULE
                 .lock()
                 .unwrap_or_else(|poison| poison.into_inner())
@@ -548,6 +556,7 @@ fn place_below_tray(_win: &WebviewWindow, _tray: (f64, f64, f64, f64), _width: f
 }
 
 fn hide_popover(app: &AppHandle) {
+    POPOVER_HOLD.store(false, Ordering::Relaxed);
     if let Some(win) = app.get_webview_window(POPOVER) {
         let _ = win.hide();
     }
@@ -811,6 +820,12 @@ pub fn menubar_icons(app: AppHandle) -> Vec<String> {
 #[tauri::command]
 pub fn hide_menubar_popover(app: AppHandle) {
     hide_popover(&app);
+}
+
+/// 팝오버가 스스로 연 창(파일 고르기 패널)이 떠 있는 동안 팝오버를 붙잡아 둔다(v1.35.2).
+/// 부르는 쪽(임시 보관함의 파일 고르기)이 열기 전에 true, 닫은 뒤에 false 로 되돌린다.
+pub fn hold_popover(on: bool) {
+    POPOVER_HOLD.store(on, Ordering::Relaxed);
 }
 
 /// 팝오버의 [아이콘 숨기기] — 그 아이콘을 메뉴 막대에서 즉시 뺀다(v1.35.0).

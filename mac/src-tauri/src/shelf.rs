@@ -278,7 +278,11 @@ pub async fn shelf_add_paths(app: AppHandle, paths: Vec<String>) -> Result<AddRe
 pub async fn shelf_pick(app: AppHandle) -> Result<AddResult, String> {
     let handle = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let paths = match pick_files(&handle) {
+        // 파일 고르기 패널이 키 창이 되는 동안 팝오버가 바깥 클릭으로 숨지 않게 붙잡아 둔다.
+        crate::menubar::hold_popover(true);
+        let picked = pick_files(&handle);
+        crate::menubar::hold_popover(false);
+        let paths = match picked {
             Ok(paths) => paths,
             Err(error) => {
                 let items = with_dir(&handle, |dir| Ok(read_index(dir))).unwrap_or_default();

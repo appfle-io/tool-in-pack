@@ -3291,6 +3291,18 @@ check('v1.34.1 — README 버전·기능', read('README.md').includes('| v1.34.1
   check('v1.35.1 — README 버전·기능', read('README.md').includes('| v1.35.1 |') && read('README.md').includes('드릴다운'));
 }
 
+/* --------------------- v1.35.2 — 파일 고르는 동안 팝오버 유지 --------------------- */
+{
+  const mbRs = read('mac/src-tauri/src/menubar.rs');
+  const shelfRs = read('mac/src-tauri/src/shelf.rs');
+  check('v1.35.2 — 파일 고르기 패널이 앞에 있는 동안 팝오버를 숨기지 않는다',
+    mbRs.includes('static POPOVER_HOLD: AtomicBool') && mbRs.includes('pub fn hold_popover(on: bool)')
+    && /WindowEvent::Focused\(false\) => \{\s*\n\s*\/\/[^\n]*\n\s*if POPOVER_HOLD\.load\(Ordering::Relaxed\) \{/.test(mbRs)
+    && /hold_popover\(true\);\s*\n\s*let picked = pick_files/.test(shelfRs)
+    && /crate::menubar::hold_popover\(false\);/.test(shelfRs));
+  check('v1.35.2 — README 버전·기능', read('README.md').includes('| v1.35.2 |') && read('README.md').includes('파일 고르기'));
+}
+
 /* ------------------------------ 결과 ------------------------------ */
 
 const width = String(passes.length + fails.length).length;
