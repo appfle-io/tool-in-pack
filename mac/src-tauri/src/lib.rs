@@ -1456,6 +1456,8 @@ fn show_clipboard(app: &AppHandle) {
             return;
         }
     };
+    // v1.36.1 — Enter 로 붙여넣은 뒤 돌아갈 앱을 기억한다(패널이 앞을 가리기 전에).
+    clip::remember_frontmost();
     notch::set_dock_shown(app, false);
     let _ = notch::pin_search(&win);
     place_top_center(app, &win, CLIP_W, CLIP_H, 120.0);
@@ -1486,6 +1488,39 @@ fn hide_clipboard(app: AppHandle) {
     if let Some(win) = app.get_webview_window(CLIP) {
         let _ = win.hide();
     }
+}
+
+/// v1.36.1 — Enter 로 고른 항목을 복사하고, 패널을 숨긴 뒤 직전 앱으로 돌아가 ⌘V 를 보낸다.
+///
+/// 돌려주는 값
+///   "pasted" — 복사 → 숨기기 → 앞 앱 복귀 → ⌘V 까지 마쳤다(화면은 이미 사라졌다).
+///   "copied" — 복사만 했다. 손쉬운 사용 권한이 없어 키를 보낼 수 없다 — 패널을 닫지 않고
+///              화면이 "복사됨 (손쉬운 사용 권한을 켜면 바로 붙여넣기 됩니다)" 를 보여 준다.
+#[tauri::command]
+async fn clipboard_paste(app: AppHandle, id: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || paste_blocking(&app, &id))
+        .await
+        .map_err(|error| format!("붙여넣기를 마치지 못했습니다: {error}"))?
+}
+
+fn paste_blocking(app: &AppHandle, id: &str) -> Result<String, String> {
+    clip::copy_item(app, id)?;
+
+    // 권한이 없으면 패널을 닫지 않는다 — 닫으면 안내 문구를 볼 수 없다.
+    if !capture::accessibility_trusted() {
+        return Ok("copied".to_string());
+    }
+
+    if let Some(win) = app.get_webview_window(CLIP) {
+        let _ = win.hide();
+    }
+    if let Some(pid) = clip::previous_frontmost() {
+        let _ = app.run_on_main_thread(move || clip::activate(pid));
+    }
+    // 앞 앱이 키 창을 되찾을 시간을 준다(너무 짧으면 ⌘V 가 TIP 으로 간다).
+    std::thread::sleep(Duration::from_millis(120));
+    clip::send_paste_shortcut();
+    Ok("pasted".to_string())
 }
 
 /* ------------------------- 전역 단축키 표 (v1.14.0) ------------------------- */
@@ -2535,6 +2570,7 @@ pub fn run() {
             hide_search,
             open_clipboard,
             hide_clipboard,
+            clipboard_paste,
             set_search_shortcut,
             get_search_shortcut,
             set_radial_shortcut,
@@ -2557,6 +2593,9 @@ pub fn run() {
             system::run_system_command,
             system::set_system_commands,
             files::rename_files,
+            files::nfc_rename,
+            files::nfc_zip,
+            files::nfc_pick,
             autostart::get_autostart,
             autostart::set_autostart,
             sticky::sticky_list,

@@ -16,6 +16,7 @@ const searchEl = document.getElementById('clip-search');
 const listEl = document.getElementById('clip-list');
 const emptyEl = document.getElementById('clip-empty');
 const statusEl = document.getElementById('clip-status');
+const permEl = document.getElementById('clip-perm');
 const countEl = document.getElementById('clip-count');
 const previewEl = document.getElementById('clip-preview');
 const previewFrameEl = document.getElementById('clip-preview-frame');
@@ -255,6 +256,31 @@ async function copyItem(item) {
   }
 }
 
+/* v1.36.1 — Enter: 복사 → 패널 숨기기 → 직전 앱으로 돌아가 ⌘V 까지(Mac).
+   웹(PWA)은 다른 앱에 키를 보낼 수 없으니 복사만 한다. */
+async function pasteItem(item) {
+  if (!item) return;
+  if (!TAURI) {
+    await copyItem(item);
+    return;
+  }
+  try {
+    const result = await CORE.invoke('clipboard_paste', { id: item.id });
+    if (result === 'pasted') {
+      // 창은 Rust 가 이미 숨겼다 — 다음에 열 때를 위해 안내만 남긴다.
+      statusEl.textContent = '';
+      permEl.hidden = true;
+      return;
+    }
+    // 손쉬운 사용 권한이 없다 — 복사는 끝났고, 패널은 열어 둔 채로 안내한다.
+    statusEl.textContent = '복사됨 (손쉬운 사용 권한을 켜면 바로 붙여넣기 됩니다)';
+    permEl.hidden = false;
+  } catch (error) {
+    console.warn('[TIP clipboard panel] 붙여넣기 실패', error);
+    statusEl.textContent = typeof error === 'string' ? error : '붙여넣지 못했습니다';
+  }
+}
+
 async function togglePin(item) {
   const next = !item.pinned;
   item.pinned = next;
@@ -335,7 +361,7 @@ document.addEventListener('keydown', (event) => {
   }
   if (key === 'Enter') {
     event.preventDefault();
-    copyItem(filtered[active]);
+    pasteItem(filtered[active]);
     return;
   }
   if (key === 'Backspace' || key === 'Delete') {
@@ -357,9 +383,19 @@ if (TAURI && window.__TAURI__.event) {
   window.__TAURI__.event.listen('tip://clipboard-refresh', () => {
     searchEl.value = '';
     active = 0;
+    statusEl.textContent = '';
+    permEl.hidden = true;
     loadItems().then(() => searchEl.focus());
   });
 }
+
+// 손쉬운 사용 권한 안내 — 시스템 설정의 해당 항목을 바로 연다.
+permEl.addEventListener('click', () => {
+  if (!TAURI) return;
+  CORE.invoke('open_privacy_settings', { kind: 'accessibility' }).catch((error) => {
+    console.warn('[TIP clipboard panel] 권한 설정 열기 실패', error);
+  });
+});
 
 loadItems().then(() => searchEl.focus());
 searchEl.focus();

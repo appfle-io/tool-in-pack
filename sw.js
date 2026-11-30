@@ -1,6 +1,6 @@
 /* TIP app shell — precache the app shell and bump CACHE_VERSION on each deploy. */
 
-const CACHE_VERSION = 'tip-v1.36.0';
+const CACHE_VERSION = 'tip-v1.36.1';
 const APP_SHELL = [
   './',
   './index.html',
@@ -108,6 +108,8 @@ const APP_SHELL = [
   './modules/icon-gen/module.js',
   './modules/ocr-reader/module.js',
   './modules/file-compress/module.js',
+  // v1.36.1 — 한글 자소 복구 · 안깨짐 ZIP
+  './modules/hangul-nfc/module.js',
   './modules/video-editor/module.js',
   './modules/video-editor/model.js',
   './modules/image-editor/module.js',

@@ -37,6 +37,8 @@ import qrGen from './qr-gen/module.js';
 import videoEditor from './video-editor/module.js';
 import mdEditor from './md-editor/module.js';
 import fileCompress from './file-compress/module.js';
+// v1.36.1 — 한글 자소 복구 · 안깨짐 ZIP(웹 + Mac)
+import hangulNfc from './hangul-nfc/module.js';
 import unitConverter from './unit-converter/module.js';
 import currencyCalc from './currency-calc/module.js';
 import clipboardHistory from './clipboard-history/module.js';
@@ -131,6 +133,7 @@ export const registry = [
   iconGen,
   ocrReader,
   fileCompress,
+  hangulNfc,
   unitConverter,
   currencyCalc,
   // v1.14.0

@@ -49,6 +49,8 @@ export const KEYWORDS = {
   // v1.31.0 — 통합·신규
   'text-tools': '글자 수 세기 원고지 바이트 공백 단어 줄 카운트 텍스트 비교 diff 차이 정리 중복 정렬',
   'doc-scanner': '서류 스캔 문서 펴기 원근 보정 스캐너 사진 찍기 pdf jpg 흑백',
+  // v1.36.1 — 한글 자소 복구 · 안깨짐 ZIP
+  'hangul-nfc': '한글 자모 자소 분리 복구 nfc nfd 완성형 조합 정규화 zip 압축 안깨짐 깨짐 파일이름 폴더이름 이름 mac 맥 윈도우 카톡 공유 utf-8',
   // v1.36.0 — 번역(Mac 전용, Apple 온디바이스)
   'translator': '번역 번역기 통역 영어 일본어 중국어 스페인어 프랑스어 독일어 베트남어 태국어 인도네시아어 translate apple offline 온디바이스',
 };

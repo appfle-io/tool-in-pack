@@ -131,6 +131,11 @@ const APP_COMMANDS: &[&str] = &[
     "run_system_command",
     "set_system_commands",
     "rename_files",
+    // v1.36.1 — 한글 자소 복구(이름·ZIP)와 클립보드 바로 붙여넣기
+    "nfc_rename",
+    "nfc_zip",
+    "nfc_pick",
+    "clipboard_paste",
     // 로그인 자동 실행
     "get_autostart",
     "set_autostart",

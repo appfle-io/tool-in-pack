@@ -19,6 +19,7 @@
       }
     })();
   </script>
+  <link rel="icon" href="./icons/favicon-32.png">
   <link rel="stylesheet" href="./css/app.css">
   <style>
     html, body { background: transparent !important; }
@@ -33,20 +34,58 @@
     }
     .radial { position: relative; width: 100vw; height: 100vh; }
     .radial svg { display: block; width: 100%; height: 100%; overflow: visible; }
-    .radial-sector path { fill: var(--card); fill-opacity: 0.96; stroke: var(--line-strong); stroke-width: 1; }
-    .radial-sector text { fill: var(--text); font-size: 12px; font-weight: 600; pointer-events: none; }
-    .radial-sector.is-empty path { fill-opacity: 0.55; stroke-dasharray: 3 4; }
-    .radial-sector.is-empty text { fill: var(--muted-2); font-weight: 500; }
-    .radial-sector.is-hot path { fill: #2E5E4E; fill-opacity: 0.98; stroke: #2E5E4E; }
-    .radial-sector.is-hot text { fill: #FFFFFF; }
-    .radial-ring { fill: none; stroke: var(--line-strong); stroke-width: 1; opacity: 0.6; }
+
+    /* 조각 — 여백(gap)으로 나뉜 둥근 부채꼴. 기본은 판 색, 고른 조각만 딥그린. (v1.36.1) */
+    .radial-sector path {
+      fill: var(--card);
+      fill-opacity: 0.97;
+      stroke: var(--line-strong);
+      stroke-width: 1;
+      transition: fill 0.12s ease, fill-opacity 0.12s ease, stroke 0.12s ease;
+    }
+    .radial-sector.is-empty path { fill-opacity: 0.5; stroke-dasharray: 4 5; }
+    .radial-sector.is-hot path { fill: #2E5E4E; fill-opacity: 1; stroke: #2E5E4E; }
+    :root[data-theme='light'] .radial-sector.is-hot path { fill: #2E5E4E; stroke: #2E5E4E; }
+
+    /* 조각 위 아이콘 + 짧은 이름 — SVG 위에 HTML 로 얹어 테마 변수를 그대로 쓴다. */
+    .radial-item {
+      position: absolute;
+      left: 0;
+      top: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 5px;
+      pointer-events: none;
+      color: var(--text);
+      text-align: center;
+      transform: translate(-50%, -50%);
+    }
+    .radial-item-icon { width: 22px; height: 22px; display: grid; place-items: center; }
+    .radial-item-icon svg { width: 21px; height: 21px; }
+    .radial-item-name {
+      max-width: 86px;
+      font-size: 12px;
+      font-weight: 600;
+      line-height: 1.2;
+      letter-spacing: -0.2px;
+      word-break: keep-all;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .radial-item.is-hot { color: #FFFFFF; }
+    .radial-item.is-empty { color: var(--muted-2); }
+    .radial-item.is-empty .radial-item-name { font-weight: 500; }
+
+    /* 가운데 허브 — 지금 고른 모듈의 아이콘·이름과 Enter·Esc 안내. */
     .radial-center {
       position: absolute;
       left: 50%;
       top: 50%;
       transform: translate(-50%, -50%);
-      width: 112px;
-      height: 112px;
+      width: 136px;
+      height: 136px;
       border-radius: 50%;
       display: flex;
       flex-direction: column;
@@ -55,16 +94,35 @@
       gap: 4px;
       background: var(--card);
       border: 1px solid var(--line-strong);
-      box-shadow: 0 8px 26px rgba(0, 0, 0, 0.28);
       pointer-events: none;
       text-align: center;
-      padding: 6px;
+      padding: 10px;
       box-sizing: border-box;
     }
-    .radial-center-icon { width: 22px; height: 22px; color: var(--accent-ink); display: grid; place-items: center; }
-    .radial-center-icon svg { width: 20px; height: 20px; }
-    .radial-center-name { font-size: 12px; font-weight: 700; color: var(--text); line-height: 1.25; word-break: keep-all; }
-    .radial-center-hint { font-size: 11px; color: var(--muted-2); }
+    .radial-center-icon { width: 26px; height: 26px; color: var(--accent-ink); display: grid; place-items: center; }
+    .radial-center-icon svg { width: 24px; height: 24px; }
+    .radial-center-name {
+      max-width: 112px;
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--text);
+      line-height: 1.2;
+      word-break: keep-all;
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      overflow: hidden;
+    }
+    .radial-center-hint {
+      font-size: 12px;
+      line-height: 1.3;
+      color: var(--muted-2);
+      white-space: nowrap;
+      letter-spacing: -0.2px;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .radial-sector path, .radial-center { transition: none; }
+    }
   </style>
 </head>
 <body class="radial-body">

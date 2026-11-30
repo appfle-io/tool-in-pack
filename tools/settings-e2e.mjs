@@ -210,6 +210,8 @@ const MOCK = `
       { id: 'clip-3', kind: 'text', text: '세 번째로 복사한 글', pinned: false, created: 1763998000000 },
     ],
     clipboard_copy: null,
+    // v1.36.1 — Enter 는 복사 후 붙여넣기(clipboard_paste)를 부른다.
+    clipboard_paste: 'pasted',
     clipboard_pin: null,
     clipboard_delete: null,
     clipboard_clear: null,
@@ -490,7 +492,7 @@ await page.goto(`${BASE}/index.html`, { waitUntil: 'networkidle' });
 await page.evaluate(() => localStorage.clear());
 await page.reload({ waitUntil: 'networkidle' });
 
-check('홈이 그려짐(모듈 37)', await page.locator('.module-card').count() === 37, String(await page.locator('.module-card').count()));
+check('홈이 그려짐(모듈 38)', await page.locator('.module-card').count() === 38, String(await page.locator('.module-card').count()));
 check('Mac 환경에서 설정 버튼 있음', await page.locator('#settings-btn').count() === 1);
 
 await openSettings();
@@ -804,7 +806,7 @@ check('모듈 — 공통 조합 기본값 Control+Shift', (await prefixSelect.in
 const prefixOptions = await prefixSelect.locator('option').allTextContents();
 check('모듈 — 공통 조합 6가지', prefixOptions.length === 6, String(prefixOptions.length));
 const moduleRows = await page.locator('.sheet-module-row').count();
-check('모듈 — 모듈 목록 37개', moduleRows === 37, String(moduleRows));
+check('모듈 — 모듈 목록 38개', moduleRows === 38, String(moduleRows));
 // v1.15.1 — 탭을 바꿔도 시트 높이가 튀지 않는다.
 const sheetHeightModules = (await page.locator('.sheet').boundingBox())?.height || 0;
 check('모듈 — 탭을 바꿔도 시트 높이 고정', Math.abs(sheetHeightGeneral - sheetHeightModules) < 2, `${Math.round(sheetHeightGeneral)} → ${Math.round(sheetHeightModules)}`);
@@ -1478,7 +1480,7 @@ const homeRest = await mobile.evaluate(() => ({
   handles: document.querySelectorAll('.drag-handle').length,
   editVisible: !!document.getElementById('edit-btn')?.offsetParent,
 }));
-check('v1.15.3 — 홈 편집 모드: 기본은 실행만', homeRest.cards === 37 && homeRest.switches === 0 && homeRest.pins === 0 && homeRest.handles === 0, JSON.stringify(homeRest));
+check('v1.15.3 — 홈 편집 모드: 기본은 실행만', homeRest.cards === 38 && homeRest.switches === 0 && homeRest.pins === 0 && homeRest.handles === 0, JSON.stringify(homeRest));
 check('v1.15.3 — 편집 버튼은 홈에만', homeRest.editVisible);
 
 await mobile.click('#edit-btn');
@@ -1793,7 +1795,7 @@ await webPage.goto(`${BASE}/index.html`, { waitUntil: 'networkidle' });
 await webPage.evaluate(() => localStorage.clear());
 await webPage.reload({ waitUntil: 'networkidle' });
 const webSections = await webPage.locator('.home-section').evaluateAll((nodes) => nodes.map((node) => node.dataset.section));
-check('v1.16.0 — 웹 모듈 30개(Mac 6종 제외)', await webPage.locator('.module-card').count() === 30,
+check('v1.16.0 — 웹 모듈 31개(Mac 7종 제외)', await webPage.locator('.module-card').count() === 31,
   String(await webPage.locator('.module-card').count()));
 check('v1.16.0 — 웹에 Mac 화면 도구 섹션 없음', !webSections.includes('mac'), webSections.join(','));
 check('v1.18.0 — 게임 묶음이 개발·디자인 다음', webSections.filter((id) => id !== 'pinned').join(',') === 'docs,media,file,calc,dev,game',
@@ -2002,7 +2004,7 @@ await tauriPage.waitForTimeout(200);
 
 await tauriPage.evaluate(() => {
   const settings = JSON.parse(localStorage.getItem('tip.settings.v1') || '{}');
-  settings.modules = { ...(settings.modules || {}), 'file-compress': { enabled: false }, 'bulk-rename': { enabled: false } };
+  settings.modules = { ...(settings.modules || {}), 'file-compress': { enabled: false }, 'bulk-rename': { enabled: false }, 'hangul-nfc': { enabled: false } };
   localStorage.setItem('tip.settings.v1', JSON.stringify(settings));
   location.hash = '#/';
 });
@@ -2019,6 +2021,7 @@ await tauriPage.evaluate(() => {
   const settings = JSON.parse(localStorage.getItem('tip.settings.v1') || '{}');
   delete settings.modules['file-compress'];
   delete settings.modules['bulk-rename'];
+  delete settings.modules['hangul-nfc'];
   localStorage.setItem('tip.settings.v1', JSON.stringify(settings));
 });
 await tauriPage.reload({ waitUntil: 'networkidle' });
@@ -3744,7 +3747,7 @@ check('v1.30.0 — 캐시 목록에 radial·dial.js 있음', sw.includes("'./rad
   check('v1.23.0 — 클립 패널이 기록 3개를 그린다', await clipPage.locator('.clip-row').count() === 3,
     String(await clipPage.locator('.clip-row').count()));
   check('v1.23.0 — 첫 줄이 활성', (await clipPage.locator('.clip-row.is-active .clip-text').textContent()) === '가장 최근에 복사한 글');
-  check('v1.23.0 — 안내 줄에 조작법', (await clipPage.locator('.clip-foot').textContent()).includes('복사'));
+  check('v1.23.0 — 안내 줄에 조작법', (await clipPage.locator('.clip-foot').textContent()).includes('붙여넣기'));
 
   await clipPage.keyboard.press('ArrowDown');
   await clipPage.waitForTimeout(120);
@@ -3757,9 +3760,10 @@ check('v1.30.0 — 캐시 목록에 radial·dial.js 있음', sw.includes("'./rad
   await clipPage.evaluate(() => { window.__TIP_CALLS__.length = 0; });
   await clipPage.keyboard.press('Enter');
   await clipPage.waitForTimeout(250);
-  const copied = await clipPage.evaluate(() => window.__TIP_CALLS__.find((call) => call.command === 'clipboard_copy'));
-  check('v1.23.0 — Enter 로 고른 항목 복사', !!copied && copied.args.id === 'clip-2', JSON.stringify(copied && copied.args));
-  check('v1.23.0 — 복사하면 패널을 숨긴다', await clipPage.evaluate(() => window.__TIP_CALLS__.some((call) => call.command === 'hide_clipboard')));
+  // v1.36.1 — Enter 는 복사만 하던 것을 '붙여넣기'(clipboard_paste)로 바꿨다(Rust 가 복사·숨기기·⌘V).
+  const pastedCall = await clipPage.evaluate(() => window.__TIP_CALLS__.find((call) => call.command === 'clipboard_paste'));
+  check('v1.36.1 — Enter 로 고른 항목 붙여넣기', !!pastedCall && pastedCall.args.id === 'clip-2', JSON.stringify(pastedCall && pastedCall.args));
+  check('v1.36.1 — 붙여넣으면 안내 없이 조용하다', (await clipPage.locator('#clip-status').textContent()).trim() === '');
 
   await clipPage.evaluate(() => { window.__TIP_CALLS__.length = 0; });
   await clipPage.keyboard.press('p');

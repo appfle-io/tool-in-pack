@@ -33,6 +33,18 @@ function bytes(value, digits = 1) {
   return `${index === 0 ? Math.round(out) : out.toFixed(digits)} ${units[index]}`;
 }
 
+/* v1.36.1 — 저장 공간은 Finder·시스템 설정과 같은 10진 단위(1GB = 1,000,000,000B)로 쓴다.
+   메모리는 하드웨어가 2진(16GB = 17,179,869,184B)이라 위의 bytes() 그대로 둔다.
+   같은 카드 안에서 두 단위가 섞이지 않게, 저장 공간은 이 함수만 쓴다. */
+function diskBytes(value, digits = 1) {
+  const n = Number(value) || 0;
+  if (n <= 0) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  const index = Math.min(units.length - 1, Math.floor(Math.log(n) / Math.log(1000)));
+  const out = n / 1000 ** index;
+  return `${index === 0 ? Math.round(out) : out.toFixed(digits)} ${units[index]}`;
+}
+
 function rate(value) {
   const n = Number(value) || 0;
   if (n < 1024) return `${Math.round(n)} B/s`;
@@ -230,7 +242,7 @@ const module = {
       $('#sm-disk').textContent = percent(diskPercent);
       setBar('#sm-disk-bar', diskPercent);
       $('#sm-disk-sub').textContent = data.diskTotal
-        ? `${bytes(data.diskUsed)} 사용 · ${bytes(data.diskTotal)} 중 · 남음 ${bytes(data.diskTotal - data.diskUsed)}`
+        ? `${diskBytes(data.diskUsed)} 사용 · ${diskBytes(data.diskTotal)} 중 · 남음 ${diskBytes(data.diskTotal - data.diskUsed)} · Finder 와 같음`
         : '…';
 
       const hasBattery = Number(data.batteryPercent) >= 0 && data.batteryPercent !== null && data.batteryPercent !== undefined;

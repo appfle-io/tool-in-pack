@@ -1581,7 +1581,7 @@ function startQuickbarDrag(event, row, handle, save) {
 /* --------------------------- 앱 업데이트 (v1.10.0) --------------------------- */
 
 /** 현재 버전 — sw.js 의 CACHE_VERSION·mac/Cargo.toml 과 함께 올린다. */
-const APP_VERSION = '1.36.0';
+const APP_VERSION = '1.36.1';
 
 /* v1.32.0 — iOS PWA 헛확대 방지: 페이지 전체에서 두 손가락 확대 제스처를 막는다.
    편집·서명·스캔 캔버스는 각자 touch-action: none 으로 한 손가락 그리기를 살린다. */
@@ -4281,7 +4281,7 @@ const OSS_WEB = [
   { name: 'Tesseract.js', where: 'vendor/tesseract', use: '웹 OCR(언어 모델은 최초 1회 내려받음)', license: 'Apache-2.0' },
   { name: 'marked', where: 'vendor/marked', use: '마크다운 미리보기', license: 'MIT' },
   { name: 'DOMPurify', where: 'vendor/dompurify', use: '읽어 들인 HTML 정화', license: 'Apache-2.0' },
-  { name: 'JSZip', where: 'vendor/jszip', use: 'ZIP·docx·xlsx 풀기', license: 'MIT 또는 GPLv3' },
+  { name: 'JSZip', where: 'vendor/jszip', use: 'ZIP·docx·xlsx 풀기, 안깨짐 ZIP(웹)', license: 'MIT 또는 GPLv3' },
   { name: 'gifenc', where: 'vendor/gifenc', use: 'GIF 만들기', license: 'MIT' },
   { name: 'heic2any', where: 'vendor/heic2any', use: '웹에서 HEIC → JPG/PNG', license: 'LGPL-2.1 또는 MIT' },
   { name: 'qrcode-generator', where: 'vendor/qrcode', use: 'QR 생성', license: 'MIT' },
@@ -4296,6 +4296,8 @@ const OSS_MAC = [
   { name: 'sha2', where: 'Cargo.toml', use: '업데이트 파일 SHA-256 대조', license: 'MIT 또는 Apache-2.0' },
   { name: 'objc2 · objc2-app-kit', where: 'Cargo.toml', use: '노치 패널·메뉴 막대 팝오버·창 제어', license: 'MIT' },
   { name: 'objc2-event-kit', where: 'Cargo.toml', use: '캘린더(EventKit) 읽기', license: 'MIT' },
+  // v1.36.1 — 한글 자소 복구의 공유용 안깨짐 ZIP(Mac 은 Rust 가 만든다)
+  { name: 'zip', where: 'Cargo.toml', use: '안깨짐 ZIP 만들기(Mac, UTF-8 이름)', license: 'MIT' },
   { name: 'tauri-plugin-global-shortcut', where: 'Cargo.toml', use: '전역 단축키(⌥Space·⌃⇧)', license: 'MIT 또는 Apache-2.0' },
   { name: 'Apple Vision · Translation · ScreenCaptureKit', where: 'macOS 시스템 프레임워크', use: '글자 추출·번역·시스템 오디오', license: 'macOS 에 포함' },
 ];

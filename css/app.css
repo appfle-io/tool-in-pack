@@ -8979,3 +8979,49 @@ body.is-drop-open { overflow: hidden; }
   .sheet-pane .sheet-tabs { flex-wrap: wrap; overflow-x: visible; }
   .sheet-pane .sheet-tab { flex: 1 1 calc(33.333% - 6px); padding: 0 8px; }
 }
+
+/* --------------------- v1.36.1 — 한글 자소 복구 · 안깨짐 ZIP --------------------- */
+/* 세 묶음(글자 · 파일 이름 · ZIP)을 카드처럼 나눈다. 좁은 화면은 그대로 위아래로 쌓인다. */
+.hg { display: flex; flex-direction: column; gap: 14px; }
+.hg-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+}
+.hg-block .v16-block-head { margin: 0; }
+.hg-textarea {
+  width: 100%;
+  min-height: 96px;
+  resize: vertical;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.6;
+  font-family: 'Pretendard Variable', Pretendard, -apple-system, sans-serif;
+}
+.hg-drop { padding: 22px 12px; }
+.hg-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 240px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.hg-row {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.hg-row:last-child { border-bottom: 0; }
+.hg-name { flex: 1 1 50%; min-width: 0; word-break: break-all; color: var(--text); }
+.hg-fixed { flex: 1 1 50%; min-width: 0; word-break: break-all; color: var(--muted-2); }
+.hg-row.is-broken .hg-name { color: var(--bad); }
+.hg-row.is-broken .hg-fixed { color: var(--accent-ink); font-weight: 600; }

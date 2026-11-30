@@ -1204,6 +1204,12 @@ html, body {
 .notch.is-expanded .notch-sheet { display: block; }
 .notch.is-simple .notch-sheet { border-radius: 0 0 50% 50% / 0 0 100% 100%; }
 .notch.is-drag .notch-sheet { box-shadow: 0 0 0 3px var(--accent), 0 18px 50px rgba(0, 0, 0, 0.42); }
+/* v1.36.1 — 간단히 보기(반원)는 판 바깥이 투명한 창 영역이라 그림자가 반원 밖으로 퍼져 보였다.
+   반원일 때는 판 그림자를 끈다(전체 보기의 사각 판·끌기 테두리는 그대로). */
+.notch.is-simple .notch-sheet,
+:root[data-theme='light'] .notch.is-simple .notch-sheet { box-shadow: none; }
+/* 끌어 옮길 때의 강조 테두리는 반원 모양을 따라가므로 blur 없이 남긴다. */
+.notch.is-simple.is-drag .notch-sheet { box-shadow: 0 0 0 3px var(--accent); }
 
 /* 전체 보기 — 판이 배경을 맡으므로 패널 자체는 투명하게 판 안을 채운다. */
 .notch-sheet .panel,

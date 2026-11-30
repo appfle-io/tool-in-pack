@@ -1,11 +1,12 @@
 /**
- * TIP · 원형 퀵 런처 (radial) — v1.30.0
+ * TIP · 원형 퀵 런처 (radial) — v1.30.0, 디자인 개편 v1.36.1
  *
- * 마우스 커서 자리에 8조각 원형 메뉴를 띄운다. 조각 위에 마우스를 올리면 딥그린(#2E5E4E)으로
- * 밝아지고 가운데에 모듈 이름이 뜬다. 누르면 Rust 의 open_tool 로 그 모듈이 전체화면 앱 위에서
- * 열리고, 창은 hide 만 한다(절대 닫지 않는다).
+ * 마우스 커서 자리에 8조각 원형 메뉴를 띄운다. 조각은 여백(gap)으로 나뉜 둥근 부채꼴이고,
+ * 칸마다 모듈 아이콘과 짧은 이름이 함께 있다. 고른(호버·키보드) 조각은 딥그린(#2E5E4E)으로
+ * 밝아지고 흰 아이콘·글자가 되며, 가운데 허브가 그 모듈의 이름과 'Enter 열기 · Esc 닫기'를 보여 준다.
+ * 누르면 Rust 의 open_tool 로 그 모듈이 전체화면 앱 위에서 열리고, 창은 hide 만 한다(절대 닫지 않는다).
  *
- * 닫히는 때 — 마우스가 원(반지름 170pt) 밖으로 나갈 때 · Esc · 빈 곳 클릭 · 다른 앱 클릭.
+ * 닫히는 때 — 마우스가 원(반지름 176pt) 밖으로 나갈 때 · Esc · 빈 곳 클릭 · 다른 앱 클릭.
  * 마지막 둘 중 '다른 앱 클릭'은 Rust 가 커서·앞 앱을 70ms 마다 보며 처리한다(패널이 비활성이라
  * 포커스 이벤트가 오지 않는다).
  *
@@ -18,9 +19,13 @@ import { moduleState, getRadialFavorites, RADIAL_SLOTS } from './store.js';
 
 const SIZE = 380;
 const CENTER = SIZE / 2;
-const OUTER = 170;
-const INNER = 62;
-const GAP_DEG = 1.6;
+const OUTER = 177;
+const INNER = 74;
+const GAP_DEG = 5;
+const CORNER = 12;
+const HUB_HINT = 'Enter 열기 · Esc 닫기';
+const TIP_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="4" y="4" width="7" height="7" rx="1.6"/><rect x="13" y="4" width="7" height="7" rx="1.6"/><rect x="4" y="13" width="7" height="7" rx="1.6"/><rect x="13" y="13" width="7" height="7" rx="1.6"/></svg>';
+const EMPTY_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 6v12M6 12h12"/></svg>';
 
 const host = document.getElementById('radial');
 const doc = window.__TAURI__ && window.__TAURI__.core ? window.__TAURI__.core : null;
@@ -40,32 +45,75 @@ function hide() {
 let slots = [];
 let hoverIndex = -1;
 
+const rad = (deg) => (deg * Math.PI) / 180;
+const point = (radius, deg) => [CENTER + radius * Math.cos(rad(deg)), CENTER + radius * Math.sin(rad(deg))];
+const round = (value) => Number(value.toFixed(2));
+
 /** 시계 방향 8조각 — 12시 방향에서 시작한다. */
+function sectorAngles(index) {
+  const step = 360 / RADIAL_SLOTS;
+  return {
+    start: -90 + index * step + GAP_DEG / 2,
+    end: -90 + (index + 1) * step - GAP_DEG / 2,
+    mid: -90 + index * step + step / 2,
+  };
+}
+
+/**
+ * 둥근 모서리 부채꼴(v1.36.1) — 바깥·안쪽 호의 네 모서리를 반지름 CORNER 로 깎는다.
+ * 각 모서리에서 들어오는/나가는 방향으로 CORNER 만큼 물러난 뒤 2차 베지어로 잇는다.
+ */
 function sectorPath(index) {
-  const step = 360 / RADIAL_SLOTS;
-  const start = -90 + index * step + GAP_DEG / 2;
-  const end = -90 + (index + 1) * step - GAP_DEG / 2;
-  const rad = (deg) => (deg * Math.PI) / 180;
-  const p = (radius, deg) => [CENTER + radius * Math.cos(rad(deg)), CENTER + radius * Math.sin(rad(deg))];
-  const [x1, y1] = p(OUTER, start);
-  const [x2, y2] = p(OUTER, end);
-  const [x3, y3] = p(INNER, end);
-  const [x4, y4] = p(INNER, start);
-  return `M ${x1.toFixed(2)} ${y1.toFixed(2)} A ${OUTER} ${OUTER} 0 0 1 ${x2.toFixed(2)} ${y2.toFixed(2)} `
-    + `L ${x3.toFixed(2)} ${y3.toFixed(2)} A ${INNER} ${INNER} 0 0 0 ${x4.toFixed(2)} ${y4.toFixed(2)} Z`;
+  const { start, end } = sectorAngles(index);
+  const [ox1, oy1] = point(OUTER, start);
+  const [ox2, oy2] = point(OUTER, end);
+  const [ix2, iy2] = point(INNER, end);
+  const [ix1, iy1] = point(INNER, start);
+
+  // 모서리별 단위 방향 — 안쪽으로 들어오는 방향(in), 바깥으로 나가는 방향(out).
+  const inOuterStart = [Math.cos(rad(start)), Math.sin(rad(start))];
+  const outOuterStart = [-Math.sin(rad(start)), Math.cos(rad(start))];
+  const inOuterEnd = [-Math.sin(rad(end)), Math.cos(rad(end))];
+  const outOuterEnd = [-Math.cos(rad(end)), -Math.sin(rad(end))];
+  const inInnerEnd = [-Math.cos(rad(end)), -Math.sin(rad(end))];
+  const outInnerEnd = [Math.sin(rad(end)), -Math.cos(rad(end))];
+  const inInnerStart = [Math.sin(rad(start)), -Math.cos(rad(start))];
+  const outInnerStart = [Math.cos(rad(start)), Math.sin(rad(start))];
+
+  const shift = ([x, y], [dx, dy], sign) => [round(x + dx * CORNER * sign), round(y + dy * CORNER * sign)];
+  const [sx, sy] = shift([ox1, oy1], outOuterStart, 1);
+  const [oxe, oye] = shift([ox2, oy2], inOuterEnd, -1);
+  const [oxa, oya] = shift([ox2, oy2], outOuterEnd, 1);
+  const [iex, iey] = shift([ix2, iy2], inInnerEnd, -1);
+  const [ixa, iya] = shift([ix2, iy2], outInnerEnd, 1);
+  const [isx, isy] = shift([ix1, iy1], inInnerStart, -1);
+  const [isa, isaY] = shift([ix1, iy1], outInnerStart, 1);
+  const [oex, oey] = shift([ox1, oy1], inOuterStart, -1);
+
+  return [
+    `M ${sx} ${sy}`,
+    `A ${OUTER} ${OUTER} 0 0 1 ${oxe} ${oye}`,
+    `Q ${round(ox2)} ${round(oy2)} ${oxa} ${oya}`,
+    `L ${iex} ${iey}`,
+    `Q ${round(ix2)} ${round(iy2)} ${ixa} ${iya}`,
+    `A ${INNER} ${INNER} 0 0 0 ${isx} ${isy}`,
+    `Q ${round(ix1)} ${round(iy1)} ${isa} ${isaY}`,
+    `L ${oex} ${oey}`,
+    `Q ${round(ox1)} ${round(oy1)} ${sx} ${sy}`,
+    'Z',
+  ].join(' ');
 }
 
-function sectorLabelPoint(index) {
-  const step = 360 / RADIAL_SLOTS;
-  const mid = -90 + index * step + step / 2;
-  const radius = (OUTER + INNER) / 2 + 4;
-  const rad = (mid * Math.PI) / 180;
-  return { x: CENTER + radius * Math.cos(rad), y: CENTER + radius * Math.sin(rad) };
+/** 아이콘·이름을 놓을 자리 — 같은 반지름 위, 조각 가운데 방향. */
+function itemPoint(index, radius) {
+  const { mid } = sectorAngles(index);
+  const [x, y] = point(radius, mid);
+  return { left: (x / SIZE) * 100, top: (y / SIZE) * 100 };
 }
 
-function shortName(name) {
-  const text = String(name || '');
-  return text.length > 7 ? `${text.slice(0, 6)}…` : text;
+function shortName(mod) {
+  const text = String((mod && (mod.shortName || mod.name)) || '');
+  return text.length > 6 ? `${text.slice(0, 5)}…` : text;
 }
 
 /** 즐겨찾기 8칸을 지금 켜 둔 모듈로 채운다 — 빈 칸은 홈 순서대로. */
@@ -93,20 +141,22 @@ function setCenter(mod) {
   const name = host.querySelector('.radial-center-name');
   const hint = host.querySelector('.radial-center-hint');
   if (mod) {
-    icon.innerHTML = mod.icon || '';
+    icon.innerHTML = mod.icon || EMPTY_ICON;
     name.textContent = mod.name;
-    hint.textContent = '누르면 열립니다';
   } else {
-    icon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="4" y="4" width="7" height="7" rx="1.6"/><rect x="13" y="4" width="7" height="7" rx="1.6"/><rect x="4" y="13" width="7" height="7" rx="1.6"/><rect x="13" y="13" width="7" height="7" rx="1.6"/></svg>';
+    icon.innerHTML = TIP_ICON;
     name.textContent = 'TIP';
-    hint.textContent = '8개 즐겨찾기';
   }
+  hint.textContent = HUB_HINT;
 }
 
 function setHot(index) {
   if (index === hoverIndex) return;
   hoverIndex = index;
   host.querySelectorAll('.radial-sector').forEach((node) => {
+    node.classList.toggle('is-hot', Number(node.dataset.index) === index);
+  });
+  host.querySelectorAll('.radial-item').forEach((node) => {
     node.classList.toggle('is-hot', Number(node.dataset.index) === index);
   });
   setCenter(index >= 0 ? slots[index] : null);
@@ -127,13 +177,6 @@ function render() {
   svg.setAttribute('viewBox', `0 0 ${SIZE} ${SIZE}`);
   svg.setAttribute('aria-hidden', 'true');
 
-  const ring = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-  ring.setAttribute('class', 'radial-ring');
-  ring.setAttribute('cx', String(CENTER));
-  ring.setAttribute('cy', String(CENTER));
-  ring.setAttribute('r', String(OUTER));
-  svg.append(ring);
-
   slots.forEach((mod, index) => {
     const group = document.createElementNS('http://www.w3.org/2000/svg', 'g');
     group.setAttribute('class', `radial-sector${mod ? '' : ' is-empty'}`);
@@ -141,15 +184,6 @@ function render() {
     const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
     path.setAttribute('d', sectorPath(index));
     group.append(path);
-
-    const label = sectorLabelPoint(index);
-    const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-    text.setAttribute('x', label.x.toFixed(1));
-    text.setAttribute('y', label.y.toFixed(1));
-    text.setAttribute('text-anchor', 'middle');
-    text.setAttribute('dominant-baseline', 'central');
-    text.textContent = mod ? shortName(mod.name) : '빈 칸';
-    group.append(text);
 
     group.addEventListener('pointerenter', () => setHot(index));
     group.addEventListener('pointerleave', () => { if (hoverIndex === index) setHot(-1); });
@@ -162,9 +196,30 @@ function render() {
 
   host.append(svg);
 
+  // 조각 위 아이콘 + 이름 — SVG 좌표를 %로 옮겨 창 크기가 달라도 같은 자리에 놓는다.
+  slots.forEach((mod, index) => {
+    const item = document.createElement('div');
+    item.className = `radial-item${mod ? '' : ' is-empty'}`;
+    item.dataset.index = String(index);
+    item.setAttribute('role', 'menuitem');
+    item.setAttribute('aria-label', mod ? mod.name : '빈 칸');
+    const iconPos = itemPoint(index, (OUTER + INNER) / 2 + 2);
+    item.style.left = `${iconPos.left}%`;
+    item.style.top = `${iconPos.top}%`;
+
+    const icon = document.createElement('span');
+    icon.className = 'radial-item-icon';
+    icon.innerHTML = mod ? (mod.icon || EMPTY_ICON) : EMPTY_ICON;
+    const name = document.createElement('span');
+    name.className = 'radial-item-name';
+    name.textContent = mod ? shortName(mod) : '빈 칸';
+    item.append(icon, name);
+    host.append(item);
+  });
+
   const center = document.createElement('div');
   center.className = 'radial-center';
-  center.innerHTML = '<div class="radial-center-icon"></div><div class="radial-center-name"></div><div class="radial-center-hint"></div>';
+  center.innerHTML = `<div class="radial-center-icon"></div><div class="radial-center-name"></div><div class="radial-center-hint">${HUB_HINT}</div>`;
   host.append(center);
   setCenter(null);
   hoverIndex = -1;
@@ -192,6 +247,21 @@ document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') {
     event.preventDefault();
     hide();
+    return;
+  }
+  if (event.key === 'Enter') {
+    event.preventDefault();
+    openSlot(hoverIndex >= 0 ? hoverIndex : 0);
+    return;
+  }
+  // 방향키로 조각을 옮겨 고른다(↔ 은 시계 방향 8칸).
+  if (event.key === 'ArrowRight' || event.key === 'ArrowDown'
+    || event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+    event.preventDefault();
+    const step = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : -1;
+    const next = hoverIndex < 0 ? (step > 0 ? 0 : RADIAL_SLOTS - 1)
+      : (hoverIndex + step + RADIAL_SLOTS) % RADIAL_SLOTS;
+    setHot(next);
     return;
   }
   // 1~8 로도 고를 수 있다.

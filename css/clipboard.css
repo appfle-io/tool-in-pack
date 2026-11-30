@@ -301,6 +301,28 @@ html, body {
   color: #9BA1A6;
 }
 
+/* v1.36.1 — 손쉬운 사용 권한이 없을 때만 보이는 설정 바로가기. */
+.clip-perm {
+  margin: 0 16px 8px;
+  align-self: flex-start;
+  padding: 5px 10px;
+  min-height: 28px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: #C9CDD2;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.clip-perm:hover { background: rgba(255, 255, 255, 0.1); }
+:root[data-theme='light'] .clip-perm {
+  border-color: rgba(0, 0, 0, 0.12);
+  background: rgba(0, 0, 0, 0.04);
+  color: #5B5B60;
+}
+.clip-perm[hidden] { display: none; }
+
 .clip-foot {
   display: flex;
   align-items: center;

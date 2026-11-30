@@ -198,7 +198,7 @@ check('categoryOf 옛 이름 호환', /CATEGORY_ALIASES = \{[\s\S]{0,160}documen
 const EXPECTED = {
   docs: ['doc-reader', 'pdf-tools', 'doc-scanner', 'md-editor', 'text-tools', 'ocr-reader', 'typing-converter', 'translator'],
   media: ['img-converter', 'image-editor', 'video-editor', 'icon-gen', 'qr-gen', 'voice-recorder'],
-  file: ['file-compress', 'bulk-rename'],
+  file: ['file-compress', 'bulk-rename', 'hangul-nfc'],
   calc: ['unit-converter', 'currency-calc', 'address-search', 'parcel-tracker', 'timer', 'date-calc'],
   dev: ['dev-tools', 'regex-tester', 'color-tools', 'snippets', 'network-domain'],
   game: ['draw-lots', 'ladder-game', 'race-game', 'taxi-meter'],
@@ -208,8 +208,8 @@ const EXPECTED = {
 // registry 목록에 적힌 모듈만 센다(파일 시스템 탐색에 기대지 않는다).
 const listed = [...registry.matchAll(/^import\s+(\w+)\s+from\s+'\.\/([^/]+)\/module\.js';/gm)].map((m) => m[2]);
 const total = Object.values(EXPECTED).flat();
-check('registry 모듈 37개', listed.length === 37 && total.length === 37, `${listed.length}/${total.length}`);
-check('registry 가 37개 모듈을 모두 담음', total.every((id) => listed.includes(id)));
+check('registry 모듈 38개', listed.length === 38 && total.length === 38, `${listed.length}/${total.length}`);
+check('registry 가 38개 모듈을 모두 담음', total.every((id) => listed.includes(id)));
 check('v1.31.0 통합 — 옛 모듈 폴더가 없다', ['video-gif', 'video-mosaic', 'text-counter', 'text-diff'].every((id) => !exists(`modules/${id}/module.js`)));
 check('모든 모듈이 정확히 한 분류', new Set(total).size === total.length && listed.every((id) => total.filter((entry) => entry === id).length === 1));
 check('registry 에 drag-ocr 없음(OCR 하나로 합침)', !listed.includes('drag-ocr') && !exists('modules/drag-ocr/module.js'));
@@ -3373,6 +3373,93 @@ check('v1.34.1 — README 버전·기능', read('README.md').includes('| v1.34.1
     && e2e.includes('same-language') && e2e.includes('20건') && e2e.includes('API · 오픈소스')
     && e2e.includes('웹(PWA)') && e2e.includes('v1360-translator-390'));
   check('v1.36.0 — README 버전·기능', read('README.md').includes('| v1.36.0 |') && read('README.md').includes('온디바이스 번역'));
+}
+
+/* ------------- v1.36.1 — 반원 그림자 · 원형 런처 · 붙여넣기 · M1 · SSD · 한글 ------------- */
+{
+  const notchCss = read('css/notch.css');
+  const radialHtml = read('radial.html');
+  const radialJs = read('js/radial.js');
+  const clipRs = read('mac/src-tauri/src/clip.rs');
+  const filesRs = read('mac/src-tauri/src/files.rs');
+  // v1.36.1 — 워크플로 파일은 GitHub 앱 권한('Workflows')이 없어 저장소의 .github 를 직접 못 고쳤다.
+  // 완성된 판을 mac/scripts/ 에 두고, 권한이 열리면 그대로 덮어쓴다.
+  const workflow = read('mac/scripts/build-mac.arm64.yml');
+  const sysmonRs = read('mac/src-tauri/src/sysmon.rs');
+  const sysmonModule = read('modules/system-monitor/module.js');
+  const hangul = read('modules/hangul-nfc/module.js');
+  const clipPanel = read('js/clipboard-panel.js');
+  const clipHtml = read('clipboard.html');
+  const caps = read('mac/src-tauri/capabilities/default.json');
+  const e2eNew = read('tools/v1361-e2e.mjs');
+
+  check('v1.36.1 — 반원(간단히 보기)에서 판 그림자를 끈다',
+    /\.notch\.is-simple \.notch-sheet[\s\S]{0,220}box-shadow: none;/.test(notchCss)
+    && /data-theme='light'\] \.notch\.is-simple \.notch-sheet \{ box-shadow: none; \}/.test(notchCss));
+  check('v1.36.1 — 끌기 테두리는 반원에서도 남는다', /\.notch\.is-simple\.is-drag \.notch-sheet \{ box-shadow: 0 0 0 3px var\(--accent\); \}/.test(notchCss));
+
+  check('v1.36.1 — 원형 런처: 여백(gap)과 둥근 모서리',
+    /GAP_DEG = [\d.]+/.test(radialJs) && /CORNER = \d+/.test(radialJs)
+    && radialJs.includes('`Q ${round(ox2)}')
+    && radialHtml.includes('.radial-sector path') && radialHtml.includes('fill: #2E5E4E'));
+  check('v1.36.1 — 원형 런처: 칸마다 아이콘 + 짧은 이름', radialHtml.includes('.radial-item-icon')
+    && radialHtml.includes('.radial-item-name') && radialJs.includes("item.className = `radial-item"));
+  check('v1.36.1 — 원형 런처: 고른 칸 딥그린 + 흰 글자(라이트·다크)',
+    /\.radial-sector\.is-hot path \{ fill: #2E5E4E/.test(radialHtml)
+    && /\.radial-item\.is-hot \{ color: #FFFFFF; \}/.test(radialHtml)
+    && radialHtml.includes("data-theme='light'"));
+  check('v1.36.1 — 원형 런처: 허브에 아이콘·이름·Enter/Esc 안내', radialJs.includes("HUB_HINT = 'Enter 열기 · Esc 닫기'")
+    && radialHtml.includes('.radial-center-icon') && radialHtml.includes('.radial-center-name')
+    && radialHtml.includes('.radial-center-hint'));
+
+  check('v1.36.1 — 클립보드: Enter 가 붙여넣기(clipboard_paste)를 부른다',
+    clipPanel.includes("CORE.invoke('clipboard_paste'") && clipPanel.includes('pasteItem(filtered[active])')
+    && clipHtml.includes('붙여넣기'));
+  check('v1.36.1 — 클립보드: 복사 → 숨기기 → 앞 앱 복귀 → ⌘V',
+    clipRs.includes('CGEventCreateKeyboardEvent') && clipRs.includes('FLAG_COMMAND: u64 = 1 << 20')
+    && clipRs.includes('const KEY_V: u16 = 9') && clipRs.includes('pub fn remember_frontmost')
+    && lib.includes('clip::send_paste_shortcut()') && lib.includes('clip::previous_frontmost()'));
+  check('v1.36.1 — 클린보드: 손쉬운 사용 권한이 없으면 복사만 하고 안내',
+    lib.includes('capture::accessibility_trusted()')
+    && clipPanel.includes('복사됨 (손쉬운 사용 권한을 켜면 바로 붙여넣기 됩니다)')
+    && clipPanel.includes("open_privacy_settings', { kind: 'accessibility' }")
+    && caps.includes('allow-clipboard-paste'));
+
+  check('v1.36.1 — 워크플로(준비판): 태그 빌드는 arm64 하나', /^on:/m.test(workflow)
+    && workflow.includes('TARGET="aarch64-apple-darwin"') && workflow.includes('ARCH_LABEL=arm64'));
+  check('v1.36.1 — 워크플로(준비판): workflow_dispatch 로 universal 선택',
+    workflow.includes('workflow_dispatch:') && workflow.includes('universal-apple-darwin')
+    && workflow.includes('type: choice'));
+  check('v1.36.1 — 워크플로(준비판): npm 캐시', workflow.includes("cache: 'npm'")
+    && workflow.includes('cache-dependency-path: mac/package-lock.json'));
+  check('v1.36.1 — 워크플로(준비판): 산출물 이름에 아키텍처 · SHA256SUMS', workflow.includes('TIP_${VERSION}_${ARCH_LABEL}.dmg')
+    && workflow.includes('TIP_${VERSION}_${ARCH_LABEL}.app.tar.gz') && workflow.includes('SHA256SUMS.txt'));
+
+  check('v1.36.1 — 저장공간: NSURL 실제 용량(중요 용도 사용 가능)', sysmonRs.includes('NSURLVolumeAvailableCapacityForImportantUsageKey')
+    && sysmonRs.includes('/System/Volumes/Data') && sysmonRs.includes('fn volume_capacity')
+    && sysmonRs.includes('total.saturating_sub(free)'));
+  check('v1.36.1 — 저장공간: df 는 대비책으로만', !/fn disk\(\) -> \(u64, u64\) \{\s*let Some\(text\) = run\("df"/.test(sysmonRs)
+    && sysmonRs.includes('df_capacity'))
+  check('v1.36.1 — 저장공간: 화면은 Finder 와 같은 10진 단위', sysmonModule.includes('function diskBytes')
+    && sysmonModule.includes('Math.log(1000)') && sysmonModule.includes('Finder 와 같음'));
+
+  check('v1.36.1 — 한글 모듈: NFC 정규화 · 파일 이름 진단 · 안깨짐 ZIP', hangul.includes("normalize('NFC')")
+    && hangul.includes('function isBroken') && hangul.includes('JSZip')
+    && hangul.includes("C.invoke('nfc_rename'") && hangul.includes("C.invoke('nfc_zip'")
+    && hangul.includes("C.invoke('nfc_pick'") && hangul.includes('UTF-8'));
+  check('v1.36.1 — 한글 모듈: Rust 가 실제 이름 변경·NFC ZIP·파일 고르기', filesRs.includes('pub fn nfc_rename')
+    && filesRs.includes('fn nfc_zip(') && filesRs.includes('fn nfc_pick(')
+    && filesRs.includes('precomposedStringWithCanonicalMapping')
+    && filesRs.includes('unix_permissions(0o644)') && caps.includes('allow-nfc-rename') && caps.includes('allow-nfc-zip'));
+  check('v1.36.1 — 한글 모듈: 등록·오프라인·검색', read('modules/registry.js').includes("import hangulNfc from './hangul-nfc/module.js'")
+    && read('modules/registry.js').includes('  hangulNfc,') && read('sw.js').includes("./modules/hangul-nfc/module.js")
+    && read('js/module-keywords.js').includes("'hangul-nfc':"));
+
+  check('v1.36.1 — 신규 E2E 가 그림자·런처·붙여넣기·NFC ZIP 을 잰다',
+    e2eNew.includes('반원(간단히 보기)에서 판 그림자 없음') && e2eNew.includes('딥그린(#2E5E4E)')
+    && e2eNew.includes('clipboard_paste') && e2eNew.includes('UTF-8 플래그(bit 11)')
+    && e2eNew.includes('v1361-radial-') && e2eNew.includes('ZIP 안 이름이 모두 NFC'));
+  check('v1.36.1 — README 버전·기능', read('README.md').includes('| v1.36.1 |') && read('README.md').includes('한글 자소 복구'));
 }
 
 /* ------------------------------ 결과 ------------------------------ */

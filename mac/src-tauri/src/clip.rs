@@ -31,6 +31,9 @@ const MAX_IMAGE_BYTES: usize = 8 * 1024 * 1024;
 /// 비밀번호 앱이 복사한 항목을 기록에서 뺄지 — 기본 ON(v1.15.1).
 static EXCLUDE_CONCEALED: AtomicBool = AtomicBool::new(true);
 
+/// 클립보드 패널이 열릴 때 앞에 있던 앱 — Enter 로 붙여넣은 뒤 그 앱으로 돌려보낸다(v1.36.1).
+static PREV_FRONTMOST: Mutex<Option<i32>> = Mutex::new(None);
+
 /// 비밀번호 관리자가 붙이는 숨김 표시들 — 하나라도 있으면 기록하지 않는다.
 const HIDDEN_TYPES: [&str; 3] = [
     "org.nspasteboard.ConcealedType",
@@ -62,6 +65,79 @@ fn pasteboard_is_concealed() -> bool {
 fn should_skip() -> bool {
     EXCLUDE_CONCEALED.load(Ordering::Relaxed) && pasteboard_is_concealed()
 }
+
+/* ---------------------- 붙여넣기 도우미 (v1.36.1) ---------------------- */
+
+/// 패널을 띄우기 직전의 앞 앱을 기억한다 — TIP 자신이면 건너뛴다.
+/// (전역 단축키로 열면 TIP 은 활성 앱이 아니라 '앞 앱'은 사용자가 쓰던 앱 그대로다.)
+pub fn remember_frontmost() {
+    let Some(pid) = crate::capture::frontmost_pid() else { return };
+    if pid == std::process::id() as i32 {
+        return;
+    }
+    if let Ok(mut slot) = PREV_FRONTMOST.lock() {
+        *slot = Some(pid);
+    }
+}
+
+pub fn previous_frontmost() -> Option<i32> {
+    PREV_FRONTMOST.lock().ok().and_then(|slot| *slot)
+}
+
+/// 그 앱을 다시 앞으로 — AppKit 은 메인 스레드에서만 부른다(호출하는 쪽이 넘긴다).
+#[cfg(target_os = "macos")]
+pub fn activate(pid: i32) {
+    use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication};
+
+    let Some(target) = NSRunningApplication::runningApplicationWithProcessIdentifier(pid) else {
+        return;
+    };
+    // macOS 14 부터는 '남의 앱 앞으로 가져오기'가 협조적으로 바뀌어 이 옵션이 무시될 수 있다.
+    // 그래도 패널은 비활성(NonactivatingPanel)이라 사용자가 쓰던 앱은 앞에 그대로 있고,
+    // 숨기기만 해도 그 앱이 키를 받는다 — 여기서는 되는 환경에서 확실히 되게만 한다.
+    #[allow(deprecated)]
+    target.activateWithOptions(NSApplicationActivationOptions::ActivateIgnoringOtherApps);
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn activate(_pid: i32) {}
+
+/// ⌘V 한 번 — 손쉬운 사용 권한이 있어야 다른 앱에 키가 들어간다.
+/// CGEventPost 는 권한이 없으면 조용히 아무 일도 하지 않으므로, 부르는 쪽이 먼저 확인한다.
+#[cfg(target_os = "macos")]
+pub fn send_paste_shortcut() {
+    use std::ffi::c_void;
+
+    #[link(name = "CoreGraphics", kind = "framework")]
+    extern "C" {
+        fn CGEventCreateKeyboardEvent(source: *mut c_void, virtual_key: u16, key_down: bool) -> *mut c_void;
+        fn CGEventSetFlags(event: *mut c_void, flags: u64);
+        fn CGEventPost(tap: u32, event: *mut c_void);
+    }
+    #[link(name = "CoreFoundation", kind = "framework")]
+    extern "C" {
+        fn CFRelease(value: *const c_void);
+    }
+
+    const KEY_V: u16 = 9;
+    const FLAG_COMMAND: u64 = 1 << 20;
+    const TAP_HID: u32 = 0;
+
+    for down in [true, false] {
+        unsafe {
+            let event = CGEventCreateKeyboardEvent(std::ptr::null_mut(), KEY_V, down);
+            if event.is_null() {
+                continue;
+            }
+            CGEventSetFlags(event, FLAG_COMMAND);
+            CGEventPost(TAP_HID, event);
+            CFRelease(event as *const c_void);
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn send_paste_shortcut() {}
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct ClipItem {
@@ -275,6 +351,12 @@ pub fn clipboard_list() -> Vec<ClipItem> {
 
 #[tauri::command]
 pub fn clipboard_copy(app: AppHandle, id: String) -> Result<(), String> {
+    copy_item(&app, &id).map(|_| ())
+}
+
+/// 기록 한 건을 클립보드에 올린다 — clipboard_copy 와 붙여넣기(clipboard_paste)가 같이 쓴다.
+/// 다시 복사한 항목을 목록 맨 위로 올리고 저장·알림까지 마친다.
+pub fn copy_item(app: &AppHandle, id: &str) -> Result<ClipItem, String> {
     let item = items_mut(|items| items.iter().find(|entry| entry.id == id).cloned())
         .ok_or_else(|| "항목을 찾지 못했습니다".to_string())?;
 
@@ -297,6 +379,7 @@ pub fn clipboard_copy(app: AppHandle, id: String) -> Result<(), String> {
             .set_text(item.text.clone().unwrap_or_default())
             .map_err(|error| error.to_string())?;
     }
+    drop(board);
 
     // 다시 복사한 항목을 맨 위로 — 감시 스레드가 중복으로 쌓지 않게 먼저 올려 둔다.
     items_mut(|items| {
@@ -306,9 +389,9 @@ pub fn clipboard_copy(app: AppHandle, id: String) -> Result<(), String> {
             items.insert(0, entry);
         }
     });
-    save(&app);
-    notify(&app);
-    Ok(())
+    save(app);
+    notify(app);
+    Ok(item)
 }
 
 #[tauri::command]

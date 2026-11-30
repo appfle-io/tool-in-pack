@@ -5,7 +5,8 @@
 //
 //   top -l 2 -n 1 -s 1        CPU 사용률(두 번째 표본이 최근 1초의 실제 값 — 첫 표본은 부팅 이후 평균)
 //   sysctl hw.memsize hw.ncpu vm.loadavg, vm_stat   메모리·코어·부하
-//   df -k /                   저장 공간
+//   NSURL 볼륨 용량           저장 공간 — Finder·시스템 설정과 같은 값(제거 가능 공간 포함)
+//                            (v1.36.1 — 예전 `df -k /` 는 purgeable 을 빼서 16GB 로 보였다. 대비책으로만 남긴다)
 //   pmset -g therm            열 때문에 줄어든 CPU 속도 제한(%)
 //   pmset -g batt             배터리 잔량·상태·남은 시간
 //   system_profiler SPPowerDataType    사이클 수·최대 성능(느려서 5분 캐시)
@@ -215,10 +216,47 @@ fn memory_parts() -> RamParts {
 
 /* --------------------------------- disk --------------------------------- */
 
-fn disk() -> (u64, u64) {
-    let Some(text) = run("df", &["-k", "/"]) else {
-        return (0, 0);
+/// APFS 의 실제 여유 — Finder·시스템 설정 > 저장공간과 같은 숫자. (v1.36.1)
+///
+/// `df -k /` 는 '제거 가능(purgeable)' 공간(로컬 스냅숏·캐시·iCloud 사본)을 빼고 세기 때문에
+/// 100GB 넘게 남은 맥을 16GB 남음으로 보여 줬다. macOS 는 NSURL 의 용량 값, 그중
+/// `NSURLVolumeAvailableCapacityForImportantUsageKey` 를 Finder 에 보여 주는 '사용 가능'으로 쓴다.
+/// 데이터 볼륨(/System/Volumes/Data)에서 읽어야 컨테이너 전체 기준의 숫자가 나온다.
+#[cfg(target_os = "macos")]
+fn volume_capacity(path: &str) -> Option<(u64, u64)> {
+    use objc2_foundation::{
+        NSNumber, NSString, NSURL, NSURLVolumeAvailableCapacityForImportantUsageKey,
+        NSURLVolumeTotalCapacityKey,
     };
+
+    // 메뉴 막대 시계처럼 백그라운드 스레드에서도 불리므로 오토릴리스 풀 안에서 읽는다.
+    objc2::rc::autoreleasepool(|_| {
+        let url = NSURL::fileURLWithPath(&NSString::from_str(path));
+        let mut total_obj = None;
+        let mut free_obj = None;
+        unsafe {
+            url.getResourceValue_forKey_error(&mut total_obj, NSURLVolumeTotalCapacityKey)
+                .ok()?;
+            url.getResourceValue_forKey_error(&mut free_obj, NSURLVolumeAvailableCapacityForImportantUsageKey)
+                .ok()?;
+        }
+        let total = total_obj?.downcast::<NSNumber>().ok()?.as_u64();
+        let free = free_obj?.downcast::<NSNumber>().ok()?.as_u64();
+        if total == 0 {
+            return None;
+        }
+        Some((total.saturating_sub(free).min(total), total))
+    })
+}
+
+#[cfg(not(target_os = "macos"))]
+fn volume_capacity(_path: &str) -> Option<(u64, u64)> {
+    None
+}
+
+/// `df -k` 한 줄 — APFS 용량 값을 못 읽을 때의 대비책.
+fn df_capacity(mount: &str) -> Option<(u64, u64, u64)> {
+    let text = run("df", &["-k", mount])?;
     for line in text.lines() {
         if !line.starts_with("/dev/") {
             continue;
@@ -229,9 +267,19 @@ fn disk() -> (u64, u64) {
         }
         let total = fields[1].parse::<u64>().unwrap_or(0).saturating_mul(1024);
         let used = fields[2].parse::<u64>().unwrap_or(0).saturating_mul(1024);
-        return (used.min(total), total);
+        let free = fields.get(3).and_then(|value| value.parse::<u64>().ok()).unwrap_or(0).saturating_mul(1024);
+        return Some((used.min(total), total, free));
     }
-    (0, 0)
+    None
+}
+
+fn disk() -> (u64, u64) {
+    if let Some(capacity) = volume_capacity("/System/Volumes/Data")
+        .or_else(|| volume_capacity("/"))
+    {
+        return capacity;
+    }
+    df_capacity("/").map(|(used, total, _)| (used, total)).unwrap_or((0, 0))
 }
 
 /* -------------------------------- thermal -------------------------------- */
@@ -506,7 +554,7 @@ pub async fn sysmon_snapshot() -> Metrics {
 //
 //   CPU      top -l 2 -n 16 -o cpu -stats pid,cpu,command   → 점유율 TOP 5
 //   RAM      top -l 1 -n 16 -o mem -stats pid,mem,command   → 메모리 TOP 5 + 활성/와이어/압축/여유
-//   SSD      df -k (+ diskutil info / 로 볼륨 이름)          → 볼륨별 사용/여유
+//   SSD      NSURL 볼륨 용량 (+ diskutil info / 로 볼륨 이름)   → 볼륨별 사용/여유
 //   네트워크  route -n get default · ipconfig getifaddr · netstat -ib → 활성 인터페이스·사설 IP·누적
 //   배터리   pmset -g batt · system_profiler · pmset -g therm → 잔량·남은 시간·사이클·최대 성능·열 제한
 
@@ -699,6 +747,18 @@ fn volume_name(mount: &str) -> String {
     "Macintosh HD".to_string()
 }
 
+/// 마운트 지점 하나의 (사용, 전체, 여유).
+///   ① 볼륨의 실제 용량(NSURL — 제거 가능 공간 포함, Finder 와 같다)
+///   ② 안 되면 df. "/" 는 데이터 볼륨 기준으로 읽는다(컨테이너 전체 용량).
+fn capacity_for(mount: &str) -> Option<(u64, u64, u64)> {
+    let probe = if mount == "/" { "/System/Volumes/Data" } else { mount };
+    let fallback = if mount == "/" { "/System/Volumes/Data" } else { mount };
+    if let Some((used, total)) = volume_capacity(probe) {
+        return Some((used, total, total.saturating_sub(used)));
+    }
+    df_capacity(fallback)
+}
+
 fn volumes() -> Vec<VolumeRow> {
     let Some(text) = run("df", &["-k"]) else {
         return Vec::new();
@@ -722,9 +782,7 @@ fn volumes() -> Vec<VolumeRow> {
                 continue;
             }
         }
-        let total = fields[1].parse::<u64>().unwrap_or(0).saturating_mul(1024);
-        let used = fields[2].parse::<u64>().unwrap_or(0).saturating_mul(1024);
-        let free = fields[3].parse::<u64>().unwrap_or(0).saturating_mul(1024);
+        let Some((used, total, free)) = capacity_for(&mount) else { continue };
         if total == 0 {
             continue;
         }

@@ -23,6 +23,7 @@
     })();
   </script>
 
+  <link rel="icon" href="./icons/favicon-32.png">
   <link rel="stylesheet" href="./css/app.css">
   <link rel="stylesheet" href="./css/clipboard.css">
   <script type="module" src="./js/clipboard-panel.js"></script>
@@ -33,7 +34,7 @@
       <span class="clip-icon" aria-hidden="true">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4.5" width="12" height="16.5" rx="2.2"/><path d="M9 4.5V3.6A1.6 1.6 0 0 1 10.6 2h2.8A1.6 1.6 0 0 1 15 3.6v.9"/><path d="M9.2 10.5h5.6M9.2 14h5.6M9.2 17.4h3.4"/></svg>
       </span>
-      <input id="clip-search" type="text" placeholder="복사한 내용 찾기. ↑↓ 로 고르고 Enter 로 다시 복사" autocomplete="off" spellcheck="false" aria-label="클립보드 기록 찾기">
+      <input id="clip-search" type="text" placeholder="복사한 내용 찾기. ↑↓ 로 고르고 Enter 로 붙여넣기" autocomplete="off" spellcheck="false" aria-label="클립보드 기록 찾기">
       <kbd class="clip-esc">Esc</kbd>
     </div>
     <!-- v1.34.1 — 왼쪽 목록 · 오른쪽 미리보기(이미지는 크게, 글은 전체). -->
@@ -46,9 +47,11 @@
     </div>
     <p class="clip-empty" id="clip-empty" hidden>아직 기록이 없습니다.<br>무엇이든 복사하면 여기에 쌓입니다.</p>
     <p class="clip-status" id="clip-status" role="status" aria-live="polite"></p>
+    <button class="clip-perm" id="clip-perm" type="button" hidden>손쉬운 사용 설정 열기</button>
     <footer class="clip-foot">
       <span><kbd>↑</kbd><kbd>↓</kbd> 이동</span>
-      <span><kbd>↵</kbd> 복사</span>
+      <span><kbd>↵</kbd> 붙여넣기</span>
+      <span>클릭 복사</span>
       <span><kbd>⌫</kbd> 지우기</span>
       <span><kbd>P</kbd> 고정</span>
       <span class="clip-count" id="clip-count"></span>
