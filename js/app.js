@@ -1581,7 +1581,7 @@ function startQuickbarDrag(event, row, handle, save) {
 /* --------------------------- 앱 업데이트 (v1.10.0) --------------------------- */
 
 /** 현재 버전 — sw.js 의 CACHE_VERSION·mac/Cargo.toml 과 함께 올린다. */
-const APP_VERSION = '1.35.2';
+const APP_VERSION = '1.36.0';
 
 /* v1.32.0 — iOS PWA 헛확대 방지: 페이지 전체에서 두 손가락 확대 제스처를 막는다.
    편집·서명·스캔 캔버스는 각자 touch-action: none 으로 한 손가락 그리기를 살린다. */
@@ -2602,6 +2602,8 @@ const SHEET_TABS = [
   { id: 'shortcuts', label: '바로가기', mac: true },
   { id: 'menunotch', label: '메뉴·노치', mac: true },
   { id: 'data', label: '데이터·백업' },
+  // v1.36.0 — TIP 이 쓰는 외부 API 와 오픈소스 라이선스. 웹·Mac 모두 보여 준다.
+  { id: 'api', label: 'API · 오픈소스' },
 ];
 
 const TAB_NOTES = {
@@ -2610,6 +2612,7 @@ const TAB_NOTES = {
   shortcuts: '빠른 실행 검색과 모듈 단축키, 검색 대상을 정합니다.',
   menunotch: '원형 퀵 런처와 노치·메뉴 막대를 정합니다.',
   data: '백업과 복원, 데이터 처리 안내와 초기화입니다.',
+  api: 'TIP 이 부르는 외부 서비스와, 함께 쓰는 오픈소스 라이브러리입니다.',
   quickbar: "노치 반원과 전체 보기 '켜 둔 모듈'에 모듈이 놓이는 순서입니다.",
 };
 
@@ -2663,6 +2666,7 @@ const SHEET_TAB_KEYWORDS = {
   shortcuts: ['단축키', '바로가기', '조합', '검색', '검색 대상', '계산기', '웹 검색', '시스템 명령', '모듈'],
   menunotch: ['원형', '런처', '즐겨찾기', '노치', '메뉴 막대', '위젯', '캘린더', '불투명도', '반원', '모듈 순서'],
   data: ['백업', '복원', '데이터', '문의', '초기화', '내보내기'],
+  api: ['api', '오픈소스', '라이선스', '번역', '환율', '외부', '전송', '라이브러리'],
 };
 
 /** 지금 탭에 없을 때 — 검색어가 맞는 다른 탭을 단추로 보여 준다. */
@@ -3958,6 +3962,7 @@ function openSheet(tab = 'general', moduleId = null) {
         if (sheetTab === 'shortcuts') parts = shortcutsTab(render);
         else if (sheetTab === 'menunotch') parts = menuNotchTab(render);
         else if (sheetTab === 'data') parts = dataTab(render);
+        else if (sheetTab === 'api') parts = apiTab();
         else parts = generalTab(render);
       }
     }
@@ -4207,6 +4212,148 @@ function backupSection() {
   parts.push(fileInput, statusEl, previewEl);
 
   return el('div', { class: 'sheet-section mb-section backup-section' }, parts);
+}
+
+/* ------------------------------ API · 오픈소스 탭 (v1.36.0) ------------------------------ */
+//
+// "TIP 이 실제로 어디에 무엇을 보내는지, 어떤 오픈소스를 쓰는지" 한 화면에 모은다.
+// 목록은 코드베이스에서 확인한 것만 적는다(모듈의 fetch 주소·vendor/·Cargo.toml).
+//   · 외부 API — 요청에 실려 나가는 값과, 서버가 보는 값을 구분해 적는다.
+//   · 오픈소스 — 사용처(모듈·파일) · 용도 · 라이선스 · 외부 전송 여부.
+// 새 모듈이 외부 API 를 쓰거나 vendor/ 에 라이브러리를 넣으면 여기에도 한 줄 더한다.
+
+const API_SERVICES = [
+  {
+    name: '환율 계산기',
+    where: 'open.er-api.com · api.frankfurter.app',
+    use: '환율표를 온라인일 때 한 번 받아 캐시(키 없음)',
+    send: '통화 코드만',
+  },
+  {
+    name: '주소 검색',
+    where: 'Daum(카카오) 우편번호 서비스',
+    use: '우편번호·도로명 주소 검색 창(postcode)',
+    send: '검색어',
+  },
+  {
+    name: '네트워크 · 공인 IP',
+    where: 'api.ipify.org · api64.ipify.org',
+    use: '이 기기의 공인 IP 확인',
+    send: '요청 자체(IP)',
+  },
+  {
+    name: '네트워크 · DNS',
+    where: 'cloudflare-dns.com (DoH)',
+    use: 'A·AAAA·MX·TXT·NS·CNAME 조회',
+    send: '도메인 이름',
+  },
+  {
+    name: '네트워크 · 도메인',
+    where: 'rdap.org',
+    use: '등록기관·만료일·네임서버 조회',
+    send: '도메인 이름',
+  },
+  {
+    name: '택시 미터기',
+    where: 'nominatim.openstreetmap.org',
+    use: '시계 밖으로 나갔는지 좌표로 역지오코딩',
+    send: '좌표만',
+  },
+  {
+    name: 'Mac 자동 업데이트',
+    where: 'api.github.com',
+    use: 'GitHub Releases 에서 새 버전 확인·내려받기',
+    send: '설치된 버전',
+  },
+  {
+    name: '번역 (Mac)',
+    where: 'Apple Translation 프레임워크',
+    use: '온디바이스 번역, 서버 없이 이 Mac 이 처리',
+    send: '없음',
+  },
+];
+
+const OSS_WEB = [
+  { name: 'pdf.js', where: 'vendor/pdfjs', use: 'PDF 문서 리더', license: 'Apache-2.0' },
+  { name: 'pdf-lib', where: 'vendor/pdf-lib', use: 'PDF 합치기·페이지 추출·서명·도장', license: 'MIT' },
+  { name: 'SheetJS (xlsx)', where: 'vendor/xlsx', use: '엑셀(.xlsx) 읽기', license: 'Apache-2.0' },
+  { name: 'hwp.js', where: 'vendor/hwpjs', use: '한글(.hwp) 읽기', license: 'Apache-2.0' },
+  { name: 'Tesseract.js', where: 'vendor/tesseract', use: '웹 OCR(언어 모델은 최초 1회 내려받음)', license: 'Apache-2.0' },
+  { name: 'marked', where: 'vendor/marked', use: '마크다운 미리보기', license: 'MIT' },
+  { name: 'DOMPurify', where: 'vendor/dompurify', use: '읽어 들인 HTML 정화', license: 'Apache-2.0' },
+  { name: 'JSZip', where: 'vendor/jszip', use: 'ZIP·docx·xlsx 풀기', license: 'MIT 또는 GPLv3' },
+  { name: 'gifenc', where: 'vendor/gifenc', use: 'GIF 만들기', license: 'MIT' },
+  { name: 'heic2any', where: 'vendor/heic2any', use: '웹에서 HEIC → JPG/PNG', license: 'LGPL-2.1 또는 MIT' },
+  { name: 'qrcode-generator', where: 'vendor/qrcode', use: 'QR 생성', license: 'MIT' },
+  { name: 'Pretendard · 글꼴 8종', where: 'vendor/fonts', use: '화면·이미지 편집 글꼴', license: 'SIL OFL-1.1' },
+];
+
+const OSS_MAC = [
+  { name: 'Tauri 2', where: 'mac/src-tauri', use: 'Mac 앱 셸·창·IPC', license: 'MIT 또는 Apache-2.0' },
+  { name: 'arboard', where: 'Cargo.toml', use: '클립보드 히스토리·복사', license: 'MIT 또는 Apache-2.0' },
+  { name: 'reqwest', where: 'Cargo.toml', use: '업데이트 확인·내려받기(HTTPS)', license: 'MIT 또는 Apache-2.0' },
+  { name: 'image', where: 'Cargo.toml', use: 'PNG 처리(캡처·스크린샷)', license: 'MIT 또는 Apache-2.0' },
+  { name: 'sha2', where: 'Cargo.toml', use: '업데이트 파일 SHA-256 대조', license: 'MIT 또는 Apache-2.0' },
+  { name: 'objc2 · objc2-app-kit', where: 'Cargo.toml', use: '노치 패널·메뉴 막대 팝오버·창 제어', license: 'MIT' },
+  { name: 'objc2-event-kit', where: 'Cargo.toml', use: '캘린더(EventKit) 읽기', license: 'MIT' },
+  { name: 'tauri-plugin-global-shortcut', where: 'Cargo.toml', use: '전역 단축키(⌥Space·⌃⇧)', license: 'MIT 또는 Apache-2.0' },
+  { name: 'Apple Vision · Translation · ScreenCaptureKit', where: 'macOS 시스템 프레임워크', use: '글자 추출·번역·시스템 오디오', license: 'macOS 에 포함' },
+];
+
+function ossRow(item) {
+  const label = el('span', { class: 'mb-label' }, [
+    el('b', { text: item.name }),
+    el('i', { class: 'notch-hint', text: item.where }),
+    el('span', { class: 'sheet-oss-use', text: item.use }),
+  ]);
+  const meta = el('span', { class: 'sheet-oss-meta' }, [
+    el('span', { class: 'sheet-oss-license', text: item.license || '라이선스 표시 없음' }),
+    el('span', { class: `sheet-oss-send${item.send === '없음' ? ' is-local' : ''}`, text: item.send ? `보냄: ${item.send}` : '보냄: 없음' }),
+  ]);
+  return el('div', { class: 'mb-row sheet-oss-row' }, [label, meta]);
+}
+
+function apiTab() {
+  const parts = [sheetNote('api')];
+
+  parts.push(el('div', { class: 'sheet-section mb-section' }, [
+    el('h3', { text: '외부 API · 서비스' }),
+    el('p', {
+      class: 'mb-note',
+      text: 'TIP 이 실제로 부르는 곳입니다. 키가 필요한 서비스는 없고, 보내는 값은 그 요청에 필요한 것뿐입니다. 나머지 도구(문서·이미지·PDF·영상·번역 등)는 이 Mac·이 브라우저 안에서 처리합니다.',
+    }),
+    ...API_SERVICES.map((item) => ossRow({ ...item, license: '공개 API' })),
+  ]));
+
+  parts.push(el('div', { class: 'sheet-section mb-section' }, [
+    el('h3', { text: '오픈소스 라이브러리 · 웹' }),
+    el('p', { class: 'mb-note', text: 'vendor/ 에 동봉해 오프라인에서도 같은 코드로 동작합니다.' }),
+    ...OSS_WEB.map((item) => ossRow({ ...item, send: '없음' })),
+  ]));
+
+  parts.push(el('div', { class: 'sheet-section mb-section' }, [
+    el('h3', { text: '오픈소스 라이브러리 · Mac 앱' }),
+    el('p', { class: 'mb-note', text: 'Cargo.toml 에 적힌 실제 의존성과, macOS 가 제공하는 시스템 프레임워크입니다.' }),
+    ...OSS_MAC.map((item) => ossRow({ ...item, send: '없음' })),
+  ]));
+
+  parts.push(el('div', { class: 'sheet-section mb-section' }, [
+    el('h3', { text: '무엇이 기기 밖으로 나가나' }),
+    el('p', {
+      class: 'mb-note',
+      text: '번역과 OCR 은 이 Mac·이 브라우저 안에서 끝나고 원문·사진을 보내지 않습니다. 인터넷을 쓰는 것은 환율표·주소 검색·공인 IP·DNS/RDAP·시계 밖 위치 확인·업데이트 확인 여섯 가지뿐입니다.',
+    }),
+    el('div', { class: 'mb-row' }, [
+      el('span', { class: 'mb-label' }, [el('b', { text: '번역 · OCR · 문서 · 이미지' }), el('i', { class: 'notch-hint', text: '기기 안에서 처리' })]),
+      el('span', { class: 'sheet-oss-meta' }, el('span', { class: 'sheet-oss-send is-local', text: '보냄: 없음' })),
+    ]),
+    el('div', { class: 'mb-row' }, [
+      el('span', { class: 'mb-label' }, [el('b', { text: '환율 · 주소 · IP · DNS · RDAP · 위치' }), el('i', { class: 'notch-hint', text: '요청에 필요한 값만' })]),
+      el('span', { class: 'sheet-oss-meta' }, el('span', { class: 'sheet-oss-send', text: '보냄: 그 요청값' })),
+    ]),
+  ]));
+
+  return parts;
 }
 
 /** 일반 탭 맨 아래 — 데이터 처리 안내(이 문장이 앱에서 유일한 '기기 안' 안내다)와 문의. */

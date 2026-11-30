@@ -490,12 +490,13 @@ await page.goto(`${BASE}/index.html`, { waitUntil: 'networkidle' });
 await page.evaluate(() => localStorage.clear());
 await page.reload({ waitUntil: 'networkidle' });
 
-check('홈이 그려짐(모듈 36)', await page.locator('.module-card').count() === 36, String(await page.locator('.module-card').count()));
+check('홈이 그려짐(모듈 37)', await page.locator('.module-card').count() === 37, String(await page.locator('.module-card').count()));
 check('Mac 환경에서 설정 버튼 있음', await page.locator('#settings-btn').count() === 1);
 
 await openSettings();
 const tabs = await page.locator('.sheet-tab').allTextContents();
-check('설정 탭 4개(일반·바로가기·메뉴·노치·데이터·백업)', tabs.join(',') === '일반,바로가기,메뉴·노치,데이터·백업', tabs.join(','));
+// v1.36.0 — 'API · 오픈소스' 탭이 더해져 다섯 개가 됐다.
+check('설정 탭 5개(일반·바로가기·메뉴·노치·데이터·백업·API·오픈소스)', tabs.join(',') === '일반,바로가기,메뉴·노치,데이터·백업,API · 오픈소스', tabs.join(','));
 check('v1.30.0 — 설정 검색창', await page.locator('.sheet-search-input').count() === 1);
 check('v1.30.0 — 2단 탭 옆 본문', await page.locator('.sheet-pane .sheet-tabs').count() === 1 && await page.locator('.sheet-pane .sheet-body').count() === 1);
 
@@ -803,7 +804,7 @@ check('모듈 — 공통 조합 기본값 Control+Shift', (await prefixSelect.in
 const prefixOptions = await prefixSelect.locator('option').allTextContents();
 check('모듈 — 공통 조합 6가지', prefixOptions.length === 6, String(prefixOptions.length));
 const moduleRows = await page.locator('.sheet-module-row').count();
-check('모듈 — 모듈 목록 36개', moduleRows === 36, String(moduleRows));
+check('모듈 — 모듈 목록 37개', moduleRows === 37, String(moduleRows));
 // v1.15.1 — 탭을 바꿔도 시트 높이가 튀지 않는다.
 const sheetHeightModules = (await page.locator('.sheet').boundingBox())?.height || 0;
 check('모듈 — 탭을 바꿔도 시트 높이 고정', Math.abs(sheetHeightGeneral - sheetHeightModules) < 2, `${Math.round(sheetHeightGeneral)} → ${Math.round(sheetHeightModules)}`);
@@ -1477,7 +1478,7 @@ const homeRest = await mobile.evaluate(() => ({
   handles: document.querySelectorAll('.drag-handle').length,
   editVisible: !!document.getElementById('edit-btn')?.offsetParent,
 }));
-check('v1.15.3 — 홈 편집 모드: 기본은 실행만', homeRest.cards === 36 && homeRest.switches === 0 && homeRest.pins === 0 && homeRest.handles === 0, JSON.stringify(homeRest));
+check('v1.15.3 — 홈 편집 모드: 기본은 실행만', homeRest.cards === 37 && homeRest.switches === 0 && homeRest.pins === 0 && homeRest.handles === 0, JSON.stringify(homeRest));
 check('v1.15.3 — 편집 버튼은 홈에만', homeRest.editVisible);
 
 await mobile.click('#edit-btn');
@@ -1803,7 +1804,8 @@ check('v1.18.0 — 게임 묶음이 개발·디자인 다음', webSections.filte
 await webPage.click('#settings-btn');
 await webPage.waitForSelector('.sheet .sheet-tabs', { timeout: 3000 });
 const webTabs = await webPage.locator('.sheet-tab').allTextContents();
-check('v1.33.2 — 웹 설정 탭 2개(일반·데이터·백업)', webTabs.join(',') === '일반,데이터·백업', webTabs.join(','));
+// v1.36.0 — 웹에도 'API · 오픈소스' 탭이 있다(일반 · 데이터·백업 · API·오픈소스).
+check('v1.33.2 — 웹 설정 탭 3개(일반·데이터·백업·API·오픈소스)', webTabs.join(',') === '일반,데이터·백업,API · 오픈소스', webTabs.join(','));
 check('v1.33.2 — 웹에 바로가기 탭 없음', await webPage.locator('.sheet-tab[data-tab="shortcuts"]').count() === 0
   && !webTabs.some((text) => text.includes('바로가기')), webTabs.join(','));
 check('v1.33.2 — 웹에 메뉴·노치 탭도 없음(Mac 전용 그대로)', !webTabs.some((text) => text.includes('메뉴')), webTabs.join(','));

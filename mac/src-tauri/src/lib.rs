@@ -972,6 +972,20 @@ fn open_system_pane(kind: String) -> Result<(), String> {
                 ])
             }
         }
+        // v1.36.0 — 번역 언어 팩은 '언어 및 지역' 안의 '번역 언어'에서 내려받는다.
+        "language" => {
+            if ventura {
+                open_url(&[
+                    "x-apple.systempreferences:com.apple.Localization-Settings.extension",
+                    "x-apple.systempreferences:com.apple.preference.localization",
+                ])
+            } else {
+                open_url(&[
+                    "x-apple.systempreferences:com.apple.preference.localization",
+                    "x-apple.systempreferences:com.apple.Localization-Settings.extension",
+                ])
+            }
+        }
         _ => Err("알 수 없는 설정 항목입니다".into()),
     }
 }
@@ -2584,6 +2598,10 @@ pub fn run() {
             voice::voice_transcript,
             native::ocr_vision,
             native::img_heic_to_png,
+            // v1.36.0 — Apple 번역(온디바이스) · 언어 목록 · 언어 쌍 상태
+            native::translate_text,
+            native::translate_languages,
+            native::translate_status,
         ])
         .setup(|app| {
             let handle = app.handle().clone();

@@ -196,7 +196,7 @@ check('옛 utility·online 순서를 새 분류로 옮긴다', /LEGACY_ORDER_TAR
 check('categoryOf 옛 이름 호환', /CATEGORY_ALIASES = \{[\s\S]{0,160}document: 'docs'/.test(registry));
 
 const EXPECTED = {
-  docs: ['doc-reader', 'pdf-tools', 'doc-scanner', 'md-editor', 'text-tools', 'ocr-reader', 'typing-converter'],
+  docs: ['doc-reader', 'pdf-tools', 'doc-scanner', 'md-editor', 'text-tools', 'ocr-reader', 'typing-converter', 'translator'],
   media: ['img-converter', 'image-editor', 'video-editor', 'icon-gen', 'qr-gen', 'voice-recorder'],
   file: ['file-compress', 'bulk-rename'],
   calc: ['unit-converter', 'currency-calc', 'address-search', 'parcel-tracker', 'timer', 'date-calc'],
@@ -208,8 +208,8 @@ const EXPECTED = {
 // registry 목록에 적힌 모듈만 센다(파일 시스템 탐색에 기대지 않는다).
 const listed = [...registry.matchAll(/^import\s+(\w+)\s+from\s+'\.\/([^/]+)\/module\.js';/gm)].map((m) => m[2]);
 const total = Object.values(EXPECTED).flat();
-check('registry 모듈 36개', listed.length === 36 && total.length === 36, `${listed.length}/${total.length}`);
-check('registry 가 36개 모듈을 모두 담음', total.every((id) => listed.includes(id)));
+check('registry 모듈 37개', listed.length === 37 && total.length === 37, `${listed.length}/${total.length}`);
+check('registry 가 37개 모듈을 모두 담음', total.every((id) => listed.includes(id)));
 check('v1.31.0 통합 — 옛 모듈 폴더가 없다', ['video-gif', 'video-mosaic', 'text-counter', 'text-diff'].every((id) => !exists(`modules/${id}/module.js`)));
 check('모든 모듈이 정확히 한 분류', new Set(total).size === total.length && listed.every((id) => total.filter((entry) => entry === id).length === 1));
 check('registry 에 drag-ocr 없음(OCR 하나로 합침)', !listed.includes('drag-ocr') && !exists('modules/drag-ocr/module.js'));
@@ -2485,12 +2485,15 @@ check('v1.29.0 — Mac 이미지 컨버터가 HEIC 를 먼저 sips 로', /async 
 check('v1.29.0 — 웹에는 Mac 안내', /HEIC 변환은 Mac 앱에서 더 확실합니다/.test(v129Img));
 
 // ⑧ 도우미 빌드·설치
+// v1.36.0 — 빌드를 build_swift(source, output, minos) 하나로 모았다. 두 도우미(native·translate)가
+// 같은 길로 컴파일되는지 함께 본다(번역 도우미만 macOS 15.0).
 check('v1.29.0 — build.rs 가 swiftc 로 컴파일', /xcrun/.test(v129Build) && /swiftc/.test(v129Build)
-  && /-apple-macos11\.0/.test(v129Build) && /native\/tip-native\.swift/.test(v129Build));
+  && /build_swift\(/.test(v129Build)
+  && /build_swift\("native\/tip-native\.swift", "tip-native", "macos11\.0"\)/.test(v129Build));
 check('v1.29.0 — macOS 가 아니면 빈 파일로 통과', /if !cfg!\(target_os = "macos"\) \{/.test(v129Build)
-  && /cargo:rerun-if-changed=native\/tip-native\.swift/.test(v129Build));
+  && /cargo:rerun-if-changed=\{source\}/.test(v129Build));
 check('v1.29.0 — 도우미는 include_bytes 로 들어가 처음 쓸 때 꺼낸다', /include_bytes!\(concat!\(env!\("OUT_DIR"\), "\/tip-native"\)\)/.test(v129Native)
-  && /dir\.join\("tip-native"\)/.test(v129Native) && /from_mode\(0o755\)/.test(v129Native));
+  && /dir\.join\(name\)/.test(v129Native) && /from_mode\(0o755\)/.test(v129Native));
 check('v1.29.0 — Swift 는 ScreenCaptureKit 시스템 오디오', /import ScreenCaptureKit/.test(v129Swift)
   && /config\.capturesAudio = true/.test(v129Swift) && /config\.excludesCurrentProcessAudio = true/.test(v129Swift)
   && /addStreamOutput\(sink, type: \.audio/.test(v129Swift) && /SIGTERM/.test(v129Swift));
@@ -2629,7 +2632,7 @@ check('v1.30.0 — 전용 E2E 가 실제로 눌러 본다', /v1\.30\.0 — 원�
   && /v1\.30\.0 — 설정 탭 4개/.test(v130E2e) && /v1\.30\.0 — 분류 순서 저장/.test(v130E2e)
   && /v1\.30\.0 — 파일로 시작하기: 배경/.test(v130E2e));
 check('v1.30.0 — settings-e2e 도 새 탭으로 돈다', /TAB_ALIAS/.test(settingsE2e) && /menunotch/.test(settingsE2e)
-  && /설정 탭 4개\(일반·바로가기·메뉴·노치·데이터·백업\)/.test(settingsE2e));
+  && /설정 탭 5개\(일반·바로가기·메뉴·노치·데이터·백업·API·오픈소스\)/.test(settingsE2e));
 
 /* ================================================================
    v1.31.0 — 이미지·영상 보강 · 모듈 통합 · 서류 스캔 · PDF 서명 · 공통 UI
@@ -2956,7 +2959,7 @@ check('v1.33.2 — 탭 줄·다른 탭 안내가 같은 mac 조건으로 거른�
 check('v1.33.2 — 검색·모듈 하위 화면도 바로가기 없이는 접힌다',
   v1332App.includes("const nextModule = nextTab === 'shortcuts' ? moduleId : null;"));
 check('v1.33.2 — 웹 E2E 가 탭 2개·안내 없음을 잰다',
-  v1332E2e.includes('v1.33.2 — 웹 설정 탭 2개(일반·데이터·백업)')
+  v1332E2e.includes('v1.33.2 — 웹 설정 탭 3개(일반·데이터·백업·API·오픈소스)')
   && v1332E2e.includes('v1.33.2 — 웹에 바로가기 탭 없음')
   && v1332E2e.includes('v1.33.2 — 웹 설정 검색에 바로가기 안내 없음'));
 check('v1.33.2 — README 버전·기능', read('README.md').includes('| v1.33.2 |')
@@ -3301,6 +3304,75 @@ check('v1.34.1 — README 버전·기능', read('README.md').includes('| v1.34.1
     && /hold_popover\(true\);\s*\n\s*let picked = pick_files/.test(shelfRs)
     && /crate::menubar::hold_popover\(false\);/.test(shelfRs));
   check('v1.35.2 — README 버전·기능', read('README.md').includes('| v1.35.2 |') && read('README.md').includes('파일 고르기'));
+}
+
+/* --------------------- v1.36.0 — 번역 · 설정 API · 오픈소스 --------------------- */
+{
+  const trModule = read('modules/translator/module.js');
+  const trSwift = read('mac/src-tauri/native/tip-translate.swift');
+  const nativeRs = read('mac/src-tauri/src/native.rs');
+  const appJs = read('js/app.js');
+  const css = read('css/app.css');
+  const buildRs2 = read('mac/src-tauri/build.rs');
+  const capabilities = read('mac/src-tauri/capabilities/default.json');
+  const e2e = read('tools/v1360-e2e.mjs');
+
+  check('v1.36.0 — 번역 모듈: Mac 전용 · 문서·글 · Mac 배지',
+    /macOnly: true/.test(trModule) && trModule.includes("category: 'docs'") && /badge: 'Mac'/.test(trModule));
+  check('v1.36.0 — 번역 모듈: 레지스트리 · 오프라인 캐시 · 검색 말뭉치 등록',
+    read('modules/registry.js').includes("import translator from './translator/module.js'")
+    && read('modules/registry.js').includes('  translator,')
+    && read('sw.js').includes("./modules/translator/module.js")
+    && read('js/module-keywords.js').includes("'translator':"));
+  check('v1.36.0 — 번역 모듈: 자동 감지 · 주요 언어 · ⇄ · 글자 수 · 복사 · 듣기',
+    trModule.includes("text: '자동 감지'") && trModule.includes("'zh-Hant'") && trModule.includes("'vi'")
+    && trModule.includes('id="tr-swap"') && trModule.includes('id="tr-from-count"')
+    && trModule.includes("invoke('copy_text'") && trModule.includes('speechSynthesis'));
+  check('v1.36.0 — 번역 모듈: 최근 20건 기록(이 기기에만) · 지우기',
+    /HISTORY_MAX = 20/.test(trModule) && trModule.includes('tip.translator.history.v1')
+    && trModule.includes('#tr-history-clear') && trModule.includes('기록 지우기'));
+  check('v1.36.0 — 번역 모듈: 자동 감지가 대상과 같으면 반대쪽으로(same-language)',
+    /same-language:/.test(trModule) && trModule.includes('const opposite = detected ==='));
+
+  check('v1.36.0 — Swift 도우미: canImport·available·compiler 가드(구형 SDK 빌드 안전)',
+    trSwift.includes('#if canImport(Translation)') && trSwift.includes('@available(macOS 15.0, *)')
+    && trSwift.includes('#if compiler(>=6.2)') && trSwift.includes('@available(macOS 26.0, *)'));
+  check('v1.36.0 — Swift 도우미: 창 없는 세션(26) + 보이지 않는 창의 translationTask(15~25)',
+    trSwift.includes('TranslationSession(installedSource:') && trSwift.includes('.translationTask(host.configuration)')
+    && trSwift.includes('orderBack(nil)') && trSwift.includes('LanguageAvailability()'));
+  check('v1.36.0 — Swift 도우미: 자동 감지(NaturalLanguage) · 언어 팩 안내',
+    trSwift.includes('NLLanguageRecognizer') && trSwift.includes('번역 언어') && trSwift.includes('translate-failed:'));
+  check('v1.36.0 — build.rs 가 번역 도우미를 macOS 15.0 으로 따로 컴파일',
+    buildRs2.includes('build_swift("native/tip-translate.swift", "tip-translate", "macos15.0")')
+    && buildRs2.includes('build_swift("native/tip-native.swift", "tip-native", "macos11.0")')
+    && buildRs2.includes('fn build_swift('));
+  check('v1.36.0 — Rust: 커맨드 3종 등록 · 도우미 추출 · 화면을 막지 않는 async',
+    nativeRs.includes('const TRANSLATE_BYTES') && nativeRs.includes('pub fn translate_tool(')
+    && nativeRs.includes('spawn_blocking') && lib.includes('native::translate_text')
+    && lib.includes('native::translate_languages') && lib.includes('native::translate_status')
+    && buildRs2.includes('"translate_status"') && capabilities.includes('allow-translate-text')
+    && capabilities.includes('allow-translate-languages') && capabilities.includes('allow-translate-status'));
+
+  check('v1.36.0 — 설정: API · 오픈소스 탭(웹·Mac 공통)',
+    /id: 'api', label: 'API · 오픈소스'/.test(appJs) && appJs.includes('else if (sheetTab === ' + "'api') parts = apiTab();")
+    && appJs.includes("api: ['api', '오픈소스', '라이선스'"));
+  check('v1.36.0 — 설정: 외부 API 8곳(사용처·용도·보내는 값)',
+    ['open.er-api.com', 'frankfurter.app', '카카오', 'api.ipify.org', 'cloudflare-dns.com', 'rdap.org',
+      'nominatim.openstreetmap.org', 'api.github.com', 'Apple Translation'].every((word) => appJs.includes(word))
+    && appJs.includes('보냄: '));
+  check('v1.36.0 — 설정: 오픈소스 라이브러리(사용처·용도·라이선스·전송 여부)',
+    ['pdf.js', 'pdf-lib', 'SheetJS', 'hwp.js', 'Tesseract.js', 'marked', 'DOMPurify', 'JSZip', 'gifenc',
+      'heic2any', 'qrcode-generator', 'Pretendard', 'Tauri 2', 'arboard', 'reqwest', 'image', 'sha2', 'objc2']
+      .every((name) => appJs.includes(`name: '${name}'`) || appJs.includes(name))
+    && appJs.includes("license: 'Apache-2.0'") && appJs.includes("license: 'MIT'") && appJs.includes("license: 'SIL OFL-1.1'"));
+  check('v1.36.0 — CSS: 번역 두 칸(좁으면 위아래) · 설정 항목 줄',
+    css.includes('.tr-panes') && css.includes('grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);')
+    && css.includes('@media (max-width: 720px)') && css.includes('.sheet-oss-row') && css.includes('.tr-history-row'));
+
+  check('v1.36.0 — 신규 E2E 가 번역·교체·기록·설정 탭·모바일을 잰다', e2e.includes('translate_text')
+    && e2e.includes('same-language') && e2e.includes('20건') && e2e.includes('API · 오픈소스')
+    && e2e.includes('웹(PWA)') && e2e.includes('v1360-translator-390'));
+  check('v1.36.0 — README 버전·기능', read('README.md').includes('| v1.36.0 |') && read('README.md').includes('온디바이스 번역'));
 }
 
 /* ------------------------------ 결과 ------------------------------ */

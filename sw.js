@@ -1,6 +1,6 @@
 /* TIP app shell — precache the app shell and bump CACHE_VERSION on each deploy. */
 
-const CACHE_VERSION = 'tip-v1.35.2';
+const CACHE_VERSION = 'tip-v1.36.0';
 const APP_SHELL = [
   './',
   './index.html',
@@ -137,6 +137,8 @@ const APP_SHELL = [
   // v1.34.0 — 네트워크 · 도메인(공인 IP·DNS·RDAP) · 시스템 모니터(Mac 전용)
   './modules/network-domain/module.js',
   './modules/system-monitor/module.js',
+  // v1.36.0 — 번역(Mac 전용 · Apple 온디바이스)
+  './modules/translator/module.js',
   './vendor/heic2any.min.js',
   './vendor/pdfjs/pdf.min.js',
   './vendor/pdfjs/pdf.worker.min.js',

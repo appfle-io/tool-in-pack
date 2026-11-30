@@ -65,6 +65,8 @@ import taxiMeter from './taxi-meter/module.js';
 // v1.34.0 — 네트워크 · 도메인(공인 IP·DNS 조회·RDAP)과 시스템 모니터(Mac 전용)
 import networkDomain from './network-domain/module.js';
 import systemMonitor from './system-monitor/module.js';
+// v1.36.0 — 번역(Mac 전용 · Apple 온디바이스 번역, API 키·서버 없음)
+import translator from './translator/module.js';
 
 /**
  * 홈 화면 섹션 순서. 여기에 적은 순서대로 홈이 그려진다.
@@ -154,6 +156,8 @@ export const registry = [
   // v1.34.0
   networkDomain,
   systemMonitor,
+  // v1.36.0
+  translator,
 ];
 
 const TAURI = typeof window !== 'undefined' && !!(window.__TAURI__ && window.__TAURI__.core);

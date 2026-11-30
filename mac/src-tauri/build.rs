@@ -179,18 +179,25 @@ const APP_COMMANDS: &[&str] = &[
     "voice_transcript",
     "ocr_vision",
     "img_heic_to_png",
+    // v1.36.0 — Apple 번역(온디바이스): 번역·언어 목록·언어 쌍 상태
+    "translate_text",
+    "translate_status",
+    "translate_languages",
 ];
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     // v1.29.0 — macOS 네이티브 도우미(Vision 글자 추출·ScreenCaptureKit 시스템 오디오).
     build_native_tool();
+    // v1.36.0 — Apple 번역 도우미(따로 빌드: Translation 프레임워크는 macOS 15 부터라
+    //   한 바이너리에 넣으면 macOS 11~14 에서 도우미 전체가 뜨지 않는다).
+    build_translate_tool();
     let attributes = tauri_build::Attributes::new()
         .app_manifest(tauri_build::AppManifest::new().commands(APP_COMMANDS));
     tauri_build::try_build(attributes).expect("tauri-build 실패 — 커맨드 권한·capabilities 를 확인하세요");
 }
 
-/// native/tip-native.swift 를 지금 빌드의 아키텍처로 컴파일해 OUT_DIR/tip-native 에 둔다.
+/// native/*.swift 를 지금 빌드의 아키텍처로 컴파일해 OUT_DIR/<output> 에 둔다.
 ///
 /// · macOS 호스트에서만 컴파일한다. 다른 OS(문법 검사용 cargo check)에서는 **빈 파일**을
 ///   두어 include_bytes! 가 통과하게 한다 — 그 화면은 실행되지 않는다.
@@ -198,15 +205,15 @@ fn main() {
 ///   lipo 로 합쳐진다.
 /// · swiftc 가 없으면 경고만 남기고 빈 파일을 둔다(앱은 '지원하지 않음'으로 안내).
 /// · swiftc 가 있는데 컴파일이 실패하면 빌드를 세운다 — 조용히 넘기면 기능이 죽은 채 배포된다.
-fn build_native_tool() {
+fn build_swift(source: &str, output: &str, minos: &str) {
     use std::path::PathBuf;
     use std::process::Command;
 
     let out_dir = PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR"));
-    let target = out_dir.join("tip-native");
+    let target = out_dir.join(output);
     let _ = std::fs::remove_file(&target);
 
-    println!("cargo:rerun-if-changed=native/tip-native.swift");
+    println!("cargo:rerun-if-changed={source}");
 
     if !cfg!(target_os = "macos") {
         let _ = std::fs::write(&target, b"");
@@ -217,7 +224,7 @@ fn build_native_tool() {
         "aarch64" => "arm64",
         "x86_64" => "x86_64",
         other => {
-            println!("cargo:warning=tip-native: 알 수 없는 아키텍처 {other} — 도우미 없이 빌드합니다");
+            println!("cargo:warning={output}: 알 수 없는 아키텍처 {other} — 도우미 없이 빌드합니다");
             let _ = std::fs::write(&target, b"");
             return;
         }
@@ -227,27 +234,37 @@ fn build_native_tool() {
         .args(["--find", "swiftc"])
         .output();
     match swiftc {
-        Ok(output) if output.status.success() => {}
+        Ok(result) if result.status.success() => {}
         _ => {
-            println!("cargo:warning=tip-native: swiftc 를 찾지 못해 도우미 없이 빌드합니다");
+            println!("cargo:warning={output}: swiftc 를 찾지 못해 도우미 없이 빌드합니다");
             let _ = std::fs::write(&target, b"");
             return;
         }
     }
 
-    let triple = format!("{arch}-apple-macos11.0");
+    let triple = format!("{arch}-apple-{minos}");
     let result = Command::new("/usr/bin/xcrun")
         .args(["--sdk", "macosx", "swiftc", "-O", "-target", &triple, "-o"])
         .arg(&target)
-        .arg("native/tip-native.swift")
+        .arg(source)
         .output()
         .expect("swiftc 를 실행하지 못했습니다");
     if !result.status.success() {
         panic!(
-            "tip-native 컴파일 실패 —\n{}\n{}",
+            "{output} 컴파일 실패 —\n{}\n{}",
             String::from_utf8_lossy(&result.stdout),
             String::from_utf8_lossy(&result.stderr)
         );
     }
-    println!("cargo:warning=tip-native: {triple} 도우미를 컴파일했습니다");
+    println!("cargo:warning={output}: {triple} 도우미를 컴파일했습니다");
+}
+
+fn build_native_tool() {
+    build_swift("native/tip-native.swift", "tip-native", "macos11.0");
+}
+
+/// Apple 번역 도우미 — Translation 프레임워크가 있는 macOS 15.0 을 최소로 잡는다.
+/// 그보다 낮은 Mac 에서는 이 실행 파일만 뜨지 않고, 번역 화면이 안내 문구를 보여 준다.
+fn build_translate_tool() {
+    build_swift("native/tip-translate.swift", "tip-translate", "macos15.0");
 }
