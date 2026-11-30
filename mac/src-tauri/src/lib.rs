@@ -38,6 +38,8 @@ mod media;
 mod native;
 mod net;
 mod notch;
+// v1.35.1 — 임시 보관함 저장소(노치·메뉴 막대 팝오버·반원이 같은 목록을 본다)
+mod shelf;
 mod sysmon;
 mod video;
 mod video_graph;
@@ -919,6 +921,110 @@ fn open_privacy_settings(kind: String) -> Result<(), String> {
         .map_err(|error| format!("시스템 설정을 열지 못했습니다: {error}"))
 }
 
+/// 시스템 설정·기본 앱의 특정 화면을 연다(v1.35.1).
+/// 팝오버 시스템 모니터의 [활성 상태 보기 열기]·[저장공간 열기]·[네트워크 설정 열기]·
+/// [배터리 설정 열기]와 캘린더의 [캘린더 앱 열기]가 쓴다.
+/// 여는 곳은 아래 목록뿐이다 — 화면이 보낸 문자열을 그대로 주소로 쓰지 않는다.
+/// macOS 13(Ventura)부터 시스템 설정의 패널 주소가 바뀌어, 버전에 따라 새 주소를 먼저 열고
+/// 열리지 않으면 예전 주소로 물러선다.
+#[tauri::command]
+fn open_system_pane(kind: String) -> Result<(), String> {
+    let ventura = macos_major_version().map(|major| major >= 13).unwrap_or(true);
+    match kind.as_str() {
+        "activity" => open_app(&["Activity Monitor", "활성 상태 보기"], "com.apple.ActivityMonitor"),
+        "calendar" => open_app(&["Calendar", "캘린더"], "com.apple.iCal"),
+        "storage" => {
+            if ventura {
+                open_url(&[
+                    "x-apple.systempreferences:com.apple.settings.Storage",
+                    "x-apple.systempreferences:com.apple.preference.storage",
+                ])
+            } else {
+                open_url(&[
+                    "x-apple.systempreferences:com.apple.preference.storage",
+                    "x-apple.systempreferences:com.apple.settings.Storage",
+                ])
+            }
+        }
+        "network" => {
+            if ventura {
+                open_url(&[
+                    "x-apple.systempreferences:com.apple.Network-Settings.extension",
+                    "x-apple.systempreferences:com.apple.preference.network",
+                ])
+            } else {
+                open_url(&[
+                    "x-apple.systempreferences:com.apple.preference.network",
+                    "x-apple.systempreferences:com.apple.Network-Settings.extension",
+                ])
+            }
+        }
+        "battery" => {
+            if ventura {
+                open_url(&[
+                    "x-apple.systempreferences:com.apple.Battery-Settings.extension",
+                    "x-apple.systempreferences:com.apple.preference.energysaver",
+                ])
+            } else {
+                open_url(&[
+                    "x-apple.systempreferences:com.apple.preference.energysaver",
+                    "x-apple.systempreferences:com.apple.Battery-Settings.extension",
+                ])
+            }
+        }
+        _ => Err("알 수 없는 설정 항목입니다".into()),
+    }
+}
+
+/// macOS 주 버전 — 13 이면 Ventura.
+fn macos_major_version() -> Option<u32> {
+    let output = std::process::Command::new("sw_vers")
+        .arg("-productVersion")
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    text.trim().split('.').next()?.parse::<u32>().ok()
+}
+
+/// 앱 이름으로 열고, 없으면 번들 ID 로 한 번 더.
+fn open_app(names: &[&str], bundle: &str) -> Result<(), String> {
+    for name in names {
+        let opened = std::process::Command::new("open")
+            .arg("-a")
+            .arg(name)
+            .status()
+            .map(|status| status.success())
+            .unwrap_or(false);
+        if opened {
+            return Ok(());
+        }
+    }
+    std::process::Command::new("open")
+        .arg("-b")
+        .arg(bundle)
+        .spawn()
+        .map(|_| ())
+        .map_err(|error| format!("앱을 열지 못했습니다: {error}"))
+}
+
+/// 시스템 설정 주소를 차례로 시도한다 — 첫 주소가 열리지 않으면 다음으로.
+fn open_url(candidates: &[&str]) -> Result<(), String> {
+    for candidate in candidates {
+        let opened = std::process::Command::new("open")
+            .arg(candidate)
+            .status()
+            .map(|status| status.success())
+            .unwrap_or(false);
+        if opened {
+            return Ok(());
+        }
+    }
+    Err("시스템 설정을 열지 못했습니다".into())
+}
+
 /// 지금 권한 상태 — 설정 'macOS 권한 설정'의 배지에 쓴다(v1.34.1).
 /// 권한 팝업은 절대 띄우지 않고 상태만 읽는다.
 ///   calendars — EventKit authorizationStatus
@@ -1114,8 +1220,8 @@ pub(crate) fn allow_shelf_paths(paths: &[PathBuf]) {
     }
 }
 
-/// read_shelf_file 이 읽어도 되는 경로인지 — 목록에 있으면 꺼내 오고(1회성) 없으면 None.
-fn take_shelf_path(path: &Path) -> bool {
+/// read_shelf_file·shelf_add_paths 가 읽어도 되는 경로인지 — 목록에 있으면 꺼내 오고(1회성) 없으면 false.
+pub(crate) fn take_shelf_path(path: &Path) -> bool {
     let mut slot = match SHELF_ALLOWED.lock() {
         Ok(slot) => slot,
         Err(_) => return false,
@@ -2397,6 +2503,19 @@ pub fn run() {
             open_privacy_settings,
             privacy_status,
             read_shelf_file,
+            // v1.35.1 — 임시 보관함 저장소(모든 창이 같은 목록)·시스템 설정 열기
+            shelf::shelf_list,
+            shelf::shelf_add_paths,
+            shelf::shelf_pick,
+            shelf::shelf_read,
+            shelf::shelf_text,
+            shelf::shelf_remove,
+            shelf::shelf_clear,
+            shelf::shelf_copy,
+            shelf::shelf_open,
+            shelf::shelf_reveal,
+            sysmon::sysmon_details,
+            open_system_pane,
             set_notch_enabled,
             open_search,
             hide_search,
@@ -2488,6 +2607,11 @@ pub fn run() {
 
             // v1.22.0 — 녹음 저장 폴더를 만들어 두고 지금 상태(대기)를 화면에 알린다.
             voice::prepare(&handle);
+
+            // v1.35.1 — 임시 보관함은 앱을 끄면 비워진다. 지난번에 남은 복사본을 지운다.
+            if let Err(error) = shelf::clear_all(&handle) {
+                eprintln!("[TIP] 임시 보관함을 비우지 못했습니다: {error}");
+            }
 
             // 메인 창 X — 앱을 끄지 않고 숨긴다. 메뉴 막대·Dock 에서 다시 연다.
             if let Some(main) = app.get_webview_window("main") {

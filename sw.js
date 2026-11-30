@@ -1,6 +1,6 @@
 /* TIP app shell — precache the app shell and bump CACHE_VERSION on each deploy. */
 
-const CACHE_VERSION = 'tip-v1.35.0';
+const CACHE_VERSION = 'tip-v1.35.1';
 const APP_SHELL = [
   './',
   './index.html',
@@ -47,6 +47,8 @@ const APP_SHELL = [
   './js/clipboard-panel.js',
   // v1.35.0 — 메뉴 막대 팝오버 화면
   './js/menubar-popover.js',
+  // v1.35.1 — 임시 보관함 저장소 다리(노치·팝오버·반원이 같이 쓴다)
+  './js/shelf-store.js',
   './js/sticky.js',
   './js/calc.js',
   './js/chosung.js',

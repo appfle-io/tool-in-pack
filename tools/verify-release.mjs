@@ -149,8 +149,9 @@ check('보관함 허용 목록(드롭한 경로만)', /fn allow_shelf_paths\(/.t
 check('드롭 시 허용 목록 기록', /allow_shelf_paths\(&paths\)/.test(lib));
 check('허용 목록 1회성(꺼내면 다시 못 읽음)', /if !take_shelf_path\(&path\)/.test(lib));
 check('notch.js tip://shelf-drop 수신', notchJs.includes("listen('tip://shelf-drop'"));
-check('notch.js read_shelf_file 호출', notchJs.includes("invoke('read_shelf_file'"));
-check('보관함 클릭 → 파일 선택창', notchJs.includes('id="shelf-file"') && /picker\.click\(\)/.test(notchJs));
+check('v1.35.1 — 노치 보관함 담기는 저장소(shelf_add_paths)를 거친다', notchJs.includes('addShelfPathsToStore')
+  && notchJs.includes('listShelfItems') && read('mac/src-tauri/src/shelf.rs').includes('crate::take_shelf_path'));
+check('v1.35.1 — 보관함 클릭 → macOS 파일 고르기 창(shelf_pick)', notchJs.includes('pickShelfFiles()') && notchJs.includes('function pickShelf()'));
 
 /* ------------------------------ 6. 설정 동기화 ------------------------------ */
 
@@ -742,7 +743,7 @@ check('일정 없으면 한 줄 접힘', /\.wg-calendar\.is-compact \.cal-list \
 check('빈 보관함은 얇은 한 줄', /\.wg-shelf\.is-empty \.shelf-drop \{[\s\S]{0,120}height: 48px/.test(notchCssV2)
   && /classList\.toggle\('is-empty'/.test(notchJs));
 check('보관함은 끌어오면 펴진다', /\.shelf-drop\.is-over \{[\s\S]{0,160}height: 72px/.test(notchCssV2)
-  && /card\.classList\.toggle\('is-empty', !dragHeld && shelf\.length === 0\)/.test(notchJs));
+  && /card\.classList\.toggle\('is-empty', !dragHeld && shelfItems\.length === 0\)/.test(notchJs));
 check('미디어 오류는 별도 상태 줄', /id="media-state"/.test(notchJs) && /stateEl\.textContent = permission/.test(notchJs)
   && /\.wg-state \{/.test(notchCssV2));
 check('오류 때 제목·아티스트 숨김', /titleEl\.hidden = true;/.test(notchJs) && /artistEl\.hidden = true;/.test(notchJs));
@@ -2862,7 +2863,9 @@ check('v1.33.0 — 예전 snap:* 직접 조합을 새 저장소로 옮긴다', v
 check('v1.33.0 — 설정 화면에 창 분할 표·메뉴 막대 8종', v133App.includes('function snapShortcutSection')
   && v133App.includes('snap-set-row') && v133App.includes('모듈 아이콘 8종') && v133App.includes('menubar-row'));
 check('v1.33.0 — 설정에서 키를 누르면 그 키로 바뀐다', v133App.includes('function patchSnapRow') && v133App.includes('setSnapKey(action.id, event.code)'));
-check('v1.33.0 — 임시 보관함 목록이 메뉴 막대에 보인다', read('js/notch.js').includes('tip.shelf.summary.v1') && read('js/notch.js').includes('tip://shelf-changed'));
+check('v1.33.0 — 임시 보관함 목록이 메뉴 막대에 보인다', read('js/shelf-store.js').includes("SHELF_SUMMARY_KEY = 'tip.shelf.summary.v1'")
+  && read('js/shelf-store.js').includes("SHELF_CHANGED = 'tip://shelf-changed'")
+  && read('js/notch.js').includes('publishShelfSummary'));
 check('v1.33.0 — 카드 그리드 CSS', v133Css.includes('.snap-board-row') && v133Css.includes('.snap-mini-part') && v133Css.includes('.snap-set-key'));
 check('v1.33.0 — README 버전·기능', read('README.md').includes('| v1.33.0 |') && read('README.md').includes('Rectangle')
   && read('README.md').includes('메뉴 막대'));
@@ -3205,6 +3208,87 @@ check('v1.34.1 — README 버전·기능', read('README.md').includes('| v1.34.1
   check('v1.35.0 — 신규 E2E 가 팝오버 7종·핀치·홈 스크롤을 잰다', e2e.includes('아이콘 숨기기')
     && e2e.includes('두 손가락 핀치') && e2e.includes('홈 스크롤 위치가 그대로') && e2e.includes('끝으로 끌면 타임라인이 따라 스크롤된다'));
   check('v1.35.0 — README 버전·기능', read('README.md').includes('| v1.35.0 |') && read('README.md').includes('팝오버'));
+}
+
+/* ================================================================
+   v1.35.1 — 시스템 모니터 드릴다운 · 캘린더 주간 그룹 · 임시 보관함 저장소
+   ================================================================ */
+{
+  const shelfRs = read('mac/src-tauri/src/shelf.rs');
+  const shelfJs = read('js/shelf-store.js');
+  const mbJs = read('js/menubar-popover.js');
+  const notchJs = read('js/notch.js');
+  const mbCss = read('css/menubar.css');
+  const mbRs = read('mac/src-tauri/src/menubar.rs');
+  const sysRs = read('mac/src-tauri/src/sysmon.rs');
+  const libRs = read('mac/src-tauri/src/lib.rs');
+  const e2e = read('tools/v1351-e2e.mjs');
+
+  // 임시 보관함 — 저장소가 주인
+  check('v1.35.1 — 임시 보관함 저장소(파일 복사·index.json·8개·50MB)', exists('mac/src-tauri/src/shelf.rs')
+    && ['shelf_list', 'shelf_add_paths', 'shelf_pick', 'shelf_read', 'shelf_text', 'shelf_remove', 'shelf_clear', 'shelf_copy', 'shelf_open', 'shelf_reveal']
+      .every((name) => shelfRs.includes(`fn ${name}(`) && shelfRs.includes('#[tauri::command]'))
+    && /pub const MAX_ITEMS: usize = 8;/.test(shelfRs) && /pub const MAX_BYTES: u64 = 50 \* 1024 \* 1024;/.test(shelfRs)
+    && shelfRs.includes('index.json') && shelfRs.includes('app_data_dir'));
+  check('v1.35.1 — 담을 수 있는 경로는 드롭 허용 목록·파일 고르기 창뿐', shelfRs.includes('crate::take_shelf_path')
+    && shelfRs.includes('NSOpenPanel') && libRs.includes('pub(crate) fn take_shelf_path'));
+  check('v1.35.1 — 앱을 끄면 비워진다(켤 때 비운다)', shelfRs.includes('pub fn clear_all')
+    && /shelf::clear_all\(&handle\)/.test(libRs));
+  check('v1.35.1 — 보관함 커맨드가 모두 등록됐다',
+    ['shelf::shelf_list', 'shelf::shelf_add_paths', 'shelf::shelf_pick', 'shelf::shelf_read', 'shelf::shelf_text',
+      'shelf::shelf_remove', 'shelf::shelf_clear', 'shelf::shelf_copy', 'shelf::shelf_open', 'shelf::shelf_reveal']
+      .every((name) => libRs.includes(name)));
+  check('v1.35.1 — 보관함 다리(js/shelf-store.js)가 목록·담기·미리보기·복사·빼기를 감싼다',
+    exists('js/shelf-store.js') && shelfJs.includes('export async function listShelf')
+    && shelfJs.includes('export async function addShelfPaths') && shelfJs.includes('export async function pickShelfFiles')
+    && shelfJs.includes('export async function copyShelf') && shelfJs.includes('export async function removeShelf')
+    && shelfJs.includes('export function subscribeShelf') && shelfJs.includes('export function shelfAssetUrl')
+    && read('sw.js').includes("'./js/shelf-store.js'"));
+  check('v1.35.1 — 노치는 메모리 배열 대신 저장소 목록을 쓴다', notchJs.includes('listShelfItems')
+    && notchJs.includes('addShelfPathsToStore') && notchJs.includes('let shelfItems = [];')
+    && !notchJs.includes('id="shelf-file"') && notchJs.includes('subscribeShelf('));
+  check('v1.35.1 — 팝오버 보관함: 미리보기·복사·[+ 파일]·모두 비우기', mbJs.includes('async function mountShelf(')
+    && mbJs.includes('previewBox(') && mbJs.includes('copyShelf(item.id)') && mbJs.includes('pickShelfFiles()')
+    && mbJs.includes('shelf_text') === false && mbJs.includes('readShelfText(') && mbJs.includes('clearShelf()')
+    && mbCss.includes('.mb-shelf-row') && mbCss.includes('.mb-preview-text'));
+  check('v1.35.1 — 팝오버에 끌어다 놓으면 팝오버 자신이 받는다(노치 창 없어도)', mbRs.includes('let _ = handle.emit("tip://shelf-drop", list);')
+    && mbRs.includes('WindowEvent::DragDrop(tauri::DragDropEvent::Enter')
+    && mbJs.includes("listen('tip://shelf-drop'"));
+
+  // 시스템 모니터 드릴다운
+  check('v1.35.1 — 카드별 상세(sysmon_details): CPU·RAM TOP 5 · 볼륨 · 인터페이스 · 배터리',
+    sysRs.includes('pub async fn sysmon_details') && sysRs.includes('pub struct ProcRow')
+    && sysRs.includes('pub struct VolumeRow') && sysRs.includes('pub struct NetDetail') && sysRs.includes('pub struct BatteryDetail')
+    && sysRs.includes('fn cpu_procs') && sysRs.includes('fn ram_procs') && sysRs.includes('fn volumes')
+    && sysRs.includes('fn net_detail') && sysRs.includes('fn battery_details') && sysRs.includes('pub struct RamParts'));
+  check('v1.35.1 — 상세 커맨드 등록', libRs.includes('sysmon::sysmon_details'));
+  check('v1.35.1 — 활성 상태 보기·저장공간·네트워크·배터리 설정 열기(구형 macOS 폴백)',
+    libRs.includes('fn open_system_pane') && libRs.includes('com.apple.ActivityMonitor') && libRs.includes('com.apple.iCal')
+    && libRs.includes('x-apple.systempreferences:com.apple.settings.Storage')
+    && libRs.includes('x-apple.systempreferences:com.apple.preference.storage')
+    && libRs.includes('com.apple.Network-Settings.extension')
+    && libRs.includes('com.apple.Battery-Settings.extension') && libRs.includes('fn macos_major_version'));
+  check('v1.35.1 — 팝오버 카드가 ▾/▴ 로 펼쳐지고 1.5초 갱신에도 유지된다', mbJs.includes('function toggleCard(')
+    && mbJs.includes("arrow.textContent = '▴'") && mbJs.includes('const open = new Set();')
+    && mbJs.includes("open.forEach((kind) => { paintBody(kind, false); })")
+    && mbCss.includes('.mb-card-head') && mbCss.includes('.mb-procs'));
+  check('v1.35.1 — 팝오버 크기(상세가 들어갈 만큼)', mbRs.includes('"system-monitor" => (360.0, 592.0)')
+    && mbRs.includes('"calendar" => (384.0, 604.0)') && mbRs.includes('"shelf" => (360.0, 520.0)'));
+
+  // 캘린더 주 보기
+  check('v1.35.1 — 주 보기가 목록을 돌려준다(list() null 제거) + 요일별 그룹',
+    mbJs.includes("if (state.mode === 'week') return weekGroups();") && mbJs.includes('function weekGroups()')
+    && mbJs.includes('function eventRow(') && mbJs.includes('data-week-day') && mbJs.includes('mb-week-group'));
+  check('v1.35.1 — 주 보기 날짜를 눌러도 일 보기로 넘어가지 않고 그 그룹으로 포커스',
+    !/state\.selected = midnight\(date\);\s*\n\s*state\.mode = 'day';/.test(mbJs)
+    && mbJs.includes('scrollIntoView({ block: \'nearest\' })') && mbJs.includes('is-focus'));
+  check('v1.35.1 — 주 보기 스트립 일정 점과 [캘린더 앱 열기]', mbJs.includes('mb-week-open')
+    && mbJs.includes("invoke('open_system_pane', { kind: 'calendar' })")
+    && mbCss.includes('.mb-week-group') && mbCss.includes('.mb-week-open'));
+
+  check('v1.35.1 — 신규 E2E 가 드릴다운·주간 그룹·보관함을 잰다', e2e.includes('TOP 5 프로세스')
+    && e2e.includes('요일별 그룹') && e2e.includes('shelf_add_paths') && e2e.includes('펼친 카드가 그대로'));
+  check('v1.35.1 — README 버전·기능', read('README.md').includes('| v1.35.1 |') && read('README.md').includes('드릴다운'));
 }
 
 /* ------------------------------ 결과 ------------------------------ */

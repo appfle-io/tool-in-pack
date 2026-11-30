@@ -15,8 +15,13 @@ import {
   subscribeTimer, TIMER_PRESETS,
 } from './timer-store.js';
 import {
-  getMonitorBar, setMonitorBar, MONITOR_ITEMS, setMenubarIcon, SHELF_SUMMARY_KEY,
+  getMonitorBar, setMonitorBar, MONITOR_ITEMS, setMenubarIcon,
 } from './menubar.js';
+// v1.35.1 — 임시 보관함은 Rust 저장소가 주인이다(노치·팝오버·반원이 같은 목록).
+import {
+  addShelfPaths, clearShelf, copyShelf, listShelf, openShelf, pickShelfFiles,
+  publishShelfSummary, readShelfText, removeShelf, revealShelf, shelfAssetUrl, subscribeShelf,
+} from './shelf-store.js';
 
 const TAURI = !!(window.__TAURI__ && window.__TAURI__.core);
 const CORE = TAURI ? window.__TAURI__.core : null;
@@ -233,6 +238,56 @@ async function mountCalendar(host) {
     return map;
   }
 
+  /** 주 보기 — 이번 주 일정을 요일별 그룹(날짜 헤더 + 색상 바 + 시간 + 제목 + 캘린더)으로. */
+  function eventRow(event) {
+    const bar = el('span', { class: 'mb-event-bar' });
+    bar.style.background = event.color;
+    const time = event.allDay ? '종일' : `${clockOf(event.start)} – ${clockOf(event.end)}`;
+    return el('li', { class: 'mb-event' }, [
+      bar,
+      el('span', { class: 'mb-event-time', text: time }),
+      el('span', { class: 'mb-event-text' }, [
+        el('b', { text: event.title }),
+        el('span', { text: event.calendar || '' }),
+      ]),
+    ]);
+  }
+
+  function weekGroups() {
+    const box = el('div', { class: 'mb-week-groups' });
+    if (state.error) {
+      box.append(el('p', { class: 'mb-empty mb-error', text: state.error }));
+      return box;
+    }
+    const start = weekStart(state.selected);
+    const map = byDay();
+    const selectedKey = dayKey(state.selected);
+    let count = 0;
+    for (let index = 0; index < 7; index += 1) {
+      const date = addDays(start, index);
+      const key = dayKey(date);
+      const events = (map.get(key) || [])
+        .slice()
+        .sort((a, b) => (Number(b.allDay) - Number(a.allDay)) || (a.start - b.start));
+      if (!events.length) continue;
+      count += events.length;
+      const group = el('section', { class: `mb-week-group${key === selectedKey ? ' is-focus' : ''}` });
+      group.dataset.weekDay = key;
+      group.append(el('h2', { class: 'mb-week-day', text: `${date.getMonth() + 1}월 ${date.getDate()}일 ${CAL_DOW[date.getDay()]}` }));
+      const rows = el('ul', { class: 'mb-week-list' });
+      events.forEach((event) => rows.append(eventRow(event)));
+      group.append(rows);
+      box.append(group);
+    }
+    if (!count) {
+      box.append(el('p', {
+        class: 'mb-empty',
+        text: state.loading ? '일정을 불러오는 중…' : '이번 주에는 일정이 없습니다',
+      }));
+    }
+    return box;
+  }
+
   function title() {
     const selected = state.selected;
     if (state.mode === 'month') return `${selected.getFullYear()}년 ${selected.getMonth() + 1}월`;
@@ -353,21 +408,31 @@ async function mountCalendar(host) {
     for (let index = 0; index < 7; index += 1) {
       const date = addDays(start, index);
       const key = dayKey(date);
+      const dotted = (map.get(key) || []).slice(0, 3);
       const classes = ['mb-day'];
       if (key === todayKey) classes.push('is-today');
       if (key === selectedKey) classes.push('is-sel');
       const cell = el('button', {
         class: classes.join(' '),
         type: 'button',
-        'aria-label': `${date.getMonth() + 1}월 ${date.getDate()}일 ${CAL_DOW[index]}요일`,
+        'aria-label': `${date.getMonth() + 1}월 ${date.getDate()}일 ${CAL_DOW[index]}요일${dotted.length ? `, 일정 ${dotted.length}개` : ''}`,
       }, [
-        el('span', { text: CAL_DOW[index] }),
-        el('span', { text: String(date.getDate()) }),
+        el('span', { class: 'mb-week-dow', text: CAL_DOW[index] }),
+        el('span', { class: 'mb-week-num', text: String(date.getDate()) }),
+        el('span', { class: 'mb-dots', 'aria-hidden': 'true' }, dotted.map((event) => {
+          const dot = el('span', { class: 'mb-dotmark' });
+          dot.style.background = event.color;
+          return dot;
+        })),
       ]);
+      cell.dataset.day = key;
       cell.addEventListener('click', () => {
+        // v1.35.1 — 주 보기에서 날짜를 눌러도 '일' 보기로 넘어가지 않는다.
+        // 그 날짜를 강조하고, 아래 요일별 일정에서 그 그룹으로 시선을 옮긴다.
         state.selected = midnight(date);
-        state.mode = 'day';
-        load();
+        render();
+        const group = wrap.querySelector(`[data-week-day="${key}"]`);
+        if (group) group.scrollIntoView({ block: 'nearest' });
       });
       box.append(cell);
     }
@@ -375,7 +440,7 @@ async function mountCalendar(host) {
   }
 
   function list() {
-    if (state.mode === 'week') return null;
+    if (state.mode === 'week') return weekGroups();
     const events = eventsOn(state.selected);
     const when = `${state.selected.getMonth() + 1}월 ${state.selected.getDate()}일 (${CAL_DOW[state.selected.getDay()]})`;
     const listEl = el('ul', { class: 'mb-list' });
@@ -486,12 +551,27 @@ async function mountCalendar(host) {
     if (gridEl) wrap.append(gridEl);
     const listEl = list();
     if (listEl) {
-      const events = eventsOn(state.selected);
-      wrap.append(el('div', { class: 'mb-cal-dayhead' }, [
-        el('span', { text: `${state.selected.getMonth() + 1}월 ${state.selected.getDate()}일 (${CAL_DOW[state.selected.getDay()]})` }),
-        el('span', { text: events.length ? `${events.length}개` : '일정 없음' }),
-      ]));
-      wrap.append(listEl);
+      if (state.mode === 'week') {
+        // v1.35.1 — 주 보기: 스트립 아래에 요일별 그룹, 맨 아래에 [캘린더 앱 열기].
+        wrap.append(listEl);
+        const openApp = el('button', { class: 'mb-btn mb-week-open', type: 'button', text: '캘린더 앱 열기' });
+        openApp.addEventListener('click', async () => {
+          try {
+            await invoke('open_system_pane', { kind: 'calendar' });
+            setStatus('캘린더를 열었습니다');
+          } catch (error) {
+            setStatus(String((error && error.message) || error || '캘린더를 열지 못했습니다'), 3600);
+          }
+        });
+        wrap.append(el('div', { class: 'mb-links' }, [openApp]));
+      } else {
+        const events = eventsOn(state.selected);
+        wrap.append(el('div', { class: 'mb-cal-dayhead' }, [
+          el('span', { text: `${state.selected.getMonth() + 1}월 ${state.selected.getDate()}일 (${CAL_DOW[state.selected.getDay()]})` }),
+          el('span', { text: events.length ? `${events.length}개` : '일정 없음' }),
+        ]));
+        wrap.append(listEl);
+      }
     }
 
     if (state.form) wrap.append(form());
@@ -520,44 +600,284 @@ function sparkline(values) {
   return `<svg class="mb-spark" viewBox="0 0 100 34" preserveAspectRatio="none" aria-hidden="true"><polyline points="${points.join(' ')}"/></svg>`;
 }
 
+const MON_ICONS = {
+  cpu: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg>',
+  ram: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="8" width="19" height="8" rx="2"/><path d="M6 16v3M10 16v3M14 16v3M18 16v3M7 11.5h2M11 11.5h2M15 11.5h2"/></svg>',
+  disk: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 13h18"/><circle cx="8" cy="16" r="1"/></svg>',
+  net: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 9a15 15 0 0 1 19 0"/><path d="M6 12.5a10 10 0 0 1 12 0"/><path d="M9.5 16a5 5 0 0 1 5 0"/><circle cx="12" cy="19.5" r="1"/></svg>',
+  battery: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="8" width="17" height="9" rx="2.5"/><path d="M21 11v3"/><rect x="5" y="11" width="8" height="3" rx="1" fill="currentColor" stroke="none"/></svg>',
+};
+
+const MON_CARDS = [
+  { kind: 'cpu', label: 'CPU', icon: MON_ICONS.cpu },
+  { kind: 'ram', label: 'RAM', icon: MON_ICONS.ram },
+  { kind: 'disk', label: 'SSD', icon: MON_ICONS.disk },
+  { kind: 'net', label: '네트워크', icon: MON_ICONS.net },
+  { kind: 'battery', label: '배터리', icon: MON_ICONS.battery },
+];
+
+function gbText(bytes) {
+  const value = Math.max(0, Number(bytes) || 0);
+  if (value >= 1e9) {
+    const number = value / 1e9;
+    return `${number >= 100 ? number.toFixed(0) : number.toFixed(1)}GB`;
+  }
+  if (value >= 1e6) return `${Math.round(value / 1e6)}MB`;
+  if (value >= 1e3) return `${Math.round(value / 1e3)}KB`;
+  return `${Math.round(value)}B`;
+}
+
 async function mountMonitor(host) {
-  const history = { cpu: [], down: [], up: [] };
+  const history = { cpu: [], down: [] };
+  const open = new Set();      // 펼쳐 둔 카드 — 1.5초 갱신에도 그대로 둔다.
+  const details = new Map();   // kind → { at, data } (3초 캐시)
+  const fetching = new Set();
+  const cards = new Map();
   let metrics = null;
   let error = '';
   let busy = false;
 
-  const wrap = el('div', { class: 'mb-section' });
-  host.append(wrap);
+  const note = el('p', { class: 'mb-note' });
+  const wrap = el('div', { class: 'mb-section mb-mon' });
+  const togglesBox = el('div', { class: 'mb-section' });
+  host.append(wrap, togglesBox);
 
-  function bar(percent) {
-    const value = Math.max(0, Math.min(100, Number(percent) || 0));
-    const box = el('div', { class: `mb-bar${value >= 90 ? ' is-bad' : value >= 70 ? ' is-warn' : ''}` });
-    const fill = el('span');
-    fill.style.width = `${value.toFixed(1)}%`;
-    box.append(fill);
-    return box;
+  /* ---- 카드 만들기 (한 번만 만들고 값만 바꾼다 — 갱신에 포커스·스크롤이 풀리지 않게) ---- */
+
+  function buildCard(def) {
+    const head = el('button', { class: 'mb-card-head', type: 'button', 'aria-expanded': 'false' });
+    const value = el('span', { class: 'mb-card-value', text: '-' });
+    const arrow = el('span', { class: 'mb-card-arrow', 'aria-hidden': 'true', text: '▾' });
+    head.append(
+      el('span', { class: 'mb-card-icon', html: def.icon }),
+      el('span', { class: 'mb-card-label', text: def.label }),
+      value,
+      arrow,
+    );
+    const sub = el('div', { class: 'mb-card-sub' });
+    const barFill = el('span');
+    const barBox = el('div', { class: 'mb-bar' }, [barFill]);
+    const sparkWrap = el('div', { class: 'mb-spark-wrap' });
+    const body = el('div', { class: 'mb-card-body' });
+    body.hidden = true;
+    const card = el('section', { class: 'mb-card' }, [head, sub, barBox, sparkWrap, body]);
+    card.dataset.kind = def.kind;
+    head.addEventListener('click', () => toggleCard(def.kind));
+    const entry = { def, card, head, value, sub, barBox, barFill, sparkWrap, body, arrow };
+    cards.set(def.kind, entry);
+    wrap.append(card);
+    return entry;
   }
 
-  function card(label, valueText, subText, percent, spark) {
-    const box = el('div', { class: 'mb-metric' }, [
-      el('div', { class: 'mb-metric-head' }, [
-        el('span', { class: 'mb-metric-label', text: label }),
-        el('span', { class: 'mb-metric-value', text: valueText }),
-      ]),
-    ]);
-    if (subText) box.append(el('div', { class: 'mb-metric-sub', text: subText }));
-    if (percent != null) box.append(bar(percent));
-    if (spark) box.append(el('div', { class: 'mb-spark-wrap', html: sparkline(spark) }));
-    return box;
+  MON_CARDS.forEach(buildCard);
+  wrap.prepend(note);
+
+  /* ---- 상세(드릴다운) ---- */
+
+  function toggleCard(kind) {
+    const entry = cards.get(kind);
+    if (!entry) return;
+    if (open.has(kind)) {
+      open.delete(kind);
+      entry.body.hidden = true;
+      entry.head.setAttribute('aria-expanded', 'false');
+      entry.arrow.textContent = '▾';
+      return;
+    }
+    open.add(kind);
+    entry.body.hidden = false;
+    entry.head.setAttribute('aria-expanded', 'true');
+    entry.arrow.textContent = '▴';
+    paintBody(kind, true);
+  }
+
+  async function paintBody(kind, force) {
+    const entry = cards.get(kind);
+    if (!entry || !open.has(kind)) return;
+    const cached = details.get(kind);
+    if (!force && cached && Date.now() - cached.at < 3000) {
+      renderBody(entry, cached.data);
+      return;
+    }
+    if (fetching.has(kind)) return;
+    fetching.add(kind);
+    if (!cached) entry.body.replaceChildren(el('p', { class: 'mb-empty', text: '자세히 읽는 중…' }));
+    try {
+      const data = await invoke('sysmon_details', { kind });
+      details.set(kind, { at: Date.now(), data });
+      if (open.has(kind)) renderBody(entry, data);
+    } catch (err) {
+      const data = { kind, error: String((err && err.message) || err || '상세를 읽지 못했습니다') };
+      details.set(kind, { at: Date.now(), data });
+      if (open.has(kind)) renderBody(entry, data);
+    } finally {
+      fetching.delete(kind);
+    }
+  }
+
+  function detailButton(text, kind) {
+    const button = el('button', { class: 'mb-card-link', type: 'button', text });
+    button.addEventListener('click', async () => {
+      try {
+        await invoke('open_system_pane', { kind });
+        setStatus(`${text.replace(' 열기', '')}를 열었습니다`, 1800);
+      } catch (err) {
+        setStatus(String((err && err.message) || err || '열지 못했습니다'), 3600);
+      }
+    });
+    return button;
+  }
+
+  function facts(rows) {
+    const list = el('dl', { class: 'mb-facts' });
+    rows.forEach(([label, text]) => {
+      list.append(el('dt', { text: label }), el('dd', { text }));
+    });
+    return list;
+  }
+
+  function renderBody(entry, data) {
+    const kind = entry.def.kind;
+    const body = entry.body;
+    body.replaceChildren();
+    if (data && data.error) {
+      body.append(el('p', { class: 'mb-empty mb-error', text: data.error }));
+      return;
+    }
+    if (kind === 'cpu' || kind === 'ram') {
+      const rows = Array.isArray(data && data.procs) ? data.procs : [];
+      body.append(el('p', { class: 'mb-card-caption', text: kind === 'cpu' ? 'TOP 5 프로세스' : '메모리 사용 TOP 5' }));
+      if (!rows.length) {
+        body.append(el('p', { class: 'mb-empty', text: '프로세스를 읽지 못했습니다' }));
+      } else {
+        const list = el('ul', { class: 'mb-procs' });
+        rows.forEach((row) => {
+          list.append(el('li', {}, [
+            el('span', { class: 'mb-proc-name', text: String(row.name || '없음') }),
+            el('span', { class: 'mb-proc-value', text: String(row.text || '') }),
+          ]));
+        });
+        body.append(list);
+      }
+      if (kind === 'ram' && data && data.ram) {
+        body.append(el('p', {
+          class: 'mb-card-note',
+          text: [
+            ['활성', data.ram.active], ['와이어', data.ram.wired],
+            ['압축', data.ram.compressed], ['여유', data.ram.free],
+          ].map(([label, value]) => `${label} ${gbText(value)}`).join(' · '),
+        }));
+      }
+      body.append(detailButton('활성 상태 보기 열기', 'activity'));
+      return;
+    }
+    if (kind === 'disk') {
+      const volumes = Array.isArray(data && data.volumes) ? data.volumes : [];
+      if (!volumes.length) body.append(el('p', { class: 'mb-empty', text: '볼륨을 읽지 못했습니다' }));
+      volumes.forEach((volume) => {
+        const percent = Math.max(0, Math.min(100, Number(volume.percent) || 0));
+        const fill = el('span');
+        fill.style.width = `${percent.toFixed(1)}%`;
+        const track = el('div', { class: `mb-bar${percent >= 90 ? ' is-bad' : percent >= 75 ? ' is-warn' : ''}` }, [fill]);
+        body.append(el('div', { class: 'mb-volume' }, [
+          el('div', { class: 'mb-volume-head' }, [
+            el('span', { class: 'mb-volume-name', text: String(volume.name || volume.mount || '볼륨') }),
+            el('span', { class: 'mb-volume-size', text: `${gbText(volume.used)} / ${gbText(volume.total)} 사용` }),
+          ]),
+          track,
+          el('p', { class: 'mb-card-note', text: `여유 ${gbText(volume.free)}` }),
+        ]));
+      });
+      body.append(detailButton('시스템 설정 · 저장공간 열기', 'storage'));
+      return;
+    }
+    if (kind === 'net') {
+      const net = (data && data.net) || {};
+      const name = [net.interface, net.label].filter(Boolean).join(' · ');
+      body.append(facts([
+        ['인터페이스', name || '없음'],
+        ['사설 IP', net.ip || '없음'],
+        ['누적', `↓ ${gbText(net.received)} · ↑ ${gbText(net.sent)}`],
+        ['지금', `↓ ${formatRate(net.down)} · ↑ ${formatRate(net.up)}`],
+      ]));
+      body.append(detailButton('네트워크 설정 열기', 'network'));
+      return;
+    }
+    if (kind === 'battery') {
+      const battery = (data && data.battery) || {};
+      if (!battery.installed) {
+        body.append(el('p', { class: 'mb-empty', text: '배터리가 없는 Mac 입니다(전원 연결 데스크톱)' }));
+        body.append(detailButton('배터리 설정 열기', 'battery'));
+        return;
+      }
+      body.append(facts([
+        ['남은 시간', battery.remaining || battery.state || '없음'],
+        ['사이클', battery.cycles == null ? '없음' : `${battery.cycles}회`],
+        ['최대 성능', battery.health == null ? '없음' : `${battery.health}%`],
+        ['열 제한', battery.thermal || '정상'],
+      ]));
+      body.append(detailButton('배터리 설정 열기', 'battery'));
+    }
+  }
+
+  /* ---- 값 칠하기 ---- */
+
+  function setCard(kind, valueText, subText, percent, spark) {
+    const entry = cards.get(kind);
+    if (!entry) return;
+    entry.value.textContent = valueText;
+    entry.sub.textContent = subText || '';
+    entry.sub.hidden = !subText;
+    if (percent == null) {
+      entry.barBox.hidden = true;
+    } else {
+      const value = Math.max(0, Math.min(100, Number(percent) || 0));
+      entry.barBox.hidden = false;
+      entry.barBox.classList.toggle('is-warn', value >= 70 && value < 90);
+      entry.barBox.classList.toggle('is-bad', value >= 90);
+      entry.barFill.style.width = `${value.toFixed(1)}%`;
+    }
+    if (spark && spark.length > 1) {
+      entry.sparkWrap.hidden = false;
+      entry.sparkWrap.innerHTML = sparkline(spark);
+    } else {
+      entry.sparkWrap.hidden = true;
+      entry.sparkWrap.innerHTML = '';
+    }
+  }
+
+  function paint() {
+    note.textContent = error;
+    note.hidden = !error;
+    const m = metrics;
+    if (!m) {
+      MON_CARDS.forEach((card) => setCard(card.kind, '-', '', null, null));
+      return;
+    }
+    setCard('cpu', `${(Number(m.cpuPercent) || 0).toFixed(1)}%`, m.loadText || '', null, history.cpu);
+    setCard('ram', `${(Number(m.ramPercent) || 0).toFixed(1)}%`, `${formatBytes(m.ramUsed || 0)} / ${formatBytes(m.ramTotal || 0)}`, m.ramPercent, null);
+    setCard('disk', `${(Number(m.diskPercent) || 0).toFixed(1)}%`, `${formatBytes(m.diskUsed || 0)} / ${formatBytes(m.diskTotal || 0)}`, m.diskPercent, null);
+    setCard('net', `↓ ${formatRate(m.netDown)}`, `↑ ${formatRate(m.netUp)}`, null, history.down);
+    if (m.batteryPercent == null) {
+      setCard('battery', '없음', '전원 연결 데스크톱', null, null);
+    } else {
+      const parts = [];
+      if (m.batteryState) parts.push(String(m.batteryState));
+      if (m.batteryCycles != null) parts.push(`사이클 ${m.batteryCycles}`);
+      if (m.batteryHealth != null) parts.push(`최대 성능 ${m.batteryHealth}%`);
+      // 배터리는 높을수록 좋다 — 경고색 막대를 붙이지 않는다(잔량은 숫자로만).
+      setCard('battery', `${m.batteryPercent}%`, parts.join(' · '), null, null);
+    }
+    setLive(m.cpuPercent != null ? `CPU ${(Number(m.cpuPercent) || 0).toFixed(0)}%` : '');
   }
 
   function toggles() {
     const saved = getMonitorBar();
-    const box = el('div', { class: 'mb-section' }, [
+    togglesBox.append(
       el('p', { class: 'mb-note', text: '메뉴 막대 아이콘 옆에 표시할 항목' }),
       el('div', { class: 'mb-toggles' }),
-    ]);
-    const list = box.querySelector('.mb-toggles');
+    );
+    const list = togglesBox.querySelector('.mb-toggles');
     MONITOR_ITEMS.forEach((item) => {
       const input = el('input', { type: 'checkbox', 'aria-label': `메뉴 막대에 ${item.label} 표시` });
       input.checked = saved[item.id] === true;
@@ -567,42 +887,6 @@ async function mountMonitor(host) {
       });
       list.append(el('label', { class: 'mb-toggle-row' }, [input, el('span', { text: item.label }), el('em', { text: item.hint })]));
     });
-    return box;
-  }
-
-  function render() {
-    wrap.innerHTML = '';
-    if (error) {
-      wrap.append(el('p', { class: 'mb-empty mb-error', text: error }));
-    } else if (!metrics) {
-      wrap.append(el('p', { class: 'mb-empty', text: '지표를 읽는 중…' }));
-    } else {
-      const m = metrics;
-      const ramUsed = formatBytes(m.ramUsed || 0);
-      const ramTotal = formatBytes(m.ramTotal || 0);
-      const diskUsed = formatBytes(m.diskUsed || 0);
-      const diskTotal = formatBytes(m.diskTotal || 0);
-      wrap.append(el('div', { class: 'mb-mon' }, [
-        card('CPU', `${(m.cpuPercent || 0).toFixed(1)}%`, m.loadText || '', m.cpuPercent, history.cpu),
-        card('RAM', `${(m.ramPercent || 0).toFixed(1)}%`, `${ramUsed} / ${ramTotal}`, m.ramPercent),
-        card('SSD', `${(m.diskPercent || 0).toFixed(1)}%`, `${diskUsed} / ${diskTotal}`, m.diskPercent),
-        card('네트워크', `↓ ${formatRate(m.netDown)}`, `↑ ${formatRate(m.netUp)}`, null, history.down),
-        batteryCard(m),
-      ]));
-      setLive(m.cpuPercent != null ? `CPU ${(m.cpuPercent || 0).toFixed(0)}%` : '');
-    }
-    wrap.append(toggles());
-  }
-
-  function batteryCard(m) {
-    if (m.batteryPercent == null) {
-      return card('배터리', '없음', '전원 연결 데스크톱', null);
-    }
-    const parts = [];
-    if (m.batteryState) parts.push(String(m.batteryState));
-    if (m.batteryCycles != null) parts.push(`사이클 ${m.batteryCycles}`);
-    if (m.batteryHealth != null) parts.push(`최대 성능 ${m.batteryHealth}%`);
-    return card('배터리', `${m.batteryPercent}%`, parts.join(' · '), m.batteryPercent);
   }
 
   async function tick() {
@@ -616,20 +900,21 @@ async function mountMonitor(host) {
       if (metrics) {
         history.cpu.push(Number(metrics.cpuPercent) || 0);
         history.down.push(Number(metrics.netDown) || 0);
-        history.up.push(Number(metrics.netUp) || 0);
         if (history.cpu.length > 40) history.cpu.shift();
         if (history.down.length > 40) history.down.shift();
-        if (history.up.length > 40) history.up.shift();
       }
     } catch (err) {
       error = String((err && err.message) || err || '시스템 지표를 읽지 못했습니다');
     } finally {
       busy = false;
-      render();
+      paint();
+      // 펼쳐 둔 카드의 상세만 3초마다 새로 — 아코디언이 닫히거나 값이 풀리지 않는다.
+      open.forEach((kind) => { paintBody(kind, false); });
     }
   }
 
-  render();
+  toggles();
+  paint();
   tick();
   const interval = setInterval(tick, 1500);
   return () => clearInterval(interval);
@@ -977,13 +1262,45 @@ async function mountRecorder(host) {
 /* ------------------------------ 임시 보관함 ------------------------------ */
 
 const MEMO_KEY = 'tip.quickMemo.v1';
+/** 지금 화면(임시 보관함)이 드래그 상태를 받는다 — 화면이 바뀌면 null. */
+let shelfDragSink = null;
+/** 지금 화면(임시 보관함)이 새 목록을 받는다 — 끌어다 놓은 직후 바로 그린다. */
+let shelfItemsSink = null;
+
+function shelfExt(name) {
+  const text = String(name || '');
+  const dot = text.lastIndexOf('.');
+  const ext = dot > 0 ? text.slice(dot + 1) : '';
+  return (ext || '파일').slice(0, 4).toUpperCase();
+}
+
+function shelfIsImage(item) {
+  return /^image\//.test(item.kind) || /\.(png|jpe?g|gif|webp|heic|heif|bmp|avif|tiff?)$/i.test(item.name);
+}
+
+function shelfIsText(item) {
+  return /^text\//.test(item.kind)
+    || item.kind === 'application/json'
+    || item.kind === 'application/xml'
+    || /\.(txt|md|json|csv|log|srt|vtt|html?|ya?ml)$/i.test(item.name);
+}
+
+function shelfIsPdf(item) {
+  return item.kind === 'application/pdf' || /\.pdf$/i.test(item.name);
+}
 
 async function mountShelf(host) {
-  const wrap = el('div', { class: 'mb-section' });
+  const wrap = el('div', { class: 'mb-section mb-shelf' });
   host.append(wrap);
+
   let memo = '';
   try { memo = localStorage.getItem(MEMO_KEY) || ''; } catch { memo = ''; }
   let saveTimer = 0;
+  let items = [];
+  let openId = '';
+  let preview = null;
+  let dragOver = false;
+  let busy = false;
 
   const memoBox = el('textarea', {
     class: 'mb-memo',
@@ -997,77 +1314,205 @@ async function mountShelf(host) {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
       try { localStorage.setItem(MEMO_KEY, memo); } catch { /* 저장 못 하면 이번만 */ }
-      emit('tip://shelf-changed', null);
       setStatus('메모를 저장했습니다', 1200);
     }, 350);
   });
 
-  const chips = el('div', { class: 'mb-chips' });
-  const dropHint = el('div', { class: 'mb-drop-hint', text: 'Finder 에서 파일을 이 패널로 끌어다 놓으면 임시 보관함에 담깁니다' });
+  const countEl = el('span', { class: 'mb-shelf-count' });
+  const addBtn = el('button', { class: 'mb-btn mb-btn-small', type: 'button', text: '+ 파일' });
+  const rowsBox = el('div', { class: 'mb-shelf-rows' });
+  const hint = el('div', { class: 'mb-drop-hint', text: 'Finder 에서 파일을 이 창으로 끌어다 놓거나 [+ 파일]로 고르세요' });
+  const foot = el('div', { class: 'mb-links' });
 
-  function files() {
+  wrap.append(el('p', { class: 'mb-note', text: '빠른 메모' }), memoBox);
+  wrap.append(el('div', { class: 'mb-shelf-head' }, [countEl, addBtn]));
+  wrap.append(rowsBox, hint, foot);
+
+  /* ---- 담기 ---- */
+
+  async function pick() {
+    if (busy) return;
+    busy = true;
     try {
-      const parsed = JSON.parse(localStorage.getItem(SHELF_SUMMARY_KEY) || 'null');
-      return Array.isArray(parsed) ? parsed.filter((item) => item && item.name) : [];
-    } catch {
-      return [];
+      const result = await pickShelfFiles();
+      if (result.items) setItems(result.items);
+      if (result.added) setStatus(`파일 ${result.added}개를 담았습니다`);
+      else if (result.problem) setStatus(result.problem, 3600);
+    } finally {
+      busy = false;
     }
+  }
+  addBtn.addEventListener('click', pick);
+
+  /* ---- 빼기·복사·미리보기 ---- */
+
+  async function remove(item) {
+    const next = await removeShelf(item.id);
+    if (openId === item.id) { openId = ''; preview = null; }
+    setItems(next);
+    setStatus(`${item.name} 뺐습니다`);
+  }
+
+  async function copy(item) {
+    try {
+      await copyShelf(item.id);
+      setStatus(`${item.name}을(를) 클립보드에 넣었습니다`);
+    } catch (error) {
+      setStatus(String((error && error.message) || error || '복사하지 못했습니다'), 3600);
+    }
+  }
+
+  async function copyText(item) {
+    try {
+      const text = await readShelfText(item.id);
+      if (window.__TAURI__ && window.__TAURI__.core) await invoke('copy_text', { text });
+      setStatus('글자를 복사했습니다');
+    } catch (error) {
+      setStatus(String((error && error.message) || error || '복사하지 못했습니다'), 3600);
+    }
+  }
+
+  async function togglePreview(item) {
+    if (openId === item.id) {
+      openId = '';
+      preview = null;
+      render();
+      return;
+    }
+    openId = item.id;
+    preview = { kind: 'loading' };
+    render();
+    try {
+      if (shelfIsImage(item)) {
+        preview = { kind: 'image', url: shelfAssetUrl(item.path) };
+      } else if (shelfIsText(item)) {
+        const text = await readShelfText(item.id);
+        preview = { kind: 'text', text: String(text || '').slice(0, 4000) };
+      } else if (shelfIsPdf(item)) {
+        preview = { kind: 'pdf' };
+      } else {
+        preview = { kind: 'none' };
+      }
+    } catch (error) {
+      preview = { kind: 'none', error: String((error && error.message) || error || '미리보기를 열지 못했습니다') };
+    }
+    if (openId === item.id) render();
+  }
+
+  function previewBox(item) {
+    const box = el('div', { class: 'mb-preview' });
+    if (!preview || preview.kind === 'loading') {
+      box.append(el('p', { class: 'mb-empty', text: '미리보기를 여는 중…' }));
+    } else if (preview.kind === 'image') {
+      if (preview.url) box.append(el('img', { class: 'mb-preview-img', src: preview.url, alt: item.name }));
+      else box.append(el('p', { class: 'mb-empty', text: '그림 미리보기를 만들지 못했습니다' }));
+    } else if (preview.kind === 'text') {
+      box.append(el('pre', { class: 'mb-preview-text', text: preview.text || '(빈 파일)' }));
+    } else if (preview.kind === 'pdf') {
+      box.append(el('p', { class: 'mb-empty', text: 'PDF 문서입니다. [열기]로 미리보기 앱에서 봅니다' }));
+    } else {
+      box.append(el('p', { class: 'mb-empty', text: preview.error || '이 형식은 미리보기를 지원하지 않습니다' }));
+    }
+
+    const actions = el('div', { class: 'mb-preview-actions' });
+    if (preview && preview.kind === 'text') {
+      const textCopy = el('button', { class: 'mb-btn mb-btn-small', type: 'button', text: '텍스트 복사' });
+      textCopy.addEventListener('click', () => copyText(item));
+      actions.append(textCopy);
+    }
+    const open = el('button', { class: 'mb-btn mb-btn-small', type: 'button', text: '열기' });
+    open.addEventListener('click', async () => {
+      try { await openShelf(item.id); } catch (error) { setStatus('열지 못했습니다', 2400); }
+    });
+    const reveal = el('button', { class: 'mb-btn mb-btn-small', type: 'button', text: 'Finder에서 보기' });
+    reveal.addEventListener('click', async () => {
+      try { await revealShelf(item.id); } catch (error) { setStatus('Finder 를 열지 못했습니다', 2400); }
+    });
+    actions.append(open, reveal);
+    box.append(actions);
+    return box;
+  }
+
+  function rowFor(item) {
+    const main = el('button', {
+      class: 'mb-shelf-main',
+      type: 'button',
+      'aria-expanded': openId === item.id ? 'true' : 'false',
+      'aria-label': `${item.name} 미리보기`,
+    });
+    if (shelfIsImage(item)) {
+      main.append(el('img', { class: 'mb-shelf-thumb', src: shelfAssetUrl(item.path), alt: '' }));
+    } else {
+      main.append(el('span', { class: 'mb-row-icon', text: shelfExt(item.name) }));
+    }
+    main.append(el('span', { class: 'mb-row-text' }, [
+      el('b', { text: item.name }),
+      el('span', { text: `${formatBytes(item.size)}${shelfIsPdf(item) ? ' · PDF' : shelfIsImage(item) ? ' · 그림' : ''}` }),
+    ]));
+    main.addEventListener('click', () => { togglePreview(item); });
+
+    const copyBtn = el('button', { class: 'mb-row-do', type: 'button', text: '복사', 'aria-label': `${item.name} 복사` });
+    copyBtn.addEventListener('click', (event) => { event.stopPropagation(); copy(item); });
+
+    const removeBtn = el('button', {
+      class: 'mb-shelf-x',
+      type: 'button',
+      'aria-label': `${item.name} 빼기`,
+      title: '빼기',
+      html: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+    });
+    removeBtn.addEventListener('click', (event) => { event.stopPropagation(); remove(item); });
+
+    const row = el('div', { class: `mb-shelf-row${openId === item.id ? ' is-open' : ''}` }, [
+      el('div', { class: 'mb-shelf-line' }, [main, copyBtn, removeBtn]),
+    ]);
+    if (openId === item.id) row.append(previewBox(item));
+    return row;
   }
 
   function render() {
-    wrap.innerHTML = '';
-    wrap.append(el('p', { class: 'mb-note', text: '빠른 메모' }), memoBox);
-    const list = files();
-    wrap.append(el('p', { class: 'mb-note', text: list.length ? `보관한 파일 ${list.length}개` : '보관한 파일이 없습니다' }));
-    chips.innerHTML = '';
-    list.forEach((file) => {
-      const remove = el('button', { type: 'button', 'aria-label': `${file.name} 빼기`, title: '빼기' , html: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>' });
-      remove.addEventListener('click', () => {
-        emit('tip://shelf-remove', { name: file.name });
-        setStatus(`${file.name} 뺐습니다`);
-        setTimeout(render, 120);
-      });
-      const chip = el('span', { class: 'mb-chip' }, [
-        el('b', { text: file.name }),
-        el('span', { text: formatBytes(Number(file.size) || 0) }),
-        remove,
-      ]);
-      chips.append(chip);
-    });
-    if (!list.length) chips.append(dropHint);
-    wrap.append(chips);
-
-    if (list.length) {
-      const clear = el('button', { class: 'mb-btn', type: 'button', text: '모두 비우기' });
-      clear.addEventListener('click', () => {
-        emit('tip://shelf-clear', null);
-        setStatus('보관함을 비웠습니다');
-        setTimeout(render, 120);
-      });
-      wrap.append(el('div', { class: 'mb-links' }, [clear]));
+    countEl.textContent = items.length ? `보관한 파일 ${items.length}개` : '보관한 파일 없음';
+    hint.classList.toggle('is-over', dragOver);
+    rowsBox.replaceChildren();
+    if (!items.length) {
+      rowsBox.append(el('p', { class: 'mb-empty', text: '아직 담은 파일이 없습니다. 8개까지 보관합니다' }));
+    } else {
+      items.forEach((item) => rowsBox.append(rowFor(item)));
     }
-    setLive(list.length ? `${list.length}개` : '');
+    foot.replaceChildren();
+    if (items.length) {
+      const clear = el('button', { class: 'mb-btn', type: 'button', text: '모두 비우기' });
+      clear.addEventListener('click', async () => {
+        await clearShelf();
+        openId = '';
+        preview = null;
+        setItems([]);
+        setStatus('보관함을 비웠습니다');
+      });
+      foot.append(clear);
+    }
+    setLive(items.length ? `${items.length}개` : '');
+  }
+
+  function setItems(next) {
+    items = Array.isArray(next) ? next : [];
+    if (openId && !items.some((item) => item.id === openId)) { openId = ''; preview = null; }
+    publishShelfSummary(items);
+    render();
   }
 
   render();
+  listShelf().then((next) => { if (Array.isArray(next)) setItems(next); }).catch(() => {});
 
-  const offChanged = listen('tip://shelf-changed', () => render());
-  const offDrag = listen('tip://shelf-drag', (event) => {
-    dropHint.classList.toggle('is-over', !!(event && event.payload));
-  });
-  const offDrop = listen('tip://shelf-drop', () => setTimeout(render, 400));
-  const interval = setInterval(() => {
-    // 다른 창(노치)에서 바뀐 요약을 따라간다.
-    const key = `${localStorage.getItem(SHELF_SUMMARY_KEY) || ''}`;
-    if (key !== render.last) { render.last = key; render(); }
-  }, 1500);
-  render.last = `${localStorage.getItem(SHELF_SUMMARY_KEY) || ''}`;
+  // 다른 창(노치)에서 담거나 빼면 여기도 따라온다 — Rust 가 tip://shelf-changed 를 보낸다.
+  const stop = subscribeShelf((next) => setItems(next));
+  shelfDragSink = (on) => { dragOver = !!on && current === 'shelf'; render(); };
+  shelfItemsSink = (next) => setItems(next);
   return () => {
+    stop();
     clearTimeout(saveTimer);
-    offChanged();
-    offDrag();
-    offDrop();
-    clearInterval(interval);
+    shelfDragSink = null;
+    shelfItemsSink = null;
   };
 }
 
@@ -1080,6 +1525,24 @@ document.addEventListener('keydown', (event) => {
     event.preventDefault();
     closePopover();
   }
+});
+
+/* -------------------- Finder 드래그 앤 드롭 (v1.35.1) -------------------- */
+// Rust(menubar.rs)가 팝오버 자신에게 알린다 — 노치 창이 없어도 임시 보관함에 담긴다.
+listen('tip://shelf-drag', (event) => {
+  document.body.classList.toggle('is-drag', !!(event && event.payload));
+  if (shelfDragSink) shelfDragSink(!!(event && event.payload));
+});
+listen('tip://shelf-drop', async (event) => {
+  document.body.classList.remove('is-drag');
+  if (shelfDragSink) shelfDragSink(false);
+  const paths = Array.isArray(event && event.payload) ? event.payload : [];
+  if (!paths.length) return;
+  const result = await addShelfPaths(paths);
+  publishShelfSummary(result.items);
+  if (shelfItemsSink) shelfItemsSink(result.items);
+  if (result.added) setStatus(`파일 ${result.added}개를 보관함에 담았습니다`);
+  else setStatus(result.problem || '파일을 담지 못했습니다', 3600);
 });
 
 const initial = new URLSearchParams(location.search).get('module') || 'calendar';

@@ -362,13 +362,15 @@ pub fn apply_state(app: &AppHandle, state: TrayState) -> Vec<String> {
 /// 모듈별 팝오버 크기(논리 pt). 내용이 잘리지 않을 만큼만.
 fn popover_size(module: &str) -> (f64, f64) {
     match module {
-        "calendar" => (380.0, 560.0),
-        "system-monitor" => (352.0, 524.0),
+        // v1.35.1 — 주 보기의 요일별 일정 그룹·[캘린더 앱 열기]가 들어갈 만큼.
+        "calendar" => (384.0, 604.0),
+        // v1.35.1 — 카드를 펼친 상세(TOP 5·볼륨·인터페이스)가 스크롤로 다 보이게.
+        "system-monitor" => (360.0, 592.0),
         "clipboard-history" => (364.0, 456.0),
         "snippets" => (340.0, 424.0),
         "timer" => (300.0, 272.0),
         "voice-recorder" => (340.0, 304.0),
-        "shelf" => (352.0, 400.0),
+        "shelf" => (360.0, 520.0),
         _ => (340.0, 420.0),
     }
 }
@@ -408,17 +410,22 @@ fn popover_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
             mark_popover_hidden(module.as_deref());
             let _ = handle.hide();
         }
-        // v1.35.0 — Finder 에서 팝오버로 파일을 끌어다 놓으면 임시 보관함(노치)에 담는다.
-        // 경로 허용 목록은 노치 창과 같은 것을 쓴다(read_shelf_file 이 읽을 수 있어야 한다).
+        // v1.35.1 — Finder 에서 팝오버로 파일을 끌어다 놓으면 임시 보관함에 담는다.
+        // v1.35.0 은 노치 창에 넘겼는데, 노치를 꺼 두었거나 아직 만들기 전이면 그냥 사라졌다.
+        // 이제 드롭을 받은 팝오버 자신이 알림을 받아 저장소(shelf.rs)에 담는다.
+        WindowEvent::DragDrop(tauri::DragDropEvent::Enter { .. }) => {
+            let _ = handle.emit("tip://shelf-drag", true);
+        }
         WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) => {
             crate::allow_shelf_paths(&paths);
             let list: Vec<String> = paths
                 .iter()
                 .map(|path| path.to_string_lossy().to_string())
                 .collect();
-            if let Some(notch) = handle.app_handle().get_webview_window("notch") {
-                let _ = notch.emit("tip://shelf-drop", list);
-            }
+            let _ = handle.emit("tip://shelf-drop", list);
+        }
+        WindowEvent::DragDrop(tauri::DragDropEvent::Leave) => {
+            let _ = handle.emit("tip://shelf-drag", false);
         }
         _ => {}
     });

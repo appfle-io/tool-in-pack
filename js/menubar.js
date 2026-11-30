@@ -10,6 +10,8 @@
  */
 
 import { listSnippets, snippetPreview } from './snippets.js';
+// v1.35.1 — 임시 보관함 요약(메뉴 항목)은 저장소 목록에서 만든다.
+import { listShelf as listShelfItems, publishShelfSummary } from './shelf-store.js';
 import { timerState, remainingSeconds, startTimer, pauseTimer, resumeTimer, resetTimer, subscribeTimer } from './timer-store.js';
 import { snapShortcutLabel } from './feature-settings.js';
 import { SNAP_ACTIONS, SNAP_GROUPS } from './snap-actions.js';
@@ -571,6 +573,8 @@ export function startMenubar(ctx) {
   refreshMenubar();
   pushTimerState();
   pushMonitorBar();
+  // v1.35.1 — 메뉴의 보관함 항목이 노치를 한 번도 열지 않아도 맞게: 목록을 읽어 요약을 남긴다.
+  listShelfItems().then((items) => publishShelfSummary(items)).catch(() => {});
   window.addEventListener('beforeunload', () => { lastPushAt = 0; });
 }
 

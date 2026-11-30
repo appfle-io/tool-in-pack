@@ -345,10 +345,34 @@ const MOCK = `
     voice_mic_request: () => null,
     voice_reveal: () => null,
   };
+  // v1.35.1 — 임시 보관함은 Rust 저장소(shelf.rs)가 주인이다. 시험에서는 이 배열이 그 자리.
+  window.__TIP_SHELF__ = [];
+  const shelfCommands = {
+    shelf_list: () => window.__TIP_SHELF__.map((item) => ({ ...item })),
+    shelf_add_paths: (args) => {
+      let added = 0;
+      (args.paths || []).forEach((path, index) => {
+        const name = String(path).split('/').pop();
+        window.__TIP_SHELF__.push({ id: 'n' + Date.now() + index, name, kind: '', size: 32, path: '/tmp/' + name });
+        added += 1;
+      });
+      return { items: window.__TIP_SHELF__.map((item) => ({ ...item })), added, problem: '' };
+    },
+    shelf_remove: (args) => {
+      const index = window.__TIP_SHELF__.findIndex((item) => item.id === (args || {}).id);
+      if (index >= 0) window.__TIP_SHELF__.splice(index, 1);
+      return window.__TIP_SHELF__.map((item) => ({ ...item }));
+    },
+    shelf_clear: () => { window.__TIP_SHELF__.splice(0, window.__TIP_SHELF__.length); return null; },
+    shelf_pick: () => ({ items: window.__TIP_SHELF__.map((item) => ({ ...item })), added: 0, problem: '' }),
+  };
   window.__TAURI__ = {
     core: {
       invoke(command, args) {
         calls.push({ command, args: args || {} });
+        if (Object.prototype.hasOwnProperty.call(shelfCommands, command)) {
+          return Promise.resolve(JSON.parse(JSON.stringify(shelfCommands[command](args || {}))));
+        }
         if (Object.prototype.hasOwnProperty.call(voiceCommands, command)) {
           return Promise.resolve(voiceCommands[command](args || {}));
         }
@@ -2408,13 +2432,11 @@ await dial.evaluate(() => {
 });
 await dial.waitForTimeout(150);
 check('v1.17.0 — 반원 위로 끌면 놓기 안내', await dial.evaluate(() => !document.getElementById('dial-drop').hidden));
+// v1.35.1 — 파일은 네이티브 드롭(tip://shelf-drop = 경로 목록)으로만 온다. Rust 가 그렇게 알린다.
 await dial.evaluate(() => {
-  const data = new DataTransfer();
-  data.items.add(new File(['a'], '견적서.pdf', { type: 'application/pdf' }));
-  data.items.add(new File(['bb'], '사진.png', { type: 'image/png' }));
-  window.dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }));
+  window.__TIP_LISTENERS__['tip://shelf-drop']({ payload: ['/Users/leo/Desktop/견적서.pdf', '/Users/leo/Desktop/사진.png'] });
 });
-await dial.waitForTimeout(250);
+await dial.waitForTimeout(400);
 const afterDrop = await dial.evaluate(() => ({
   simple: document.getElementById('notch').classList.contains('is-simple'),
   badge: document.getElementById('dial-shelf-count').textContent,
@@ -2447,11 +2469,9 @@ const dragPill = await dial.evaluate(() => ({
 }));
 check('v1.17.0 — 접힌 알약에 여기에 놓기', dragPill.note === '여기에 놓기' && !dragPill.expanded, JSON.stringify(dragPill));
 await dial.evaluate(() => {
-  const data = new DataTransfer();
-  data.items.add(new File(['c'], '메모.txt', { type: 'text/plain' }));
-  window.dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }));
+  window.__TIP_LISTENERS__['tip://shelf-drop']({ payload: ['/Users/leo/Desktop/메모.txt'] });
 });
-await dial.waitForTimeout(200);
+await dial.waitForTimeout(400);
 const dropPill = await dial.evaluate(() => ({
   note: document.getElementById('pill-note').textContent,
   expanded: document.getElementById('notch').classList.contains('is-expanded'),
@@ -2470,11 +2490,9 @@ await dial.evaluate(async () => {
 });
 await dial.waitForTimeout(250);
 await dial.evaluate(() => {
-  const data = new DataTransfer();
-  data.items.add(new File(['d'], '또.txt', { type: 'text/plain' }));
-  window.dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }));
+  window.__TIP_LISTENERS__['tip://shelf-drop']({ payload: ['/Users/leo/Desktop/또.txt'] });
 });
-await dial.waitForTimeout(200);
+await dial.waitForTimeout(300);
 check('v1.17.0 — 보관함 꺼짐이면 담지 않고 안내', (await dial.locator('#notch-toast').textContent()).includes('임시 보관함을 켜 주세요'));
 await dial.evaluate(async () => {
   const store = await import('./js/store.js');

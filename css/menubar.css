@@ -661,3 +661,175 @@ html, body {
 }
 
 .mb-drop-hint.is-over { border-color: var(--accent); color: var(--accent-ink, #2E5E4E); background: var(--accent-soft, rgba(46, 94, 78, 0.08)); }
+
+/* ------------------------- 시스템 모니터 드릴다운 (v1.35.1) ------------------------- */
+/* 카드는 한 번 만들고 값만 바꾼다 — 1.5초 갱신에도 펼친 상세가 그대로 남는다. */
+
+.mb-card {
+  border: 1px solid var(--line, rgba(0, 0, 0, 0.08));
+  border-radius: 10px;
+  background: var(--card, #FFFFFF);
+  overflow: hidden;
+}
+
+.mb-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mb-card-head:hover { background: var(--card-2, #F4F5F4); }
+
+.mb-card-icon {
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+  flex: none;
+}
+
+.mb-card-icon svg { width: 18px; height: 18px; }
+.mb-card-label { font-size: 13px; font-weight: 650; }
+.mb-card-value { margin-left: auto; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.mb-card-arrow { width: 16px; text-align: center; color: var(--muted-2, #7A8580); font-size: 12px; flex: none; }
+.mb-card-sub { padding: 0 10px 8px; font-size: 12px; color: var(--muted-2, #7A8580); font-variant-numeric: tabular-nums; }
+.mb-card-sub:empty { display: none; }
+.mb-card-sub[hidden] { display: none; }
+.mb-card > .mb-bar { margin: 0 10px 9px; }
+.mb-card > .mb-bar[hidden] { display: none; }
+.mb-spark-wrap { padding: 0 10px 8px; }
+.mb-spark-wrap[hidden] { display: none; }
+
+.mb-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px 10px;
+  border-top: 1px solid var(--line, rgba(0, 0, 0, 0.08));
+}
+
+.mb-card-body[hidden] { display: none; }
+.mb-card-caption { margin: 0; font-size: 12px; font-weight: 650; color: var(--muted, #5C6662); }
+.mb-procs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.mb-procs li { display: flex; align-items: baseline; gap: 8px; min-height: 22px; }
+.mb-proc-name { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mb-proc-value { margin-left: auto; font-size: 12px; color: var(--muted, #5C6662); font-variant-numeric: tabular-nums; flex: none; }
+.mb-card-note { margin: 0; font-size: 12px; line-height: 1.45; color: var(--muted-2, #7A8580); }
+
+.mb-card-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong, rgba(0, 0, 0, 0.14));
+  border-radius: 8px;
+  background: var(--card, #FFFFFF);
+  color: var(--accent-ink, #2E5E4E);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.mb-card-link::after { content: '›'; color: var(--muted-2, #7A8580); font-size: 14px; }
+.mb-card-link:hover { border-color: var(--accent); }
+
+/* SSD 볼륨 한 줄 */
+.mb-volume { display: flex; flex-direction: column; gap: 4px; }
+.mb-volume-head { display: flex; align-items: baseline; gap: 8px; }
+.mb-volume-name { font-size: 12px; font-weight: 650; }
+.mb-volume-size { margin-left: auto; font-size: 12px; color: var(--muted-2, #7A8580); font-variant-numeric: tabular-nums; }
+.mb-volume .mb-bar { margin-top: 2px; }
+
+/* 네트워크·배터리 — 이름/값 두 칸 */
+.mb-facts { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; margin: 0; }
+.mb-facts dt { font-size: 12px; color: var(--muted-2, #7A8580); }
+.mb-facts dd { margin: 0; font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ------------------------- 캘린더 주 보기 (v1.35.1) ------------------------- */
+
+.mb-week .mb-day { gap: 2px; padding: 5px 0 3px; }
+.mb-week-dow { font-size: 12px; color: var(--muted-2, #7A8580); }
+.mb-week-num { font-size: 13px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.mb-week .mb-day.is-sel .mb-week-dow { color: #FFFFFF; opacity: 0.9; }
+.mb-week .mb-day.is-sel .mb-dotmark { background: #FFFFFF; }
+
+/* 날짜를 눌러 그룹으로 내려가도 요일 스트립이 위에 남는다. */
+.mb-cal .mb-week {
+  position: sticky;
+  top: -10px;
+  z-index: 2;
+  padding-top: 6px;
+  background: var(--card, #FFFFFF);
+}
+
+.mb-week-groups { margin-top: 10px; display: flex; flex-direction: column; gap: 10px; }
+.mb-week-group { display: flex; flex-direction: column; gap: 5px; border-radius: 9px; padding: 2px; margin: -2px; }
+.mb-week-group.is-focus { box-shadow: 0 0 0 1.5px var(--accent-soft, rgba(46, 94, 78, 0.4)); }
+.mb-week-day { margin: 0; font-size: 12px; font-weight: 650; color: var(--muted, #5C6662); }
+.mb-week-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+.mb-week-list .mb-event { padding: 6px 8px; }
+.mb-week-open { width: 100%; justify-content: center; }
+
+/* ------------------------- 임시 보관함 (v1.35.1) ------------------------- */
+
+.mb-shelf-head { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.mb-shelf-count { font-size: 12px; color: var(--muted-2, #7A8580); }
+.mb-shelf-head .mb-btn { margin-left: auto; }
+.mb-btn-small { min-height: 28px; padding: 0 9px; font-size: 12px; }
+
+.mb-shelf-rows { margin-top: 8px; display: flex; flex-direction: column; gap: 4px; }
+.mb-shelf-row { border: 1px solid var(--line, rgba(0, 0, 0, 0.08)); border-radius: 9px; background: var(--card, #FFFFFF); }
+.mb-shelf-row.is-open { border-color: var(--accent-soft, rgba(46, 94, 78, 0.4)); }
+.mb-shelf-line { display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 4px; }
+
+.mb-shelf-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mb-shelf-thumb { width: 34px; height: 34px; border-radius: 7px; object-fit: cover; background: var(--card-2, #EDEFEE); flex: none; }
+
+.mb-shelf-x {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted, #5C6662);
+  cursor: pointer;
+  flex: none;
+}
+
+.mb-shelf-x:hover { background: var(--card-2, #F4F5F4); color: var(--bad, #C0392B); }
+.mb-shelf-x svg { width: 12px; height: 12px; }
+
+.mb-preview { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px 9px; border-top: 1px solid var(--line, rgba(0, 0, 0, 0.08)); }
+.mb-preview-img { max-width: 100%; max-height: 180px; border-radius: 8px; object-fit: contain; background: var(--card-2, #F4F5F4); }
+.mb-preview-text { margin: 0; max-height: 150px; overflow: auto; padding: 8px; border-radius: 8px; background: var(--card-2, #F4F5F4); font-size: 12px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
+.mb-preview-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.mb-shelf .mb-drop-hint { margin-top: 8px; padding: 9px 10px; }

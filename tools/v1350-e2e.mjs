@@ -112,6 +112,11 @@ const MOCK = `(() => {
       netReceived: 1000000000, netSent: 200000000, uptime: 90000,
     };
   };
+  // v1.35.1 — 임시 보관함 목록은 Rust 저장소가 준다(테스트에서는 이 배열이 그 자리).
+  const shelfList = [];
+  window.__TIP_SHELF_PUSH__ = (item) => { shelfList.push(item); };
+  window.__TIP_SHELF_CLEAR__ = () => { shelfList.splice(0, shelfList.length); };
+
   const base = {
     menubar_sync: [], menubar_icons: [], menubar_timer: null, menubar_refresh: null,
     monitor_bar: null, menubar_hide_icon: null, hide_menubar_popover: null,
@@ -129,6 +134,8 @@ const MOCK = `(() => {
   };
   const resolve = (command, args) => {
     if (command === 'sysmon_snapshot') return metrics();
+    if (command === 'shelf_list') return shelfList.map((item) => ({ ...item }));
+    if (command === 'shelf_clear') { shelfList.splice(0, shelfList.length); return null; }
     if (command === 'calendar_list') return [{ id: 'cal-1', title: '가족', color: '#2E5E4E', source: 'iCloud', writable: true }];
     if (command === 'calendar_events') return ${JSON.stringify(SAMPLE_EVENTS)};
     if (command === 'clipboard_list') return ${JSON.stringify(SAMPLE_CLIPBOARD)};
@@ -290,14 +297,14 @@ for (const pane of PANES) {
 {
   const { context, page } = await newPage({ width: 372, height: 512 });
   await page.goto(`${BASE}/menubar.html?module=system-monitor`, { waitUntil: 'networkidle' });
-  await page.waitForSelector('.mb-metric', { timeout: 8000 });
-  const first = await page.locator('.mb-metric-value').first().textContent();
+  await page.waitForSelector('.mb-card', { timeout: 8000 });
+  const first = await page.locator('.mb-card-value').first().textContent();
   await page.waitForTimeout(2200);
-  const second = await page.locator('.mb-metric-value').first().textContent();
+  const second = await page.locator('.mb-card-value').first().textContent();
   const polls = await calls(page, 'sysmon_snapshot');
   check('v1.35.0 — 시스템 모니터 1~2초 실시간 갱신', polls.length >= 2 && first !== second, `${first} → ${second} (${polls.length}회)`);
 
-  const cards = await page.locator('.mb-metric').count();
+  const cards = await page.locator('.mb-card').count();
   const lines = await page.locator('.mb-spark polyline').count();
   check('v1.35.0 — CPU·RAM·SSD·네트워크·배터리 5칸과 스파크라인', cards === 5 && lines >= 2, `${cards}칸 / 그래프 ${lines}`);
 
@@ -406,22 +413,23 @@ for (const pane of PANES) {
   const memo = await page.evaluate(() => localStorage.getItem('tip.quickMemo.v1'));
   check('v1.35.0 — 임시보관함 빠른 메모 저장', memo === '분유 2통', String(memo));
 
+  // v1.35.1 — 보관함 목록은 저장소(shelf_list)가 준다. 저장소에 한 개를 넣고 알린다.
   await page.evaluate(() => {
-    localStorage.setItem('tip.shelf.summary.v1', JSON.stringify([{ name: '시우사진.png', size: 204800 }]));
+    window.__TIP_SHELF_PUSH__({ id: 'r1', name: '시우사진.png', kind: 'image/png', size: 204800, path: '/mock/r1.png' });
     window.__TIP_EMIT__('tip://shelf-changed', null);
   });
-  await page.waitForTimeout(300);
-  const chip = await page.locator('.mb-chip b').first().textContent().catch(() => '');
-  const size = await page.locator('.mb-chip span').first().textContent().catch(() => '');
-  check('v1.35.0 — 임시보관함 보관 항목 칩(이름·크기)', chip === '시우사진.png' && /200 KB/.test(size), `${chip} ${size}`);
+  await page.waitForTimeout(900);
+  const item = await page.locator('.mb-shelf-row .mb-row-text b').first().textContent().catch(() => '');
+  const size = await page.locator('.mb-shelf-row .mb-row-text span').first().textContent().catch(() => '');
+  check('v1.35.0 — 임시보관함 보관 항목(이름·크기)', item === '시우사진.png' && /200 KB/.test(size), `${item} ${size}`);
 
-  // 노치 창이 파일을 지우면 요약(localStorage)이 비고 tip://shelf-changed 가 온다 — 그 흐름을 흉내낸다.
+  // 다른 창(노치)이 파일을 빼면 저장소가 줄고 tip://shelf-changed 가 온다 — 그 흐름을 흉내낸다.
   await page.evaluate(() => {
-    localStorage.setItem('tip.shelf.summary.v1', '[]');
+    window.__TIP_SHELF_CLEAR__();
     window.__TIP_EMIT__('tip://shelf-changed', null);
   });
-  await page.waitForTimeout(300);
-  const removed = await page.locator('.mb-chip b').count();
+  await page.waitForTimeout(900);
+  const removed = await page.locator('.mb-shelf-row').count();
   check('v1.35.0 — 임시보관함 항목 삭제', removed === 0, String(removed));
   await context.close();
 }

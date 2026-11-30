@@ -146,15 +146,33 @@ fn load_text() -> String {
 
 /* -------------------------------- memory -------------------------------- */
 
+/// 메모리 내역 — 활성·와이어·압축·여유. 팝오버의 RAM 드릴다운이 그대로 쓴다(v1.35.1).
+#[derive(Clone, Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RamParts {
+    pub active: u64,
+    pub wired: u64,
+    pub compressed: u64,
+    pub free: u64,
+    pub used: u64,
+    pub total: u64,
+}
+
 fn memory() -> (u64, u64) {
+    let parts = memory_parts();
+    (parts.used, parts.total)
+}
+
+fn memory_parts() -> RamParts {
     let total = sysctl_number("hw.memsize").unwrap_or(0);
     let Some(text) = run("vm_stat", &[]) else {
-        return (0, total);
+        return RamParts { total, ..RamParts::default() };
     };
     let mut page_size: u64 = 4096;
     let mut active = 0u64;
     let mut wired = 0u64;
     let mut compressed = 0u64;
+    let mut free = 0u64;
     for line in text.lines() {
         let line = line.trim();
         if line.starts_with("Mach Virtual Memory Statistics") {
@@ -180,14 +198,19 @@ fn memory() -> (u64, u64) {
             "Pages active" => active = count,
             "Pages wired down" => wired = count,
             "Pages occupied by compressor" => compressed = count,
+            "Pages free" => free = count,
             _ => {}
         }
     }
     let used = (active + wired + compressed).saturating_mul(page_size);
-    if total == 0 {
-        return (0, used);
+    RamParts {
+        active: active.saturating_mul(page_size),
+        wired: wired.saturating_mul(page_size),
+        compressed: compressed.saturating_mul(page_size),
+        free: free.saturating_mul(page_size),
+        used: if total == 0 { used } else { used.min(total) },
+        total,
     }
-    (used.min(total), total)
 }
 
 /* --------------------------------- disk --------------------------------- */
@@ -474,6 +497,370 @@ pub async fn sysmon_snapshot() -> Metrics {
         metrics.battery_health = health;
     }
     metrics
+}
+
+/* --------------------------- 팝오버 드릴다운 (v1.35.1) --------------------------- */
+//
+//  팝오버에서 CPU·RAM·SSD·네트워크·배터리 카드를 누르면 펼쳐지는 상세. 카드마다 필요한 것만 잰다
+//  (top 은 1초를 쓰므로 펼친 카드의 것만, 그것도 3초에 한 번).
+//
+//   CPU      top -l 2 -n 16 -o cpu -stats pid,cpu,command   → 점유율 TOP 5
+//   RAM      top -l 1 -n 16 -o mem -stats pid,mem,command   → 메모리 TOP 5 + 활성/와이어/압축/여유
+//   SSD      df -k (+ diskutil info / 로 볼륨 이름)          → 볼륨별 사용/여유
+//   네트워크  route -n get default · ipconfig getifaddr · netstat -ib → 활성 인터페이스·사설 IP·누적
+//   배터리   pmset -g batt · system_profiler · pmset -g therm → 잔량·남은 시간·사이클·최대 성능·열 제한
+
+#[derive(Clone, Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProcRow {
+    pub name: String,
+    /// CPU 는 %, 메모리는 바이트.
+    pub value: f64,
+    /// 화면에 그대로 쓰는 글자("9.2%" · "1.2 GB").
+    pub text: String,
+}
+
+#[derive(Clone, Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VolumeRow {
+    pub name: String,
+    pub mount: String,
+    pub used: u64,
+    pub free: u64,
+    pub total: u64,
+    pub percent: f64,
+}
+
+#[derive(Clone, Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NetDetail {
+    pub interface: String,
+    /// "Wi-Fi"·"이더넷" 같은 사람이 읽는 이름.
+    pub label: String,
+    pub ip: String,
+    pub received: u64,
+    pub sent: u64,
+    pub down: f64,
+    pub up: f64,
+}
+
+#[derive(Clone, Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BatteryDetail {
+    pub installed: bool,
+    pub percent: Option<i64>,
+    pub state: String,
+    pub remaining: String,
+    pub cycles: Option<i64>,
+    pub health: Option<i64>,
+    pub thermal: String,
+    pub thermal_limit: i64,
+    pub charging: bool,
+}
+
+#[derive(Clone, Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Details {
+    pub kind: String,
+    pub procs: Vec<ProcRow>,
+    pub ram: Option<RamParts>,
+    pub volumes: Vec<VolumeRow>,
+    pub net: Option<NetDetail>,
+    pub battery: Option<BatteryDetail>,
+}
+
+/// 화면용 짧은 용량 — "1.2 GB".
+fn human_bytes(value: f64) -> String {
+    let value = value.max(0.0);
+    if value >= 1_073_741_824.0 {
+        format!("{:.1} GB", value / 1_073_741_824.0)
+    } else if value >= 1_048_576.0 {
+        format!("{:.0} MB", value / 1_048_576.0)
+    } else if value >= 1024.0 {
+        format!("{:.0} KB", value / 1024.0)
+    } else {
+        format!("{:.0} B", value)
+    }
+}
+
+fn base_name(command: &str) -> String {
+    let trimmed = command.trim();
+    let last = trimmed.rsplit('/').next().unwrap_or(trimmed);
+    if last.is_empty() {
+        trimmed.to_string()
+    } else {
+        last.to_string()
+    }
+}
+
+/// top 의 값 — CPU 는 "9.2", 메모리는 "123M"·"1.2G"·"512K+."
+fn parse_top_value(raw: &str) -> f64 {
+    let cleaned = raw.trim().trim_end_matches(['+', '-', '.']);
+    let (number, scale) = match cleaned.chars().last() {
+        Some('K') | Some('k') => (&cleaned[..cleaned.len() - 1], 1024.0),
+        Some('M') | Some('m') => (&cleaned[..cleaned.len() - 1], 1_048_576.0),
+        Some('G') | Some('g') => (&cleaned[..cleaned.len() - 1], 1_073_741_824.0),
+        _ => (cleaned, 1.0),
+    };
+    number
+        .trim()
+        .parse::<f64>()
+        .map(|value| value * scale)
+        .unwrap_or(0.0)
+}
+
+/// top 의 마지막 표본(PID 헤더 아래)만 읽어 (이름, 값) 을 값 큰 순서로 돌려준다.
+/// -l 2 로 두 번 찍으면 마지막 표본이 최근 1초의 실제 값이다.
+fn parse_top(text: &str, want: usize) -> Vec<(String, f64)> {
+    let mut rows: Vec<(String, f64)> = Vec::new();
+    let mut in_table = false;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("PID") {
+            rows.clear();
+            in_table = true;
+            continue;
+        }
+        if !in_table {
+            continue;
+        }
+        if trimmed.is_empty() {
+            if !rows.is_empty() {
+                in_table = false;
+            }
+            continue;
+        }
+        let mut words = trimmed.split_whitespace();
+        let Some(pid) = words.next() else { continue };
+        if !pid.chars().all(|ch| ch.is_ascii_digit()) {
+            in_table = false;
+            continue;
+        }
+        let Some(raw) = words.next() else { continue };
+        let command = words.collect::<Vec<_>>().join(" ");
+        rows.push((base_name(&command), parse_top_value(raw)));
+    }
+    rows.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+    rows.truncate(want);
+    rows
+}
+
+fn cpu_procs() -> Vec<ProcRow> {
+    let mut rows = run(
+        "top",
+        &["-l", "2", "-n", "16", "-o", "cpu", "-stats", "pid,cpu,command", "-s", "1"],
+    )
+    .map(|text| parse_top(&text, 5))
+    .unwrap_or_default();
+    if rows.is_empty() {
+        // top 이 막혔을 때의 대체 — ps 의 누적 %CPU 로 대신한다(대략치).
+        if let Some(text) = run("ps", &["-A", "-o", "pcpu=,comm="]) {
+            rows = text
+                .lines()
+                .filter_map(|line| {
+                    let line = line.trim();
+                    let (value, command) = line.split_once(char::is_whitespace)?;
+                    Some((base_name(command), value.trim().parse::<f64>().ok()?))
+                })
+                .collect();
+            rows.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+            rows.truncate(5);
+        }
+    }
+    rows.into_iter()
+        .map(|(name, value)| ProcRow { name, value, text: format!("{value:.1}%") })
+        .collect()
+}
+
+fn ram_procs() -> Vec<ProcRow> {
+    run("top", &["-l", "1", "-n", "16", "-o", "mem", "-stats", "pid,mem,command"])
+        .map(|text| parse_top(&text, 5))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(name, value)| ProcRow { name, value, text: human_bytes(value) })
+        .collect()
+}
+
+/// "/" 의 볼륨 이름 — "Macintosh HD" 처럼 사용자가 붙인 이름.
+fn volume_name(mount: &str) -> String {
+    if mount != "/" {
+        return mount.rsplit('/').next().unwrap_or(mount).to_string();
+    }
+    if let Some(text) = run("diskutil", &["info", "/"]) {
+        for line in text.lines() {
+            if let Some(value) = line.trim().strip_prefix("Volume Name:") {
+                let name = value.trim();
+                if !name.is_empty() {
+                    return name.to_string();
+                }
+            }
+        }
+    }
+    "Macintosh HD".to_string()
+}
+
+fn volumes() -> Vec<VolumeRow> {
+    let Some(text) = run("df", &["-k"]) else {
+        return Vec::new();
+    };
+    let mut out: Vec<VolumeRow> = Vec::new();
+    for line in text.lines() {
+        if !line.starts_with("/dev/") {
+            continue;
+        }
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        if fields.len() < 9 {
+            continue;
+        }
+        let mount = fields[8..].join(" ");
+        // 시스템이 만든 내부 볼륨(/System/Volumes/*)과 스냅숏은 보여 주지 않는다.
+        if mount.starts_with("/System/Volumes/") {
+            continue;
+        }
+        if let Some(name) = mount.strip_prefix("/Volumes/") {
+            if name.starts_with("com.apple.") {
+                continue;
+            }
+        }
+        let total = fields[1].parse::<u64>().unwrap_or(0).saturating_mul(1024);
+        let used = fields[2].parse::<u64>().unwrap_or(0).saturating_mul(1024);
+        let free = fields[3].parse::<u64>().unwrap_or(0).saturating_mul(1024);
+        if total == 0 {
+            continue;
+        }
+        let percent = (used as f64 / total as f64 * 100.0).clamp(0.0, 100.0);
+        out.push(VolumeRow {
+            name: volume_name(&mount),
+            mount,
+            used: used.min(total),
+            free,
+            total,
+            percent,
+        });
+    }
+    out
+}
+
+fn default_gateway_interface() -> Option<String> {
+    let text = run("route", &["-n", "get", "default"])?;
+    for line in text.lines() {
+        if let Some(value) = line.trim().strip_prefix("interface:") {
+            let name = value.trim();
+            if !name.is_empty() {
+                return Some(name.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn interface_label(interface: &str) -> String {
+    let Some(text) = run("networksetup", &["-listallhardwareports"]) else {
+        return String::new();
+    };
+    let mut current = String::new();
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if let Some(value) = trimmed.strip_prefix("Hardware Port:") {
+            current = value.trim().to_string();
+        } else if let Some(value) = trimmed.strip_prefix("Device:") {
+            if value.trim() == interface && !current.is_empty() {
+                return current;
+            }
+        }
+    }
+    String::new()
+}
+
+fn interface_ip(interface: &str) -> String {
+    run("ipconfig", &["getifaddr", interface])
+        .map(|text| text.trim().to_string())
+        .unwrap_or_default()
+}
+
+/// 인터페이스 하나의 누적 바이트 — netstat -ib 의 <Link#N> 줄.
+fn interface_counters(interface: &str) -> (u64, u64) {
+    let Some(text) = run("netstat", &["-ib"]) else {
+        return (0, 0);
+    };
+    for line in text.lines() {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        if fields.len() < 10 || fields[0] != interface || !fields[2].starts_with("<Link#") {
+            continue;
+        }
+        let received = fields[6].parse::<u64>().unwrap_or(0);
+        let sent = fields[9].parse::<u64>().unwrap_or(0);
+        return (received, sent);
+    }
+    (0, 0)
+}
+
+fn net_detail() -> NetDetail {
+    let interface = default_gateway_interface().unwrap_or_else(|| "en0".to_string());
+    let (received, sent) = interface_counters(&interface);
+    let (down, up, _, _) = net_speed();
+    NetDetail {
+        label: interface_label(&interface),
+        ip: interface_ip(&interface),
+        received,
+        sent,
+        down,
+        up,
+        interface,
+    }
+}
+
+fn battery_details() -> BatteryDetail {
+    let (percent, state, remaining, charging) = battery();
+    let (cycles, health) = battery_detail();
+    let (thermal_text, thermal_limit) = thermal();
+    let installed = run("pmset", &["-g", "batt"])
+        .map(|text| text.contains(';'))
+        .unwrap_or(false);
+    BatteryDetail {
+        installed: installed && percent.is_some(),
+        percent,
+        state,
+        remaining,
+        cycles,
+        health,
+        thermal: thermal_text,
+        thermal_limit,
+        charging,
+    }
+}
+
+fn compute_details(kind: &str) -> Details {
+    let mut out = Details { kind: kind.to_string(), ..Details::default() };
+    match kind {
+        "cpu" => {
+            out.procs = cpu_procs();
+        }
+        "ram" => {
+            out.procs = ram_procs();
+            out.ram = Some(memory_parts());
+        }
+        "disk" => {
+            out.volumes = volumes();
+        }
+        "net" => {
+            out.net = Some(net_detail());
+        }
+        "battery" => {
+            out.battery = Some(battery_details());
+        }
+        _ => {}
+    }
+    out
+}
+
+/// 카드 하나의 상세 — 펼친 카드만 잰다.
+#[tauri::command]
+pub async fn sysmon_details(kind: String) -> Details {
+    let fallback = kind.clone();
+    tauri::async_runtime::spawn_blocking(move || compute_details(&kind))
+        .await
+        .unwrap_or_else(|_| Details { kind: fallback, ..Details::default() })
 }
 
 /* ------------------------------ menu bar text ------------------------------ */

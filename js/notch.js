@@ -37,6 +37,12 @@ import { recentIds, getRecentEnabled } from './recent.js';
 import {
   DIAL_SLOTS, offsetOf, clampPos, centerIndex, targetFor, atEnds, findIndex,
 } from './dial.js';
+// v1.35.1 — 임시 보관함은 Rust(shelf.rs) 저장소가 주인이다. 노치·팝오버·반원이 같은 목록을 본다.
+import {
+  addShelfPaths as addShelfPathsToStore, clearShelf as clearShelfStore, copyShelf as copyShelfItem,
+  listShelf as listShelfItems, pickShelfFiles, publishShelfSummary, readShelf,
+  removeShelf as removeShelfItem, shelfAssetUrl, subscribeShelf,
+} from './shelf-store.js';
 import {
   timerState, remainingSeconds, startTimer, toggleTimer, resetTimer, extendTimer,
   formatClock, describeSeconds, TIMER_PRESETS, tickTimer, alertTimerDone,
@@ -1462,24 +1468,32 @@ async function refreshCalendar() {
   }
 }
 
-/* 임시 보관함 */
+/* 임시 보관함 — v1.35.1 부터 저장소(Rust shelf.rs)가 주인이다.
+ *  파일은 앱 데이터 폴더에 복사되고, 노치·메뉴 막대 팝오버·반원이 같은 목록을 본다.
+ *  앱을 끄면 비워진다. 여기서는 목록을 그리고 담기·빼기·보내기만 한다. */
 
-const shelf = [];   // { id, file, url }
+let shelfItems = [];   // { id, name, kind, size, path }
+let shelfBusy = false;
 
-/** v1.33.0 — 메뉴 막대 '임시 보관함' 아이콘에도 목록이 보이게 요약을 남긴다.
- *  파일 자체는 이 창 메모리에만 있으므로 이름·종류만 적고, 메뉴에서 고르면 이 보관함을 연다. */
 function publishShelf() {
-  try {
-    localStorage.setItem('tip.shelf.summary.v1', JSON.stringify(
-      shelf.map((item) => ({ name: item.file.name, kind: item.file.type || '', size: item.file.size || 0 })),
-    ));
-  } catch { /* 저장하지 못하면 다음에 다시 적는다 */ }
-  try {
-    const tauri = window.__TAURI__;
-    if (tauri && tauri.event && typeof tauri.event.emit === 'function') {
-      Promise.resolve(tauri.event.emit('tip://shelf-changed', null)).catch(() => {});
-    }
-  } catch { /* 알리지 못해도 목록은 다음에 새로 그린다 */ }
+  publishShelfSummary(shelfItems);
+}
+
+function shelfExt(name) {
+  const text = String(name || '');
+  const dot = text.lastIndexOf('.');
+  return ((dot > 0 ? text.slice(dot + 1) : '') || '파일').slice(0, 4).toUpperCase();
+}
+
+function shelfIsImage(item) {
+  return /^image\//.test(item.kind) || /\.(png|jpe?g|gif|webp|heic|heif|bmp|avif|tiff?)$/i.test(item.name || '');
+}
+
+function shelfSizeText(size) {
+  const bytes = Number(size) || 0;
+  return bytes / 1024 < 1024
+    ? `${Math.max(1, Math.round(bytes / 1024))} KB`
+    : `${(bytes / 1048576).toFixed(1)} MB`;
 }
 
 function shelfCard() {
@@ -1498,20 +1512,10 @@ function shelfCard() {
         <span>클릭해서 고를 수도 있어요. 앱을 끄면 비워집니다</span>
       </span>
     </div>
-    <!-- v1.12.2 — 드래그가 막히는 환경에서도 담을 수 있게 클릭 선택을 함께 둔다. -->
-    <input class="shelf-file-input" id="shelf-file" type="file" multiple tabindex="-1" aria-hidden="true">
     <div class="shelf-list" id="shelf-list"></div>
   `);
   card.classList.add('is-empty');
-  requestAnimationFrame(() => {
-    renderShelf();
-    const picker = card.querySelector('#shelf-file');
-    if (!picker) return;
-    picker.addEventListener('change', () => {
-      if (picker.files && picker.files.length) addFiles(picker.files);
-      picker.value = '';   // 같은 파일을 다시 골라도 change 가 오게 비운다
-    });
-  });
+  requestAnimationFrame(() => renderShelf());
   return card;
 }
 
@@ -1520,7 +1524,7 @@ const CONVERTERS = [
   { id: 'file-compress', label: '압축', test: (file) => /^image\//.test(file.type) || /\.(jpe?g|png|webp|gif|bmp|avif)$/i.test(file.name) },
   { id: 'image-editor', label: '이미지 편집', test: (file) => /^image\//.test(file.type) },
   { id: 'pdf-tools', label: 'PDF', test: (file) => /pdf$/i.test(file.type) || /\.pdf$/i.test(file.name) },
-  { id: 'video-editor', label: '영상 편집', test: (file) => /^video\//.test(file.type) },
+  { id: 'video-editor', label: '영상 편집', test: (file) => /^video\//i.test(file.type) },
 ];
 
 function renderShelf() {
@@ -1528,36 +1532,51 @@ function renderShelf() {
   const list = panelEl.querySelector('#shelf-list');
   const count = panelEl.querySelector('#shelf-count');
   const card = panelEl.querySelector('.wg-shelf');
-  paintDialSides();   // 반원의 보관함 개수도 같은 배열을 본다(v1.17.0)
-  if (!list) return;
-  if (count) count.textContent = `${shelf.length}개`;
+  paintDialSides();   // 반원의 보관함 개수도 같은 목록을 본다
+  if (count) count.textContent = `${shelfItems.length}개`;
   const addBtn = card ? card.querySelector('[data-shelf-add]') : null;
-  if (addBtn) addBtn.hidden = shelf.length === 0;
+  if (addBtn) addBtn.hidden = shelfItems.length === 0;
   // v1.15.2 — 비어 있으면 얇은 한 줄, 담긴 파일이나 드래그가 있으면 펼친다.
-  if (card) card.classList.toggle('is-empty', shelf.length === 0 && !dragHeld);
-  if (!shelf.length) {
+  if (card) card.classList.toggle('is-empty', shelfItems.length === 0 && !dragHeld);
+  if (!list) return;
+  if (!shelfItems.length) {
     list.innerHTML = '';
     fitPanel();
     return;
   }
   list.innerHTML = '';
-  shelf.forEach((item) => {
+  shelfItems.forEach((item) => {
     const row = document.createElement('div');
     row.className = 'shelf-item';
-    const isImage = /^image\//.test(item.file.type);
+    const isImage = shelfIsImage(item);
+    const url = isImage ? shelfAssetUrl(item.path) : '';
     row.innerHTML = `
-      ${isImage ? `<img class="shelf-thumb" src="${item.url}" alt="">` : `<span class="shelf-file" aria-hidden="true">${(item.file.name.split('.').pop() || '파일').slice(0, 4).toUpperCase()}</span>`}
-      <span class="shelf-name" title="${escapeHtml(item.file.name)}">
-        <b>${escapeHtml(item.file.name)}</b>
-        <span>${(item.file.size / 1024 < 1024 ? `${Math.max(1, Math.round(item.file.size / 1024))} KB` : `${(item.file.size / 1048576).toFixed(1)} MB`)}</span>
+      ${isImage && url ? `<img class="shelf-thumb" src="${url}" alt="">` : `<span class="shelf-file" aria-hidden="true">${shelfExt(item.name)}</span>`}
+      <span class="shelf-name" title="${escapeHtml(item.name)}">
+        <b>${escapeHtml(item.name)}</b>
+        <span>${shelfSizeText(item.size)}</span>
       </span>
       <span class="shelf-actions"></span>
-      <button class="shelf-remove" type="button" aria-label="${escapeHtml(item.file.name)} 빼기" title="빼기">
+      <button class="shelf-remove" type="button" aria-label="${escapeHtml(item.name)} 빼기" title="빼기">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
       </button>
     `;
     const actions = row.querySelector('.shelf-actions');
-    CONVERTERS.filter((tool) => tool.test(item.file)).slice(0, 3).forEach((tool) => {
+    const fileLike = { name: item.name, type: item.kind || mimeOf(item.name), size: Number(item.size) || 0 };
+    const copyBtn = document.createElement('button');
+    copyBtn.className = 'shelf-action';
+    copyBtn.type = 'button';
+    copyBtn.textContent = '복사';
+    copyBtn.addEventListener('click', async () => {
+      try {
+        await copyShelfItem(item.id);
+        toast('클립보드에 넣었습니다');
+      } catch {
+        toast('복사하지 못했습니다');
+      }
+    });
+    actions.append(copyBtn);
+    CONVERTERS.filter((tool) => tool.test(fileLike)).slice(0, 2).forEach((tool) => {
       const btn = document.createElement('button');
       btn.className = 'shelf-action';
       btn.type = 'button';
@@ -1565,32 +1584,13 @@ function renderShelf() {
       btn.addEventListener('click', () => sendToModule(tool.id, item));
       actions.append(btn);
     });
-    row.querySelector('.shelf-remove').addEventListener('click', () => {
-      const index = shelf.indexOf(item);
-      if (index >= 0) shelf.splice(index, 1);
-      URL.revokeObjectURL(item.url);
+    row.querySelector('.shelf-remove').addEventListener('click', async () => {
+      shelfItems = await removeShelfItem(item.id);
       renderShelf();
     });
     list.append(row);
   });
   fitPanel();
-}
-
-function addFiles(files) {
-  const list = Array.from(files || []).filter((file) => file && file.name);
-  if (!list.length) return;
-  if (!getNotchSettings().widgets.shelf) {
-    toast('환경설정 → 노치 → 위젯에서 임시 보관함을 켜 주세요');
-    return;
-  }
-  let added = 0;
-  list.forEach((file) => {
-    if (shelf.length >= 8) return;
-    shelf.push({ id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, file, url: URL.createObjectURL(file) });
-    added += 1;
-  });
-  renderShelf();
-  announceShelf(added, added < list.length ? '임시 보관함은 8개까지 담을 수 있습니다' : '');
 }
 
 /** 담은 뒤 알림 — 접혀 있으면 펼치지 않고 알약에 '보관함 +2' 를 2초(v1.17.0). */
@@ -1605,9 +1605,14 @@ function announceShelf(added, problem = '') {
   }
 }
 
-/* Finder 에서 끌어다 놓은 파일 — Rust 가 보내 준 경로 목록을 읽어 File 로 만든다.
-   (v1.12.2 — HTML5 dataTransfer 대신 네이티브 드롭 경로. 읽기는 Rust read_shelf_file 이
-    일반 파일·50MB 이하만 허용한다.) */
+/** 지금 목록을 저장소에서 다시 읽어 그린다. */
+async function loadShelf() {
+  shelfItems = await listShelfItems();
+  renderShelf();
+}
+
+/* Finder 에서 끌어다 놓은 파일 — Rust 가 보내 준 경로 목록을 저장소에 담는다.
+   (v1.12.2 — HTML5 dataTransfer 대신 네이티브 드롭 경로. v1.35.1 — 읽기·보관은 Rust 가 한다.) */
 
 const MIME_BY_EXT = {
   png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif',
@@ -1627,34 +1632,37 @@ function mimeOf(name) {
 async function addShelfPaths(paths) {
   const list = Array.isArray(paths) ? paths.filter((path) => typeof path === 'string' && path.trim()) : [];
   if (!list.length) return;
+  if (shelfBusy) return;
   // v1.17.0 — 접혀 있어도 펼치지 않고 담는다. 위젯이 꺼져 있으면 담지 않는다.
   if (!getNotchSettings().widgets.shelf) {
     toast('환경설정 → 노치 → 위젯에서 임시 보관함을 켜 주세요');
     setPillNote('', 0);
     return;
   }
-
-  let added = 0;
-  let problem = '';
-  for (const path of list) {
-    if (shelf.length >= 8) { problem = problem || '임시 보관함은 8개까지 담을 수 있습니다'; break; }
-    try {
-      const raw = await invoke('read_shelf_file', { path });
-      const bytes = raw instanceof ArrayBuffer ? new Uint8Array(raw) : new Uint8Array(raw || 0);
-      if (!bytes.length) throw new Error('빈 파일입니다');
-      const name = String(path).split('/').pop() || 'file';
-      const file = new File([bytes], name, { type: mimeOf(name) });
-      shelf.push({ id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, file, url: URL.createObjectURL(file) });
-      added += 1;
-    } catch (error) {
-      const message = typeof error === 'string' ? error : (error && error.message) || '파일을 읽지 못했습니다';
-      problem = problem || message;
-      console.error('[TIP notch] 보관함 파일을 읽지 못했습니다', path, error);
-    }
+  shelfBusy = true;
+  try {
+    const result = await addShelfPathsToStore(list);
+    if (result.items) shelfItems = result.items;
+    renderShelf();
+    announceShelf(result.added, result.problem);
+  } finally {
+    shelfBusy = false;
   }
+}
 
-  renderShelf();
-  announceShelf(added, problem);
+/** 클릭해서 고르기 — WKWebView 의 파일 입력 대신 macOS 기본 창을 띄운다(v1.35.1). */
+async function pickShelf() {
+  if (shelfBusy) return;
+  shelfBusy = true;
+  try {
+    const result = await pickShelfFiles();
+    if (result.items) shelfItems = result.items;
+    renderShelf();
+    if (result.added) announceShelf(result.added);
+    else if (result.problem) toast(String(result.problem).slice(0, 90));
+  } finally {
+    shelfBusy = false;
+  }
 }
 
 function readDataUrl(file) {
@@ -1668,14 +1676,19 @@ function readDataUrl(file) {
 
 async function sendToModule(moduleId, item) {
   const mod = getModule(moduleId);
-  if (item.file.size > 3 * 1024 * 1024) {
+  if (Number(item.size) > 3 * 1024 * 1024) {
     toast('3MB가 넘는 파일은 TIP 창에 직접 끌어다 놓아 주세요');
   }
   try {
-    const dataUrl = item.file.size <= 3 * 1024 * 1024 ? await readDataUrl(item.file) : null;
+    let dataUrl = null;
+    if (Number(item.size) <= 3 * 1024 * 1024) {
+      const bytes = await readShelf(item.id);
+      const file = new File([bytes], item.name, { type: item.kind || mimeOf(item.name) });
+      dataUrl = await readDataUrl(file);
+    }
     if (dataUrl) {
       localStorage.setItem('tip.handoff.v1', JSON.stringify({
-        moduleId, name: item.file.name, type: item.file.type, dataUrl, created: Date.now(),
+        moduleId, name: item.name, type: item.kind || mimeOf(item.name), dataUrl, created: Date.now(),
       }));
     }
     if (TAURI) {
@@ -2681,12 +2694,12 @@ function paintDialSides() {
   }
   if (shelfBtn) {
     shelfBtn.hidden = !widgets.shelf;
-    shelfBtn.setAttribute('aria-label', `임시 보관함 열기, 파일 ${shelf.length}개`);
+    shelfBtn.setAttribute('aria-label', `임시 보관함 열기, 파일 ${shelfItems.length}개`);
   }
   const badge = document.getElementById('dial-shelf-count');
   if (badge) {
-    badge.hidden = shelf.length === 0;
-    badge.textContent = shelf.length > 99 ? '99+' : String(shelf.length);
+    badge.hidden = shelfItems.length === 0;
+    badge.textContent = shelfItems.length > 99 ? '99+' : String(shelfItems.length);
   }
 }
 
@@ -3004,9 +3017,10 @@ panelEl.addEventListener('click', (event) => {
   }
 
   if (event.target.closest('#shelf-drop') || event.target.closest('[data-shelf-add]')) {
-    const picker = panelEl.querySelector('#shelf-file');
     // v1.17.1 — 파일 고르기 창은 다른 창이라 커서가 판을 벗어난다. 고르는 동안은 접지 않는다.
-    if (picker) { openHeld(8000); picker.click(); }
+    // v1.35.1 — WKWebView 파일 입력 대신 macOS 기본 창(NSOpenPanel)으로 고른다.
+    openHeld(8000);
+    pickShelf().catch(() => toast('파일을 고르지 못했습니다'));
     return;
   }
 
@@ -3087,7 +3101,7 @@ function setDragState(on) {
   if (drop) drop.classList.toggle('is-over', dragHeld && view === 'full');
   // 파일을 끌고 들어오면 빈 보관함도 놓을 자리를 보여 준다(v1.15.2).
   const card = panelEl.querySelector('.wg-shelf');
-  if (card) card.classList.toggle('is-empty', !dragHeld && shelf.length === 0);
+  if (card) card.classList.toggle('is-empty', !dragHeld && shelfItems.length === 0);
   // v1.17.0 — 접혀 있으면 펼치지 않고 알약에 '여기에 놓기', 반원이면 판 전체에 안내.
   const dialDrop = document.getElementById('dial-drop');
   if (dialDrop) dialDrop.hidden = !(dragHeld && expanded && view === 'simple' && !calView.open);
@@ -3120,7 +3134,9 @@ window.addEventListener('drop', (event) => {
   setDragState(false);
   const files = event.dataTransfer && event.dataTransfer.files;
   if (!files || !files.length) return;
-  addFiles(files);
+  // v1.35.1 — TIP 창에서는 파일이 네이티브 드롭(tip://shelf-drop)으로만 온다.
+  //  브라우저 미리보기에서 끌어다 놓으면 담을 곳이 없다는 것만 알린다.
+  if (!TAURI) toast('파일은 Mac 앱에서 끌어다 놓아 주세요');
 });
 
 window.addEventListener('keydown', (event) => {
@@ -3233,27 +3249,33 @@ if (TAURI && window.__TAURI__.event) {
   // v1.22.0 — 녹음 상태는 Rust 가 주인이다. 단축키·모듈 창에서 시작·중지해도 노치가 그대로 따라온다.
   listen('tip://voice-state', (event) => applyVoice(event && event.payload));
 
-  // Finder 파일 드래그 — 들어오면 펼치고, 놓으면 경로를 읽어 보관함에 담는다.
+  // Finder 파일 드래그 — 들어오면 펼치고, 놓으면 경로를 저장소에 담는다.
   listen('tip://shelf-drag', (event) => setDragState(!!(event && event.payload)));
   listen('tip://shelf-drop', (event) => {
     setDragState(false);
     addShelfPaths(event && event.payload).catch(() => toast('파일을 담지 못했습니다'));
   });
 
-  // v1.35.0 — 메뉴 막대 임시보관함 팝오버의 [삭제]·[모두 비우기]. 파일은 이 창 메모리에 있으므로
-  // 그쪽(팝오버)에서는 지울 수 없어 여기에 청한다.
-  listen('tip://shelf-remove', (event) => {
-    const name = String((event && event.payload && event.payload.name) || '');
-    if (!name) return;
-    const index = shelf.findIndex((item) => item.file && item.file.name === name);
-    if (index < 0) return;
-    URL.revokeObjectURL(shelf[index].url);
-    shelf.splice(index, 1);
+  // v1.35.0 의 팝오버가 보내던 신호 — v1.35.1 팝오버는 저장소를 직접 고치지만,
+  //  예전 창이 남아 있어도 같은 일이 되게 받아 둔다.
+  listen('tip://shelf-remove', async (event) => {
+    const payload = (event && event.payload) || {};
+    const id = String(payload.id || '');
+    const name = String(payload.name || '');
+    const target = shelfItems.find((item) => (id && item.id === id) || (!id && item.name === name));
+    if (!target) return;
+    shelfItems = await removeShelfItem(target.id);
     renderShelf();
   });
-  listen('tip://shelf-clear', () => {
-    shelf.forEach((item) => URL.revokeObjectURL(item.url));
-    shelf.splice(0, shelf.length);
+  listen('tip://shelf-clear', async () => {
+    await clearShelfStore();
+    shelfItems = [];
+    renderShelf();
+  });
+
+  // 저장소가 바뀌면(다른 창에서 담기·빼기) 이 창도 따라온다.
+  subscribeShelf((items) => {
+    shelfItems = items;
     renderShelf();
   });
 }
