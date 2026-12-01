@@ -1643,7 +1643,7 @@ function startQuickbarDrag(event, row, handle, save) {
 /* --------------------------- 앱 업데이트 (v1.10.0) --------------------------- */
 
 /** 현재 버전 — sw.js 의 CACHE_VERSION·mac/Cargo.toml 과 함께 올린다. */
-const APP_VERSION = '1.37.0';
+const APP_VERSION = '1.37.1';
 
 /* v1.32.0 — iOS PWA 헛확대 방지: 페이지 전체에서 두 손가락 확대 제스처를 막는다.
    편집·서명·스캔 캔버스는 각자 touch-action: none 으로 한 손가락 그리기를 살린다. */

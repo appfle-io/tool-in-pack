@@ -187,17 +187,20 @@ async function mountCalendar(host) {
 
   function range() {
     const selected = state.selected;
+    // v1.37.1 — 선택한 날이 비면 다음 +1일~+7일 일정을 보여 주므로 그만큼은 늘 읽는다.
+    const upcomingEnd = addDays(midnight(selected), 8);
     if (state.mode === 'month') {
       const first = new Date(selected.getFullYear(), selected.getMonth(), 1);
       const start = weekStart(first);
-      return [start, addDays(start, 42)];
+      const gridEnd = addDays(start, 42);
+      // 월말을 골라도 다음 7일이 끊기지 않게 격자 끝과 견준다.
+      return [start, gridEnd.getTime() > upcomingEnd.getTime() ? gridEnd : upcomingEnd];
     }
     if (state.mode === 'week') {
       const start = weekStart(selected);
       return [start, addDays(start, 7)];
     }
-    const start = midnight(selected);
-    return [start, addDays(start, 1)];
+    return [midnight(selected), upcomingEnd];
   }
 
   function normalize(event) {
@@ -238,6 +241,38 @@ async function mountCalendar(host) {
       }
     });
     return map;
+  }
+
+  /** 선택한 날 다음 +1일~+7일 사이 일정을 날짜별로 묶는다. (v1.37.1) */
+  function upcomingDays() {
+    const base = midnight(state.selected);
+    const groups = [];
+    for (let offset = 1; offset <= 7; offset += 1) {
+      const date = addDays(base, offset);
+      const events = eventsOn(date);
+      if (events.length) groups.push({ date, events });
+    }
+    return groups;
+  }
+
+  /** 선택한 날이 비었을 때 보여 주는 '다음 7일 예정 일정' 묶음. */
+  function upcomingBox() {
+    const box = el('div', { class: 'mb-upcoming' });
+    const groups = upcomingDays();
+    if (!groups.length) {
+      box.append(el('p', { class: 'mb-empty', text: '앞으로 7일간 예정된 일정이 없습니다' }));
+      return box;
+    }
+    box.append(el('p', { class: 'mb-upcoming-title', text: '다음 7일 예정 일정' }));
+    groups.forEach(({ date, events }) => {
+      const group = el('section', { class: 'mb-week-group' });
+      group.append(el('h2', { class: 'mb-week-day', text: `${date.getMonth() + 1}월 ${date.getDate()}일 ${CAL_DOW[date.getDay()]}` }));
+      const rows = el('ul', { class: 'mb-week-list' });
+      events.forEach((event) => rows.append(eventRow(event)));
+      group.append(rows);
+      box.append(group);
+    });
+    return box;
   }
 
   /** 주 보기 — 이번 주 일정을 요일별 그룹(날짜 헤더 + 색상 바 + 시간 + 제목 + 캘린더)으로. */
@@ -444,18 +479,17 @@ async function mountCalendar(host) {
   function list() {
     if (state.mode === 'week') return weekGroups();
     const events = eventsOn(state.selected);
-    const when = `${state.selected.getMonth() + 1}월 ${state.selected.getDate()}일 (${CAL_DOW[state.selected.getDay()]})`;
     const listEl = el('ul', { class: 'mb-list' });
     if (state.error) {
       listEl.append(el('li', { class: 'mb-empty mb-error', text: state.error }));
       return listEl;
     }
     if (!events.length) {
-      listEl.append(el('li', {
-        class: 'mb-empty',
-        text: state.loading ? '일정을 불러오는 중…' : `${when}에는 일정이 없습니다`,
-      }));
-      return listEl;
+      // v1.37.1 — 그날이 비면 다음 7일 안의 예정 일정을 날짜별로 보여 준다(일·월 모두).
+      const box = el('div', { class: 'mb-upcoming-box' });
+      if (state.loading) box.append(el('p', { class: 'mb-empty', text: '일정을 불러오는 중…' }));
+      else box.append(upcomingBox());
+      return box;
     }
     events.forEach((event) => {
       const bar = el('span', { class: 'mb-event-bar' });
@@ -554,18 +588,9 @@ async function mountCalendar(host) {
     const listEl = list();
     if (listEl) {
       if (state.mode === 'week') {
-        // v1.35.1 — 주 보기: 스트립 아래에 요일별 그룹, 맨 아래에 [캘린더 앱 열기].
+        // v1.35.1 — 주 보기: 스트립 아래에 요일별 그룹.
+        // v1.37.1 — 맨 아래 [캘린더 앱 열기] 버튼은 뺐다(일·월 보기와 같게).
         wrap.append(listEl);
-        const openApp = el('button', { class: 'mb-btn mb-week-open', type: 'button', text: '캘린더 앱 열기' });
-        openApp.addEventListener('click', async () => {
-          try {
-            await invoke('open_system_pane', { kind: 'calendar' });
-            setStatus('캘린더를 열었습니다');
-          } catch (error) {
-            setStatus(String((error && error.message) || error || '캘린더를 열지 못했습니다'), 3600);
-          }
-        });
-        wrap.append(el('div', { class: 'mb-links' }, [openApp]));
       } else {
         const events = eventsOn(state.selected);
         wrap.append(el('div', { class: 'mb-cal-dayhead' }, [

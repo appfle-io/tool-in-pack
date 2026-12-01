@@ -366,7 +366,7 @@ pub fn apply_state(app: &AppHandle, state: TrayState) -> Vec<String> {
 /// 모듈별 팝오버 크기(논리 pt). 내용이 잘리지 않을 만큼만.
 fn popover_size(module: &str) -> (f64, f64) {
     match module {
-        // v1.35.1 — 주 보기의 요일별 일정 그룹·[캘린더 앱 열기]가 들어갈 만큼.
+        // v1.35.1 — 주 보기의 요일별 일정 그룹이 들어갈 만큼. v1.37.1 — 본문이 세로로 스크롤된다.
         "calendar" => (384.0, 604.0),
         // v1.35.1 — 카드를 펼친 상세(TOP 5·볼륨·인터페이스)가 스크롤로 다 보이게.
         "system-monitor" => (360.0, 592.0),

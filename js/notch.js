@@ -105,6 +105,9 @@ let pillNoteTimer = null;
 let voice = { status: VOICE_STATUS.idle, elapsedMs: 0, level: 0, name: null, error: null };
 let voiceSyncedAt = 0;        // 마지막으로 상태를 받은 시각(Date.now) — 녹음 중 경과 시간 보간용
 const DIAL_BASE_H = 252;      // 반원 판 높이(노치 화면에서는 노치 높이만큼 더한다)
+// v1.37.1 — 달력 월별 보기는 격자(왼쪽)·일정 목록(오른쪽)이 나란히 서서 판을 넓게 쓴다.
+//  내용만 재면 400px 남짓이라 목록이 좁아지므로(v1.17.2 배치) 판 높이 하한을 둔다. 상한은 600px.
+const CAL_MONTH_MIN_H = 560;
 const MEDIA_PAUSE_KEEP_MS = 5 * 60 * 1000;
 const TIMER_DONE_KEEP_MS = 5000;
 
@@ -191,9 +194,64 @@ function panelContentHeight() {
   let total = padTop + padBottom + border + (kids.length - 1) * gap;
   kids.forEach((el) => {
     // 위젯 상자는 남는 공간을 채우므로 내용 높이(scrollHeight)를 쓴다.
-    total += el.classList.contains('widgets') ? Math.max(el.scrollHeight, 0) : el.getBoundingClientRect().height;
+    if (el.classList.contains('widgets')) total += Math.max(el.scrollHeight, 0);
+    // v1.37.1 — 달력 보기도 남는 높이를 나눠 쓰는 flex 라, 반원(252px)에서 막 열었을 때
+    //  boundingRect 로 재면 252px 안에 눌린 값이 나와 창이 커지지 않고 잘렸다. 조각별 필요 높이를 더한다.
+    else if (el.classList.contains('cal-view')) total += calViewNeedHeight(el);
+    else total += el.getBoundingClientRect().height;
   });
   return Math.ceil(total);
+}
+
+/** 달력 보기(.cal-view)가 실제로 필요한 높이 — v1.37.1.
+ *  .cal-view 는 판의 남는 높이를 flex 로 나눠 쓰므로 getBoundingClientRect().height 는
+ *  창이 작을 때 눌린 값이 된다. 머리·탭·필터·격자·일정 목록이 저마다 필요한 높이를 더해 잰다. */
+function calViewNeedHeight(view) {
+  const style = getComputedStyle(view);
+  const gap = parseFloat(style.rowGap || style.gap) || 0;
+  const padTop = parseFloat(style.paddingTop) || 0;
+  const padBottom = parseFloat(style.paddingBottom) || 0;
+  const shown = (node) => !!node && !node.hidden && node.getClientRects().length > 0;
+  const heightOf = (node) => (node ? Math.ceil(node.getBoundingClientRect().height) : 0);
+  /** 목록 안의 줄을 더한 필요 높이 — 남는 공간으로 늘어난 빈 높이는 세지 않는다. */
+  const stackHeight = (node) => {
+    if (!node) return 0;
+    const listStyle = getComputedStyle(node);
+    const pad = (parseFloat(listStyle.paddingTop) || 0) + (parseFloat(listStyle.paddingBottom) || 0);
+    const rowGap = parseFloat(listStyle.rowGap || listStyle.gap) || 0;
+    const rows = [...node.children].filter((row) => row.getClientRects().length > 0);
+    if (!rows.length) return heightOf(node);
+    const sum = rows.reduce((total, row) => total + row.getBoundingClientRect().height, 0);
+    return Math.ceil(sum + (rows.length - 1) * rowGap + pad);
+  };
+
+  const rows = [];
+  [...view.children].forEach((kid) => {
+    if (!shown(kid)) return;
+    if (kid.classList.contains('cal-view-head') || kid.classList.contains('cal-view-tabs')
+      || kid.classList.contains('cal-filter-panel')) {
+      rows.push(Math.max(heightOf(kid), kid.scrollHeight || 0));
+    }
+  });
+
+  const gridWrap = view.querySelector('.cal-grid-wrap');
+  const grid = view.querySelector('.cal-grid');
+  const pane = view.querySelector('.cal-day-pane');
+  const gridNeed = shown(gridWrap) ? Math.max(heightOf(gridWrap), grid ? grid.scrollHeight || 0 : 0) : 0;
+  const paneNeed = shown(pane)
+    ? heightOf(view.querySelector('.cal-day-head')) + stackHeight(view.querySelector('.cal-day-list')) + gap
+    : 0;
+
+  if (view.classList.contains('is-month')) {
+    // 월별 — 격자(왼쪽)와 일정 목록(오른쪽)이 한 줄에 선다. 둘 중 큰 쪽이 필요 높이.
+    const row = Math.max(gridNeed, paneNeed);
+    if (row) rows.push(row);
+  } else {
+    if (gridNeed) rows.push(gridNeed);
+    if (paneNeed) rows.push(paneNeed);
+  }
+  if (!rows.length) return 0;
+  return Math.ceil(rows.reduce((total, row) => total + row, 0) + (rows.length - 1) * gap + padTop + padBottom);
 }
 
 /** 반원 판의 높이 — 노치 화면이면 물리 노치 높이만큼 아래로 내린다(가운데 글자가 노치에 가리지 않게). */
@@ -208,7 +266,8 @@ function dialOffset() {
 /** 지금 화면이 바라는 판 높이 — 반원은 고정, 전체 보기·달력은 내용 높이. */
 function sheetTargetHeight() {
   if (view === 'simple' && !calView.open) return dialHeight();
-  return Math.max(dialHeight(), Math.min(600, panelContentHeight() || 0));
+  const floor = calView.open && calView.mode === 'month' ? CAL_MONTH_MIN_H : 0;
+  return Math.max(dialHeight(), floor, Math.min(600, panelContentHeight() || 0));
 }
 
 let shrinkTimer = null;
@@ -833,17 +892,20 @@ function calDom() {
 /** 지금 보기(월·주·일)가 화면에 담는 기간 — [시작일 00:00, 끝 다음 날 00:00). */
 function calendarViewRange() {
   const selected = calView.selected;
+  // v1.37.1 — 선택한 날이 비면 다음 +1일~+7일 일정을 보여 주므로 그만큼은 늘 읽는다.
+  const upcomingEnd = addDays(midnight(selected), 8);
   if (calView.mode === 'month') {
     const first = new Date(selected.getFullYear(), selected.getMonth(), 1);
     const start = weekStart(first);
-    return [start, addDays(start, 42)];   // 6주 격자 — 달마다 같은 높이
+    const gridEnd = addDays(start, 42);   // 6주 격자 — 달마다 같은 높이
+    // 월말을 골라도 다음 7일이 끊기지 않게 격자 끝과 견준다.
+    return [start, gridEnd.getTime() > upcomingEnd.getTime() ? gridEnd : upcomingEnd];
   }
   if (calView.mode === 'week') {
     const start = weekStart(selected);
     return [start, addDays(start, 7)];
   }
-  const start = midnight(selected);
-  return [start, addDays(start, 1)];
+  return [midnight(selected), upcomingEnd];
 }
 
 function normalizeEvent(event) {
@@ -934,6 +996,9 @@ async function loadCalendarView() {
     if (request === calView.req) {
       calView.loading = false;
       renderCalendarView();
+      // v1.37.1 — 일정을 읽어 와 목록 길이가 바뀌었으면 판 높이도 다시 맞춘다.
+      //  (예전에는 보기·날짜를 바꿀 때만 맞춰서, 일정이 많은 날을 열면 창이 작은 채로 남았다.)
+      fitPanel();
     }
   }
 }
@@ -1015,6 +1080,39 @@ function renderWeekStrip(dom) {
   dom.grid.innerHTML = `<div class="cal-week">${cells.join('')}</div>`;
 }
 
+/** 선택한 날 다음 +1일~+7일 사이 일정을 날짜별로 묶는다. (v1.37.1) */
+function upcomingDays(from = calView.selected, count = 7) {
+  const base = midnight(from);
+  const groups = [];
+  for (let offset = 1; offset <= count; offset += 1) {
+    const date = addDays(base, offset);
+    const events = eventsOnDay(date);
+    if (events.length) groups.push({ date, events });
+  }
+  return groups;
+}
+
+/** 일정 한 칸 — 일별(넓은 칸)은 시작~끝 시각을 함께 적는다. */
+function calendarItemHtml(event, wide) {
+  const time = event.allDay
+    ? '종일'
+    : wide
+      ? `${clock(event.start)}–${clock(event.end)}`
+      : clock(event.start);
+  const meta = [event.calendar, event.allDay ? '' : `${clock(event.start)}–${clock(event.end)}`]
+    .filter(Boolean)
+    .join(' · ');
+  return `
+      <li class="cal-item${wide ? ' is-day' : ''}">
+        <span class="cal-item-bar" aria-hidden="true" style="background:${event.color}"></span>
+        <span class="cal-item-time">${time}</span>
+        <span class="cal-item-text">
+          <b>${escapeHtml(event.title)}</b>
+          <span>${escapeHtml(meta)}</span>
+        </span>
+      </li>`;
+}
+
 function renderDayPanel(dom) {
   const selected = calView.selected;
   const events = eventsOnDay(selected);
@@ -1033,32 +1131,37 @@ function renderDayPanel(dom) {
     return;
   }
 
-  dom.dayHead.innerHTML = `<span>${when}</span><span>${events.length ? `${events.length}개 일정` : '일정 없음'}</span>`;
+  const wide = calView.mode === 'day';
   if (!events.length) {
-    dom.dayList.innerHTML = `<li class="cal-empty">${calView.loading ? '일정을 불러오는 중…' : '이 날은 일정이 없습니다'}</li>`;
+    if (calView.loading) {
+      dom.dayHead.innerHTML = `<span>${when}</span><span>일정 없음</span>`;
+      dom.dayList.innerHTML = '<li class="cal-empty">일정을 불러오는 중…</li>';
+      return;
+    }
+    // v1.37.1 — 선택한 날이 비면 다음 7일 안의 예정 일정을 날짜별로 보여 준다(일별·월별).
+    //  주별은 바로 아래에 그 주의 일정이 다 나오므로 겹치지 않게 그대로 둔다.
+    if (calView.mode !== 'week') {
+      const groups = upcomingDays();
+      dom.dayHead.innerHTML = `<span>${when}</span><span>일정 없음</span>`;
+      if (!groups.length) {
+        dom.dayList.innerHTML = `<li class="cal-empty">${when}에는 일정이 없습니다<span class="cal-empty-sub">앞으로 7일간 예정된 일정이 없습니다</span></li>`;
+      } else {
+        dom.dayList.innerHTML = '<li class="cal-upcoming-title">다음 7일 예정 일정</li>'
+          + groups.map((group) => `
+          <li class="cal-upcoming-group">
+            <div class="cal-upcoming-day">${group.date.getMonth() + 1}월 ${group.date.getDate()}일 (${CAL_DOW[group.date.getDay()]})</div>
+            <ul class="cal-upcoming-list">${group.events.map((event) => calendarItemHtml(event, wide)).join('')}</ul>
+          </li>`).join('');
+      }
+      return;
+    }
+    dom.dayHead.innerHTML = `<span>${when}</span><span>일정 없음</span>`;
+    dom.dayList.innerHTML = '<li class="cal-empty">이 날은 일정이 없습니다</li>';
     return;
   }
 
-  const wide = calView.mode === 'day';
-  dom.dayList.innerHTML = events.map((event) => {
-    const time = event.allDay
-      ? '종일'
-      : wide
-        ? `${clock(event.start)}–${clock(event.end)}`
-        : clock(event.start);
-    const meta = [event.calendar, event.allDay ? '' : `${clock(event.start)}–${clock(event.end)}`]
-      .filter(Boolean)
-      .join(' · ');
-    return `
-      <li class="cal-item${wide ? ' is-day' : ''}">
-        <span class="cal-item-bar" aria-hidden="true" style="background:${event.color}"></span>
-        <span class="cal-item-time">${time}</span>
-        <span class="cal-item-text">
-          <b>${escapeHtml(event.title)}</b>
-          <span>${escapeHtml(meta)}</span>
-        </span>
-      </li>`;
-  }).join('');
+  dom.dayHead.innerHTML = `<span>${when}</span><span>${events.length}개 일정</span>`;
+  dom.dayList.innerHTML = events.map((event) => calendarItemHtml(event, wide)).join('');
 }
 
 function renderCalendarFilter() {
@@ -1325,7 +1428,9 @@ function selectCalendarDay(value) {
   // 월별 격자의 앞뒤 달 칸을 누르면 그 달로 넘어간다 — 격자가 바뀌므로 기간을 다시 읽는다.
   const changedMonth = calView.mode === 'month'
     && (date.getMonth() !== calView.selected.getMonth() || date.getFullYear() !== calView.selected.getFullYear());
-  const changedRange = calView.mode === 'day' || changedMonth || !isInView(date);
+  const changedRange = calView.mode === 'day' || changedMonth || !isInView(date)
+    // v1.37.1 — 다음 7일 예정 일정까지 읽어 두었는지도 본다(월말을 골랐을 때).
+    || !isInView(addDays(date, 7));
   calView.selected = date;
   renderCalendarView();
   if (changedRange) loadCalendarView();

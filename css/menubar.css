@@ -95,6 +95,7 @@ html, body {
 
 /* ------------------------------ 본문 ------------------------------ */
 
+/* v1.37.1 — 팝오버 본문은 언제나 세로로 스크롤된다(달력 일정이 길어져도 잘리지 않게). */
 .mb-view {
   flex: 1;
   min-height: 0;
@@ -102,6 +103,8 @@ html, body {
   overscroll-behavior: contain;
   padding: 10px 12px 12px;
 }
+.mb-view::-webkit-scrollbar { width: 8px; }
+.mb-view::-webkit-scrollbar-thumb { background: var(--line-strong, rgba(0, 0, 0, 0.18)); border-radius: 4px; }
 
 .mb-section + .mb-section { margin-top: 12px; }
 
@@ -324,7 +327,21 @@ html, body {
 
 .mb-week .mb-day { aspect-ratio: auto; padding: 5px 0 4px; }
 
-.mb-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 118px; overflow-y: auto; overscroll-behavior: contain; }
+/* v1.37.1 — 목록은 안에서 따로 스크롤하지 않는다. 팝오버 본문(.mb-view) 하나가 스크롤한다.
+   (118px 상자에 가두면 일정이 많을 때 답답하고, 다음 7일 묶음은 길어서 더 잘렸다.) */
+.mb-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+
+/* v1.37.1 — 선택한 날이 비었을 때 아래에 붙는 '다음 7일 예정 일정' 묶음. */
+.mb-upcoming { margin-top: 12px; display: flex; flex-direction: column; gap: 10px; }
+.mb-upcoming-box .mb-empty { margin: 8px 2px 0; }
+.mb-upcoming-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--muted, #5C6662);
+}
+.mb-upcoming .mb-empty { margin: 0; }
+.mb-upcoming .mb-week-group { padding: 0; margin: 0; }
 
 .mb-cal-dayhead {
   display: flex;
@@ -780,7 +797,6 @@ html, body {
 .mb-week-day { margin: 0; font-size: 12px; font-weight: 650; color: var(--muted, #5C6662); }
 .mb-week-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
 .mb-week-list .mb-event { padding: 6px 8px; }
-.mb-week-open { width: 100%; justify-content: center; }
 
 /* ------------------------- 임시 보관함 (v1.35.1) ------------------------- */
 

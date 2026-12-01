@@ -39,6 +39,8 @@
  *
  * v1.37.0 — 모듈 탭 통일(공용 .tip-tabs)·모드 선택 표시·문구 줄이기·최근 파일·단축키 표기 통일·
  *          설정 하위 탭(바로가기 2 · 메뉴·노치 3)·원형 런처 8칸 선택기를 검사한다.
+ * v1.37.1 — 캘린더 빈 날의 다음 7일 일정(일·월, 팝오버·노치) · 주 보기 [캘린더 앱 열기] 제거 ·
+ *          노치 .cal-view 필요 높이 측정(반원에서 눌리던 버그)과 세로 스크롤을 검사한다.
  * 검사 항목
  *   1. 버전 — tauri.conf.json · Cargo.toml · mac/package.json · sw.js · js/app.js 가 같은 버전
  *   2. 노치 밀착 — css/notch.css 의 위쪽 여백 제거 · 알약 높이/폭 · lib.rs 의 NOTCH_PILL_H·W
@@ -3287,9 +3289,10 @@ check('v1.34.1 — README 버전·기능', read('README.md').includes('| v1.34.1
   check('v1.35.1 — 주 보기 날짜를 눌러도 일 보기로 넘어가지 않고 그 그룹으로 포커스',
     !/state\.selected = midnight\(date\);\s*\n\s*state\.mode = 'day';/.test(mbJs)
     && mbJs.includes('scrollIntoView({ block: \'nearest\' })') && mbJs.includes('is-focus'));
-  check('v1.35.1 — 주 보기 스트립 일정 점과 [캘린더 앱 열기]', mbJs.includes('mb-week-open')
-    && mbJs.includes("invoke('open_system_pane', { kind: 'calendar' })")
-    && mbCss.includes('.mb-week-group') && mbCss.includes('.mb-week-open'));
+  check('v1.35.1 → v1.37.1 — 주 보기 스트립 일정 점(맨 아래 [캘린더 앱 열기] 는 뺐다)',
+    mbJs.includes('mb-week-group') && mbCss.includes('.mb-week-group')
+    && !mbJs.includes('mb-week-open') && !mbCss.includes('.mb-week-open')
+    && !mbJs.includes("open_system_pane', { kind: 'calendar' }"));
 
   check('v1.35.1 — 신규 E2E 가 드릴다운·주간 그룹·보관함을 잰다', e2e.includes('TOP 5 프로세스')
     && e2e.includes('요일별 그룹') && e2e.includes('shelf_add_paths') && e2e.includes('펼친 카드가 그대로'));
@@ -3642,6 +3645,64 @@ check('v1.34.1 — README 버전·기능', read('README.md').includes('| v1.34.1
     && settingsE2eV1370.includes('핀 버튼은 붙여넣지 않고 고정만'));
 
   check('v1.37.0 — README 버전·요약', read('README.md').includes('| v1.37.0 |') && read('README.md').includes('모듈 탭 통일'));
+}
+
+/* ------------- v1.37.1 — 캘린더 다음 7일 · 주 버튼 제거 · 스크롤·높이 ------------- */
+{
+  const mbJsV1371 = read('js/menubar-popover.js');
+  const mbCssV1371 = read('css/menubar.css');
+  const notchJsV1371 = read('js/notch.js');
+  const notchCssV1371 = read('css/notch.css');
+  const e2eV1371 = read('tools/v1371-e2e.mjs');
+
+  // 1. 주 보기의 [캘린더 앱 열기] 제거
+  check('v1.37.1 — 팝오버 주 보기 [캘린더 앱 열기] 버튼·스타일 제거',
+    !mbJsV1371.includes('mb-week-open') && !mbCssV1371.includes('mb-week-open')
+    && !mbJsV1371.includes("open_system_pane', { kind: 'calendar' }"));
+
+  // 2·3. 일·월 보기 — 조회 기간을 +8일까지 늘리고 빈 날이면 다음 7일 일정
+  check('v1.37.1 — 팝오버 일·월 조회 기간 = max(격자 끝, 고른 날+8일)',
+    /const upcomingEnd = addDays\(midnight\(selected\), 8\);/.test(mbJsV1371)
+    && /gridEnd.getTime\(\) > upcomingEnd.getTime\(\) \? gridEnd : upcomingEnd/.test(mbJsV1371)
+    && /return \[midnight\(selected\), upcomingEnd\];/.test(mbJsV1371));
+  check('v1.37.1 — 팝오버 빈 날 → 다음 7일 예정 일정(날짜 헤더)',
+    mbJsV1371.includes('function upcomingDays()') && mbJsV1371.includes('function upcomingBox()')
+    && mbJsV1371.includes("text: '다음 7일 예정 일정'")
+    && mbJsV1371.includes("text: '앞으로 7일간 예정된 일정이 없습니다'")
+    && mbJsV1371.includes('for (let offset = 1; offset <= 7; offset += 1)'));
+  check('v1.37.1 — 팝오버 CSS: 다음 7일 묶음 · 목록은 본문이 스크롤(118px 상자 제거)',
+    mbCssV1371.includes('.mb-upcoming') && mbCssV1371.includes('.mb-upcoming-title')
+    && !/max-height: 118px/.test(mbCssV1371)
+    && /\.mb-view \{[\s\S]{0,220}overflow-y: auto/.test(mbCssV1371));
+
+  // 노치 — 같은 규칙 + 높이·스크롤
+  check('v1.37.1 — 노치 일·월 조회 기간 = max(격자 끝, 고른 날+8일)',
+    notchJsV1371.includes('const upcomingEnd = addDays(midnight(selected), 8);')
+    && notchJsV1371.includes('gridEnd.getTime() > upcomingEnd.getTime() ? gridEnd : upcomingEnd')
+    && notchJsV1371.includes('return [midnight(selected), upcomingEnd];'));
+  check('v1.37.1 — 노치 빈 날 → 다음 7일 예정 일정(일별·월별)',
+    notchJsV1371.includes('function upcomingDays(') && notchJsV1371.includes('cal-upcoming-title')
+    && notchJsV1371.includes("if (calView.mode !== 'week')")
+    && notchJsV1371.includes('앞으로 7일간 예정된 일정이 없습니다'));
+  check('v1.37.1 — 노치 높이: .cal-view 는 내용 필요 높이로 잰다(반원 눌림 해결)',
+    notchJsV1371.includes('function calViewNeedHeight(')
+    && /el.classList.contains\('cal-view'\)\) total \+= calViewNeedHeight\(el\)/.test(notchJsV1371)
+    && notchJsV1371.includes('const CAL_MONTH_MIN_H = 560;')
+    && /const floor = calView.open && calView.mode === 'month' \? CAL_MONTH_MIN_H : 0;/.test(notchJsV1371)
+    && notchJsV1371.includes('fitPanel();'));
+  check('v1.37.1 — 노치 CSS: .cal-view 세로 스크롤 · 일별·주별은 판 하나가 스크롤',
+    /\.cal-view \{[\s\S]{0,260}overflow-y: auto;/.test(notchCssV1371)
+    && /\.cal-view \{[\s\S]{0,300}overscroll-behavior: contain;/.test(notchCssV1371)
+    && notchCssV1371.includes('.cal-view:not(.is-month) .cal-day-pane { flex: none; min-height: 0; }')
+    && notchCssV1371.includes('.cal-upcoming-title'));
+
+  check('v1.37.1 — 신규 E2E 가 다음 7일·버튼 제거·스크롤·높이를 잰다',
+    e2eV1371.includes('캘린더 앱 열기') && e2eV1371.includes('다음 7일 예정 일정')
+    && e2eV1371.includes('앞으로 7일간 예정된 일정이 없습니다')
+    && e2eV1371.includes('반원에서 연 달력이 잘리지 않는다')
+    && e2eV1371.includes('팝오버 본문이 세로 스크롤된다') && e2eV1371.includes('창이 커지고 판이 스크롤된다'));
+  check('v1.37.1 — README 버전·요약', read('README.md').includes('| v1.37.1 |')
+    && read('README.md').includes('다음 7일'));
 }
 
 /* ------------------------------ 결과 ------------------------------ */
