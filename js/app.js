@@ -1222,6 +1222,9 @@ function renderModule(mod, intent = null) {
  *   예전처럼 모듈마다 전/후 예시 썸네일을 넣지 않고, js/recent.js 에 남긴 이름·크기만 보여 준다.
  *   항목을 누르면 그 모듈의 파일 고르기를 실행한다(내용을 저장하지 않으므로 바로 다시 열 수는 없다). */
 function mountRecentFiles(mod, root) {
+  // 스튜디오형(영상·이미지 편집)은 드롭존이 무대 위에 겹쳐 뜨는 빈 상태라,
+  // 파일을 연 뒤에도 최근 파일 줄이 무대에 남는다. 그 두 모듈은 붙이지 않는다.
+  if (mod.width === 'studio') return;
   const zone = root.querySelector('.dz');
   if (!zone || !zone.parentElement) return;
   const holder = el('div', { class: 'dz-recent', hidden: 'hidden' });
