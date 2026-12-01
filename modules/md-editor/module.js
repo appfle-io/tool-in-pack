@@ -122,9 +122,9 @@ const module = {
           <input type="file" id="mdx-input" class="sr-only" accept=".md,.markdown,.txt,text/markdown,text/plain">
         </div>
 
-        <div class="mdx-tabs" role="tablist" aria-label="편집 또는 미리보기">
-          <button class="mdx-tab" type="button" role="tab" data-mode="edit" aria-selected="true">편집</button>
-          <button class="mdx-tab" type="button" role="tab" data-mode="preview" aria-selected="false">미리보기</button>
+        <div class="tip-tabs mdx-tabs" role="tablist" aria-label="편집 또는 미리보기">
+          <button class="tip-tab mdx-tab" type="button" role="tab" data-mode="edit" aria-selected="true">편집</button>
+          <button class="tip-tab mdx-tab" type="button" role="tab" data-mode="preview" aria-selected="false">미리보기</button>
         </div>
 
         <div class="mdx-grid">

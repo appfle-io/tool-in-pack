@@ -178,17 +178,18 @@ const module = {
 
     root.innerHTML = `
       <div class="pt">
-        <div class="pt-tabs" role="tablist" aria-label="PDF 도구">
-          <button class="pt-tab" type="button" role="tab" data-mode="merge" aria-selected="true">합치기·추출</button>
-          <button class="pt-tab" type="button" role="tab" data-mode="image" aria-selected="false">사진→PDF</button>
-          <button class="pt-tab" type="button" role="tab" data-mode="sign" aria-selected="false">서명·도장</button>
+        <div class="tip-tabs pt-tabs" role="tablist" aria-label="PDF 도구">
+          <button class="tip-tab pt-tab" type="button" role="tab" data-mode="merge" aria-selected="true">합치기·추출</button>
+          <button class="tip-tab pt-tab" type="button" role="tab" data-mode="image" aria-selected="false">사진→PDF</button>
+          <button class="tip-tab pt-tab" type="button" role="tab" data-mode="sign" aria-selected="false">서명·도장</button>
         </div>
 
         <!-- 합치기 · 페이지 추출 -->
         <div class="pt-merge-wrap" id="pt-merge-wrap">
-          <div class="ic-segment pt-modes" role="group" aria-label="합치기 또는 페이지 추출">
-            <button class="ic-seg" type="button" data-sub="merge" aria-pressed="true">PDF 합치기</button>
-            <button class="ic-seg" type="button" data-sub="extract" aria-pressed="false">페이지 추출</button>
+          <div class="ic-segment pt-modes is-radio" role="radiogroup" aria-label="합치기 또는 페이지 추출">
+            <span class="pt-modes-label" aria-hidden="true">모드</span>
+            <button class="ic-seg is-radio" type="button" role="radio" data-sub="merge" aria-checked="true">PDF 합치기</button>
+            <button class="ic-seg is-radio" type="button" role="radio" data-sub="extract" aria-checked="false">페이지 추출</button>
           </div>
 
         <!-- 합치기 -->
@@ -400,7 +401,7 @@ const module = {
         btn.setAttribute('aria-selected', String(btn.dataset.mode === panel));
       });
       subEl.querySelectorAll('.ic-seg').forEach((btn) => {
-        btn.setAttribute('aria-pressed', String(btn.dataset.sub === sub));
+        btn.setAttribute('aria-checked', String(btn.dataset.sub === sub));
         btn.classList.toggle('is-on', btn.dataset.sub === sub);
       });
       $('#pt-merge-wrap').hidden = panel !== 'merge';

@@ -239,7 +239,7 @@ const module = {
                    min="0" placeholder="환율 직접 입력" aria-label="수동 환율">
             <button class="ic-seg" type="button" id="fx-manual-apply">적용</button>
           </div>
-          <p class="fx-hint">네트워크 없이 정해 둔 환율로 계산합니다. 이 기기에만 저장됩니다.</p>
+          <p class="fx-hint">네트워크 없이 정해 둔 환율로 계산합니다.</p>
         </section>
 
         <section class="fx-table-wrap">

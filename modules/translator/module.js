@@ -14,7 +14,7 @@
  * 웹(PWA)에서는 macOnly 라 홈·검색에 나오지 않는다(설정 > API · 오픈소스 에서는 안내).
  */
 
-import { el } from '../../js/ui.js';
+import { el, infoTip } from '../../js/ui.js';
 
 const ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h9"/><path d="M8.5 5c0 4.5-2 7.5-4.5 9"/><path d="M6.5 8.5c.9 2.4 2.6 4.3 5 5.2"/><path d="M12.5 20l4-10 4 10"/><path d="M13.9 16.6h5.2"/></svg>';
 
@@ -171,7 +171,6 @@ const module = {
         <details class="tr-history" id="tr-history-box">
           <summary class="tr-history-head">
             <span id="tr-history-title">최근 번역</span>
-            <span class="tr-history-hint">이 기기에만 저장됩니다</span>
           </summary>
           <div class="tr-history-body">
             <div class="tr-history-list" id="tr-history-list"></div>
@@ -181,7 +180,7 @@ const module = {
           </div>
         </details>
 
-        <p class="op-note">Apple 번역을 이 Mac 안에서 돌립니다. 원문과 번역문은 어디로도 보내지 않습니다. 언어 팩은 시스템 설정 &gt; 일반 &gt; 언어 및 지역 &gt; 번역 언어 에서 관리합니다.</p>
+        <p class="op-note">Apple 번역을 이 Mac 안에서 돌립니다. 원문과 번역문은 어디로도 보내지 않습니다.${infoTip('언어 팩은 시스템 설정 > 일반 > 언어 및 지역 > 번역 언어에서 관리합니다.')}</p>
       </div>
     `;
 

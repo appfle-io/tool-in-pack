@@ -11,6 +11,13 @@ export function escapeHtml(value) {
 
 let toastTimer = null;
 
+/** v1.37.0 — 원리·제한 설명을 ⓘ 로 접는다(화면에는 한 줄만). 모듈 HTML 문자열에 그대로 넣는다.
+ *   화면 글자를 줄이되 설명은 잃지 않도록, 마우스를 올리거나 초점을 주면 툴팁이 열린다. */
+export function infoTip(text) {
+  const value = escapeHtml(text);
+  return `<span class="info-tip" tabindex="0" role="img" aria-label="${value}" data-tip="${value}">i</span>`;
+}
+
 export function toast(message, ms = 2600) {
   const el = document.getElementById('toast');
   if (!el) return;

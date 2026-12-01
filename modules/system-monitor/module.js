@@ -12,7 +12,7 @@
  *    값이 바뀌면 다시 시작할 필요 없이 아이콘 옆 글자가 바로 바뀐다.
  */
 
-import { el } from '../../js/ui.js';
+import { el, infoTip } from '../../js/ui.js';
 import { getMonitorBar, setMonitorBar, MONITOR_ITEMS, refreshMenubar } from '../../js/menubar.js';
 
 const ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="12.5" rx="2"/><path d="M7.5 13.5v-3M11 13.5v-5M14.5 13.5v-2M18 13.5v-4"/><path d="M9 20.5h6"/><path d="M12 17v3.5"/></svg>';
@@ -145,7 +145,7 @@ const module = {
             <span class="sm-k">메뉴 막대에 표시</span>
             <span class="sm-dim" id="sm-bar-preview">…</span>
           </div>
-          <p class="sm-hint">켠 항목은 상단 메뉴 막대의 시스템 모니터 아이콘 옆에 바로 나타납니다. 설정 → 메뉴 막대에서도 바꿀 수 있습니다.</p>
+          <p class="sm-hint">켠 항목은 메뉴 막대 아이콘 옆에 나타납니다.</p>
           <div class="sm-toggles" id="sm-toggles"></div>
           <div class="mb-row sm-notify-row">
             <span class="mb-label">
@@ -196,10 +196,11 @@ const module = {
           paintPreview();
           refreshMenubar();
         }, { signal });
+        // v1.37.0 — 항목별 원리 설명은 ⓘ 로 접는다(줄마다 회색 글자가 쌓이지 않게).
         host.append(el('div', { class: 'mb-row sm-toggle-row' }, [
           el('span', { class: 'mb-label' }, [
             el('b', { text: item.label }),
-            el('i', { class: 'notch-hint', text: item.hint }),
+            el('span', { class: 'info-tip', tabindex: '0', role: 'img', 'aria-label': item.hint, 'data-tip': item.hint, text: 'i' }),
           ]),
           toggle,
         ]));

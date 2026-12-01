@@ -191,7 +191,6 @@ const module = {
         <div class="v16-block">
           <div class="v16-block-head"><span>어디서든</span><span class="vr-side" id="vr-side">${mac ? '단축키' : '이 화면'}</span></div>
           <p class="v16-note" id="vr-hint"></p>
-          <p class="v16-note" id="vr-dir">${mac ? '저장 위치: ~/Music/TIP Recordings' : '저장 위치: 이 브라우저의 녹음 보관함'}</p>
         </div>
 
         <div class="v16-block">
@@ -223,7 +222,6 @@ const module = {
     const listEl = root.querySelector('#vr-list');
     const emptyEl = root.querySelector('#vr-empty');
     const countEl = root.querySelector('#vr-count');
-    const dirEl = root.querySelector('#vr-dir');
     const permEl = root.querySelector('#vr-perm');
     const modesEl = root.querySelector('#vr-modes');
     const modeNoteEl = root.querySelector('#vr-mode-note');
@@ -287,6 +285,8 @@ const module = {
         if (!button) return;
         const selected = item.id === mode;
         button.setAttribute('aria-selected', String(selected));
+        // v1.37.0 — 공통 .ic-seg 선택 스타일은 aria-checked·aria-selected 둘 다 본다(둘을 맞춘다).
+        button.setAttribute('aria-checked', String(selected));
         button.tabIndex = selected ? 0 : -1;
         button.disabled = live();
       });
@@ -297,10 +297,11 @@ const module = {
       engineEl.hidden = !(mac && needsMac);
       if (!mac && needsMac) modeNoteEl.textContent = `${current.note} 화자 분리와 받아 적기는 Mac 앱에서 됩니다.`;
       const shortcut = shortcutOf(current.shortcutKey);
+      // v1.37.0 — 하단 회색 안내는 한 줄로 모은다(저장 위치까지 같은 줄).
       hintEl.innerHTML = mac
         ? (shortcut
-          ? `<b>${shortcut}</b> 한 번이면 ${current.label}이 시작되고, 같은 단축키를 한 번 더 누르면 중지해 저장합니다. 이 창을 닫아도 녹음은 이어집니다.`
-          : `환경설정 → 모듈 → 녹음에서 ${current.label} 단축키를 정하면 어디서든 한 번에 켜고 끌 수 있습니다.`)
+          ? `<b>${shortcut}</b> 를 누를 때마다 ${current.label}이 시작·중지됩니다. 저장 위치: ~/Music/TIP Recordings`
+          : `${current.label} 단축키는 환경설정 → 모듈 → 녹음에서 정합니다. 저장 위치: ~/Music/TIP Recordings`)
         : '이 화면을 닫으면 녹음이 끝납니다. 저장한 녹음은 이 브라우저 안에만 남습니다.';
       mainBtn.textContent = live() ? '중지하고 저장' : `${current.label} 시작`;
       paintEngine();
@@ -345,7 +346,6 @@ const module = {
 
       const width = active || paused ? Math.max(2, Math.round(level * 100)) : 0;
       fillEl.style.width = `${width}%`;
-      if (state.dir) dirEl.textContent = `저장 위치: ${state.dir}`;
 
       // 녹음 중에는 모드를 바꾸지 않는다.
       MODES.forEach((item) => {

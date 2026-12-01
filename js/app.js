@@ -26,6 +26,8 @@ import {
   // v1.34.1 — 단축키 키 이름 표시 · 충돌 검사 · 추천 글자
   shortcutParts, shortcutWords, normalizeAccelerator, shortcutOwner, SEARCH_OWNER, RADIAL_OWNER,
   shortcutConflict, SHORTCUT_PREFIX_NOTES, suggestShortcutLetters, acceleratorForLetter,
+  // v1.37.0 — 단축키 표기 하나(칩·드롭다운·설명 글·모듈 목록)
+  shortcutLabel, isMacShortcut,
 } from './feature-settings.js';
 import { listSnippets } from './snippets.js';
 // v1.33.0 — 메뉴 막대 모듈별 아이콘 7종 + 창 분할 전용 단축키
@@ -36,14 +38,14 @@ import {
 } from './feature-settings.js';
 import { SNAP_ACTIONS, SNAP_GROUPS } from './snap-actions.js';
 import { tickTimer, alertTimerDone, timerState } from './timer-store.js';
-import { recordRecent, recentIds, getRecentEnabled, setRecentEnabled, clearRecent } from './recent.js';
+import { recordRecent, recentIds, getRecentEnabled, setRecentEnabled, clearRecent, recordRecentFile, recentFiles } from './recent.js';
 import { takeContinue } from './continue.js';
 import {
   collectBackup, backupFileName, readBackup, describeBackup, applyBackup,
 } from './backup.js';
 // v1.22.0 — 설정 → 권한 탭의 마이크 상태·권한 요청
 import { voiceMicStatus, voiceMicRequest } from './voice.js';
-import { el, toast, icons, confirmDialog } from './ui.js';
+import { el, toast, icons, confirmDialog, formatBytes } from './ui.js';
 
 /* Mac 앱(Tauri) 안에서 실행 중인지 — 메뉴 막대 퀵바와 창을 주고받는 데 쓴다. */
 const TAURI = !!(window.__TAURI__ && window.__TAURI__.core);
@@ -1165,7 +1167,7 @@ function renderModule(mod, intent = null) {
   const back = el('button', { class: 'back-btn', type: 'button', 'aria-label': '뒤로', html: icons.back });
   back.addEventListener('click', () => { location.hash = '#/'; });
 
-  const bar = el('div', { class: 'screen-bar' }, [
+  const bar = el('div', { class: `screen-bar${mod.width === 'form' ? ' is-form' : ''}` }, [
     back,
     el('div', { class: 'screen-title' }, [
       el('h1', { text: mod.name }),
@@ -1213,6 +1215,63 @@ function renderModule(mod, intent = null) {
   }) || null;
 
   deliverHandoff(mod, root);
+  mountRecentFiles(mod, root);
+}
+
+/* v1.37.0 — 파일을 받는 모듈의 드롭존 아래에 최근 파일을 콤팩트하게 붙인다.
+ *   예전처럼 모듈마다 전/후 예시 썸네일을 넣지 않고, js/recent.js 에 남긴 이름·크기만 보여 준다.
+ *   항목을 누르면 그 모듈의 파일 고르기를 실행한다(내용을 저장하지 않으므로 바로 다시 열 수는 없다). */
+function mountRecentFiles(mod, root) {
+  const zone = root.querySelector('.dz');
+  if (!zone || !zone.parentElement) return;
+  const holder = el('div', { class: 'dz-recent', hidden: 'hidden' });
+  zone.after(holder);
+
+  const openPicker = () => {
+    const button = zone.querySelector('.dz-actions button');
+    if (button) button.click();
+    else zone.click();
+  };
+
+  const paint = () => {
+    const items = recentFiles(mod.id, 3);
+    holder.replaceChildren();
+    holder.hidden = !items.length;
+    if (!items.length) return;
+    holder.append(el('span', { class: 'dz-recent-label', text: '최근 파일' }));
+    items.forEach((item) => {
+      const button = el('button', {
+        class: 'dz-recent-item',
+        type: 'button',
+        text: item.name,
+        title: `${item.name} · ${formatBytes(item.size)} · 다시 고르기`,
+        'aria-label': `최근 파일 ${item.name}, 눌러서 다시 고르기`,
+      });
+      button.addEventListener('click', openPicker);
+      holder.append(button);
+    });
+  };
+
+  const remember = (files) => {
+    if (!files || !files.length) return;
+    let saved = false;
+    [...files].forEach((file) => {
+      if (!file || !file.name) return;
+      recordRecentFile(mod.id, { name: file.name, size: file.size });
+      saved = true;
+    });
+    if (saved) paint();
+  };
+
+  // 모듈이 파일을 고르든 끌어다 놓든 루트에서 한 번에 듣는다(모듈마다 손대지 않는다).
+  root.addEventListener('change', (event) => {
+    const input = event.target;
+    if (input && input.type === 'file' && input.files) remember(input.files);
+  }, true);
+  root.addEventListener('drop', (event) => {
+    remember(event.dataTransfer && event.dataTransfer.files);
+  }, true);
+  paint();
 }
 
 /* 노치 아일랜드 보관함에서 [변환] 등으로 보낸 파일을 그 모듈에 넘긴다. (v1.12.0)
@@ -1581,7 +1640,7 @@ function startQuickbarDrag(event, row, handle, save) {
 /* --------------------------- 앱 업데이트 (v1.10.0) --------------------------- */
 
 /** 현재 버전 — sw.js 의 CACHE_VERSION·mac/Cargo.toml 과 함께 올린다. */
-const APP_VERSION = '1.36.2';
+const APP_VERSION = '1.37.0';
 
 /* v1.32.0 — iOS PWA 헛확대 방지: 페이지 전체에서 두 손가락 확대 제스처를 막는다.
    편집·서명·스캔 캔버스는 각자 touch-action: none 으로 한 손가락 그리기를 살린다. */
@@ -1626,7 +1685,7 @@ function menuBarSection() {
     el('h3', { text: '메뉴 막대' }),
     el('p', {
       class: 'mb-note',
-      text: '메뉴 막대 TIP 아이콘을 누르면 노치가 열립니다. 끄면 Dock 아이콘으로만 열 수 있습니다.',
+      text: '메뉴 막대 TIP 아이콘을 누르면 노치가 열립니다.',
     }),
     el('div', { class: 'mb-row' }, [
       el('span', { class: 'mb-label', text: '메뉴 막대에 표시' }),
@@ -1667,7 +1726,7 @@ function menubarIconsSection(rerenderSheet) {
     el('h3', { text: '모듈 아이콘 8종' }),
     el('p', {
       class: 'mb-note',
-      text: '켜면 화면 위 메뉴 막대에 그 모듈의 작은 아이콘이 붙습니다(기본은 모두 꺼짐). 아이콘을 누르면 새 창 없이 바로 아래 메뉴가 열리고, 항목을 누르면 그 자리에서 실행됩니다. 타이머는 남은 시간이, 녹음 중에는 REC 가, 시스템 모니터는 고른 지표가 아이콘 옆에 표시됩니다.',
+      text: '켜면 메뉴 막대에 그 모듈의 작은 아이콘이 붙고, 누르면 그 자리에서 바로 실행됩니다.',
     }),
     ...rows,
     monitorBarRows(rerenderSheet),
@@ -1699,7 +1758,7 @@ function monitorBarRows(rerender) {
       return el('div', { class: 'mb-row monitor-row' }, [
         el('span', { class: 'mb-label' }, [
           el('b', { text: item.label }),
-          el('i', { class: 'notch-hint', text: item.hint }),
+          el('span', { class: 'info-tip', tabindex: '0', role: 'img', 'aria-label': item.hint, 'data-tip': item.hint, text: 'i' }),
         ]),
         toggle,
       ]);
@@ -1747,7 +1806,7 @@ function quickbarOpacityRow() {
       readout,
     ]),
     range,
-    el('p', { class: 'op-note', text: '노치 반원과 전체 보기 배경에 함께 적용됩니다. 70%보다 낮추면 바탕화면이 비쳐 글자가 흐려져서 70%까지만 내려갑니다.' }),
+    el('p', { class: 'op-note', text: '노치 반원과 전체 보기 배경에 함께 적용됩니다.' }),
   ]);
 }
 
@@ -1805,7 +1864,7 @@ function notchSection(rerenderSheet) {
     el('h3', { text: '노치 아일랜드' }),
     el('p', {
       class: 'mb-note',
-      text: '켜면 화면 위 가운데에 TIP 알약이 늘 붙어 있습니다. 꺼도 메뉴 막대 아이콘으로 열 수 있습니다. 미디어, 캘린더, 웹캠 거울은 켤 때만 접근 권한을 묻습니다.',
+      text: '화면 위 가운데에 TIP 알약을 늘 붙입니다. 미디어·캘린더·웹캠은 켤 때만 접근 권한을 묻습니다.',
     }),
     el('div', { class: 'mb-row' }, [
       el('span', { class: 'mb-label', text: '노치 아일랜드 사용' }),
@@ -1814,7 +1873,7 @@ function notchSection(rerenderSheet) {
     el('div', { class: `mb-row notch-row${notch.enabled ? '' : ' is-off'}` }, [
       el('span', { class: 'mb-label' }, [
         el('b', { text: '마우스를 올려서 열기' }),
-        el('i', { class: 'notch-hint', text: '끄면(기본) 알약을 클릭할 때만 펼쳐집니다. 마우스로 열었을 때는 키보드 입력을 가져가지 않습니다.' }),
+        el('i', { class: 'notch-hint', text: '끄면(기본) 알약을 클릭할 때만 펼쳐집니다.' }),
       ]),
       hoverToggle,
     ]),
@@ -1830,7 +1889,7 @@ function notchShortcutSection(render) {
     el('h3', { text: '노치 숨기기 단축키' }),
     el('p', {
       class: 'mb-note',
-      text: `모듈 단축키와 같은 공통 조합(${shortcutWords(getShortcutPrefix())}) + 한 글자입니다. 누를 때마다 노치가 숨고 다시 나타납니다. 기본은 ${NOTCH_TOGGLE_LETTER} 입니다.`,
+      text: `모듈 단축키와 같은 공통 조합(${shortcutWords(getShortcutPrefix())}) + 한 글자입니다. 기본은 ${NOTCH_TOGGLE_LETTER} 입니다.`,
     }),
     shortcutRow({
       key: NOTCH_TOGGLE_KEY,
@@ -1870,7 +1929,7 @@ function notchChoiceGroup({ label, options, value, onPick }) {
 function notchStartViewSection(rerenderSheet) {
   return el('div', { class: 'sheet-section mb-section notch-start-section' }, [
     el('h3', { text: '시작 화면' }),
-    el('p', { class: 'mb-note', text: '노치를 열 때 처음 보이는 화면입니다. 열린 뒤에는 아래 버튼으로 언제든 바꿀 수 있습니다.' }),
+    el('p', { class: 'mb-note', text: '노치를 열 때 처음 보이는 화면입니다.' }),
     notchChoiceGroup({
       label: '노치 시작 화면',
       value: getNotchSettings().startView,
@@ -1907,8 +1966,7 @@ function notchRotationSection(rerenderSheet) {
 
   return el('div', { class: 'sheet-section mb-section notch-rotation-section' }, [
     el('h3', { text: '모듈 회전 방식' }),
-    // v1.17.2 — 전체 보기의 '켜 둔 모듈' 한 줄은 양 끝이 있는 가로 스크롤이라 회전이 적용되지 않는다.
-    el('p', { class: 'mb-note', text: '간단히 보기(반원) 다이얼에 적용됩니다. 전체 보기의 켜 둔 모듈 한 줄은 옆으로 이어 스크롤합니다.' }),
+    el('p', { class: 'mb-note', text: '간단히 보기(반원) 다이얼에 적용됩니다.' }),
     notchChoiceGroup({
       label: '모듈 회전 방식',
       value: getNotchSettings().rotation,
@@ -2170,15 +2228,22 @@ function acceleratorProblem(event) {
   return 'Command, Ctrl, Option 중 하나와 함께 누르세요 (예: Option + Space)';
 }
 
-/** 단축키를 Mac 자판처럼 그린다 — [⌃ Ctrl] [⇧ Shift] [S]. 기호만으로는 무슨 키인지 헷갈려서(v1.34.1). */
+/** 단축키를 화면 글자로 — Mac 은 기호만(⌃⇧H), 웹은 Ctrl+Shift+H. v1.37.0 공통 표기. */
+function shortcutText(accelerator) {
+  return shortcutLabel(accelerator);
+}
+
+/** 단축키를 Mac 자판처럼 그린다 — [⌃] [⇧] [S]. (v1.34.1 → v1.37.0)
+ *  v1.37.0 — Mac 에서는 기호만 보여 주고 'Ctrl'·'Option' 글자 표기는 없앴다(유동규 님 지시).
+ *  웹(Windows)은 [Ctrl] [Shift] [H] 처럼 글자로 보여 준다. 읽어 주기(aria-label)는 공통 표기를 쓴다. */
 function shortcutCaps(accelerator) {
-  const words = shortcutWords(accelerator);
+  const words = shortcutText(accelerator);
+  const mac = isMacShortcut();
   const holder = el('span', { class: 'key-caps', 'aria-label': words, title: words });
   shortcutParts(accelerator).forEach(({ symbol, name, modifier }) => {
-    holder.append(el('kbd', { class: `key-cap${modifier ? ' is-mod' : ''}`, 'aria-hidden': 'true' }, [
-      modifier ? el('span', { class: 'key-cap-sym', text: symbol }) : null,
-      name,
-    ]));
+    // Mac 은 ⌃ ⌥ ⇧ ⌘, 웹은 Ctrl · Shift · H 글자.
+    const text = modifier && mac ? symbol : name;
+    holder.append(el('kbd', { class: `key-cap${modifier ? ' is-mod' : ''}`, 'aria-hidden': 'true' }, text));
   });
   return holder;
 }
@@ -2314,24 +2379,9 @@ function searchSection(rerenderSheet) {
   ]);
 }
 
-/** 'CmdOrCtrl+Shift+KeyK' → '⌘⇧K' 처럼 보여 준다. */
+/** accelerator → 화면 글자. v1.37.0 — 공통 표기(shortcutLabel)로 모은다. */
 function prettyShortcut(accelerator) {
-  const mac = /Mac|iPhone|iPad/.test(navigator.platform || '') || /Mac/.test(navigator.userAgent || '');
-  const map = {
-    CmdOrCtrl: mac ? '⌘' : 'Ctrl', Command: mac ? '⌘' : 'Ctrl', Control: mac ? '⌃' : 'Ctrl',
-    Alt: mac ? '⌥' : 'Alt', Shift: mac ? '⇧' : 'Shift',
-  };
-  const keys = {
-    Space: 'Space', Enter: 'Return', Backslash: '\\', Slash: '/', Comma: ',', Period: '.',
-    Semicolon: ';', Quote: "'", BracketLeft: '[', BracketRight: ']', Minus: '-', Equal: '=', Backquote: '`',
-    ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓',
-  };
-  return String(accelerator || '').split('+').map((part) => {
-    if (map[part]) return map[part];
-    if (/^Key[A-Z]$/.test(part)) return part.slice(3);
-    if (/^Digit[0-9]$/.test(part)) return part.slice(5);
-    return keys[part] || part;
-  }).join(mac ? '' : '+');
+  return shortcutText(accelerator);
 }
 
 /** 환경설정 시트의 '앱 업데이트' 섹션 — 현재 버전과 확인 버튼. */
@@ -2603,7 +2653,7 @@ const SHEET_TABS = [
   { id: 'menunotch', label: '메뉴·노치', mac: true },
   { id: 'data', label: '데이터·백업' },
   // v1.36.0 — TIP 이 쓰는 외부 API 와 오픈소스 라이선스. 웹·Mac 모두 보여 준다.
-  { id: 'api', label: 'API · 오픈소스' },
+  { id: 'api', label: 'API·오픈소스' },
 ];
 
 const TAB_NOTES = {
@@ -2619,6 +2669,52 @@ const TAB_NOTES = {
 function sheetNote(tab) {
   const key = tab === 'general' && !TAURI ? 'generalWeb' : tab;
   return el('p', { class: 'sheet-tab-note', text: TAB_NOTES[key] || '' });
+}
+
+/* v1.37.0 — 바로가기와 메뉴·노치 탭은 안에서 다시 둘·셋으로 나뉜다.
+ *   바로가기 : 빠른 실행(검색 단축키·검색 대상·시스템 명령) / 모듈 단축키(공통 조합·지도·목록)
+ *   메뉴·노치 : 원형 런처 / 노치 / 메뉴 막대
+ * 화면을 다시 그려도 보던 하위 탭을 기억한다(모듈 하위 화면에서 돌아와도 같다). */
+const SHEET_SUBTABS = {
+  shortcuts: [
+    { id: 'quick', label: '빠른 실행' },
+    { id: 'module', label: '모듈 단축키' },
+  ],
+  menunotch: [
+    { id: 'radial', label: '원형 런처' },
+    { id: 'notch', label: '노치' },
+    { id: 'menubar', label: '메뉴 막대' },
+  ],
+};
+const sheetSubtab = { shortcuts: 'quick', menunotch: 'radial' };
+
+function sheetSubtabBar(tab, render) {
+  const items = SHEET_SUBTABS[tab] || [];
+  const current = sheetSubtab[tab] || items[0]?.id;
+  const bar = el('div', {
+    class: 'sheet-subtabs',
+    role: 'tablist',
+    'aria-label': tab === 'shortcuts' ? '바로가기 영역' : '메뉴·노치 영역',
+  });
+  items.forEach(({ id, label }) => {
+    const on = current === id;
+    const button = el('button', {
+      class: 'sheet-subtab',
+      type: 'button',
+      role: 'tab',
+      'aria-selected': String(on),
+      'data-subtab': id,
+      text: label,
+    });
+    button.addEventListener('click', () => {
+      if (on) return;
+      stopShortcutCapture();
+      sheetSubtab[tab] = id;
+      render();
+    });
+    bar.append(button);
+  });
+  return bar;
 }
 
 function sheetSwitch(on, label, onChange, { disabled = false } = {}) {
@@ -2710,7 +2806,7 @@ function applySheetSearch() {
   body.querySelectorAll('.sheet-section').forEach((section) => {
     const title = (section.querySelector('h3')?.textContent || '').toLowerCase();
     // v1.34.1 — 모듈 줄은 단축키 칩과 함께 .sheet-module-line 으로 감싸져 있다.
-    const rows = [...section.querySelectorAll('.mb-row, .sheet-module-line, .cal-filter-row, .qb-row')];
+    const rows = [...section.querySelectorAll('.mb-row, .sheet-module-line, .cal-filter-row, .qb-row, .sys-check')];
     if (!q) {
       section.hidden = false;
       rows.forEach((row) => { row.hidden = false; });
@@ -2830,7 +2926,7 @@ function autostartSection() {
     el('h3', { text: '시작' }),
     el('p', {
       class: 'mb-note',
-      text: 'Mac 에 로그인할 때 TIP 을 자동으로 켭니다. ~/Library/LaunchAgents 에 TIP 자신의 실행 파일만 등록합니다.',
+      text: 'Mac 에 로그인할 때 TIP 을 자동으로 켭니다.',
     }),
     el('div', { class: 'mb-row' }, [
       el('span', { class: 'mb-label' }, [
@@ -2850,31 +2946,98 @@ function autostartSection() {
 function radialLauncherSection(render) {
   const favorites = getRadialFavorites();
   const mods = listModules();
-  const list = el('div', { class: 'radial-fav-list', role: 'group', 'aria-label': '원형 퀵 런처 즐겨찾기' });
 
   // 즐겨찾기를 아직 고르지 않았으면 지금 홈에 보이는 모듈로 채워 보여 준다(저장은 안 한다).
   const suggestions = favorites.some(Boolean) ? favorites : mods.slice(0, 8).map((mod) => mod.id);
+  const nameOf = (id) => (id ? (getModule(id)?.name || id) : '');
+
+  const map = el('div', { class: 'radial-map', role: 'group', 'aria-label': '원형 퀵 런처 8칸 미리보기' });
+  const picker = el('div', {
+    class: 'radial-picker',
+    hidden: 'hidden',
+    role: 'listbox',
+    'aria-label': '이 칸에 둘 모듈 고르기',
+  });
+  const center = el('div', { class: 'radial-map-center' }, [
+    el('span', { text: 'TIP' }),
+    el('span', { text: '8칸' }),
+  ]);
+  map.append(center);
+
+  const slots = [];
+  const RADIUS = 100;
+  const CX = 134;
+  const CY = 134;
+
+  const closePicker = () => {
+    picker.hidden = true;
+    slots.forEach(({ button }) => button.setAttribute('aria-expanded', 'false'));
+  };
+
+  const fillPicker = (slot) => {
+    picker.replaceChildren();
+    const current = getRadialFavorites()[slot];
+    const make = (id, label, icon) => {
+      const item = el('button', {
+        class: 'radial-pick',
+        type: 'button',
+        role: 'option',
+        'aria-selected': String((id || null) === (current || null)),
+        'data-pick': id || '',
+      }, [
+        icon ? el('span', { class: 'radial-pick-icon', html: icon }) : el('span', { class: 'radial-pick-icon' }),
+        el('span', { text: label }),
+      ]);
+      item.addEventListener('click', () => {
+        setRadialFavorite(slot, id || null);
+        toast(id ? `${slot + 1}번 칸에 ${label}을(를) 두었습니다` : `${slot + 1}번 칸을 비웠습니다`);
+        closePicker();
+        if (render) render();
+      });
+      return item;
+    };
+    picker.append(make(null, '비움', ''));
+    mods.forEach((mod) => picker.append(make(mod.id, mod.name, mod.icon || '')));
+  };
+
+  const openPicker = (slot, button) => {
+    const already = !picker.hidden && button.getAttribute('aria-expanded') === 'true';
+    closePicker();
+    if (already) return;
+    fillPicker(slot);
+    picker.hidden = false;
+    button.setAttribute('aria-expanded', 'true');
+    const first = picker.querySelector('.radial-pick');
+    if (first) first.focus({ preventScroll: true });
+  };
+
+  picker.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      closePicker();
+    }
+  });
 
   for (let slot = 0; slot < 8; slot += 1) {
-    const select = el('select', {
-      class: 'pt-input sheet-select radial-slot-select',
-      'aria-label': `${slot + 1}번 조각 모듈`,
+    const angle = (-90 + slot * 45) * (Math.PI / 180);
+    const x = CX + RADIUS * Math.cos(angle);
+    const y = CY + RADIUS * Math.sin(angle);
+    const name = nameOf(suggestions[slot]);
+    const button = el('button', {
+      class: `radial-slot${name ? '' : ' is-empty'}`,
+      type: 'button',
       'data-slot': String(slot),
-    });
-    select.append(el('option', { value: '', text: '비움' }));
-    mods.forEach((mod) => {
-      const option = el('option', { value: mod.id, text: mod.name });
-      if (suggestions[slot] === mod.id) option.selected = true;
-      select.append(option);
-    });
-    select.addEventListener('change', () => {
-      setRadialFavorite(slot, select.value || null);
-      toast(select.value ? `${slot + 1}번 조각에 ${getModule(select.value)?.name || '모듈'}을(를) 두었습니다` : `${slot + 1}번 조각을 비웠습니다`);
-    });
-    list.append(el('div', { class: 'radial-slot-row' }, [
-      el('span', { class: 'radial-slot-index', text: String(slot + 1), 'aria-hidden': 'true' }),
-      select,
-    ]));
+      'aria-expanded': 'false',
+      'aria-label': `${slot + 1}번 칸, ${name || '비어 있음'}. 눌러서 모듈 고르기`,
+      style: `left:${(x - 33).toFixed(1)}px;top:${(y - 28).toFixed(1)}px;`,
+    }, [
+      el('span', { class: 'radial-slot-num', text: String(slot + 1) }),
+      el('span', { class: 'radial-slot-name', text: name || '비움' }),
+    ]);
+    button.addEventListener('click', () => openPicker(slot, button));
+    slots.push({ button, slot });
+    map.append(button);
   }
 
   const current = getRadialShortcut();
@@ -2940,32 +3103,44 @@ function radialLauncherSection(render) {
     el('h3', { text: '원형 퀵 런처' }),
     el('p', {
       class: 'mb-note',
-      text: '단축키를 누르면 마우스 커서 자리에 8조각 원형 메뉴가 뜹니다. 조각을 누르면 그 도구가 다른 앱 전체화면 위에서 바로 열리고, 마우스가 원 밖으로 나가거나 Esc 를 누르면 닫힙니다. 어떤 앱을 쓰고 있어도 됩니다.',
+      text: '단축키를 누르면 커서 자리에 8칸 원형 메뉴가 뜹니다. 칸을 누르면 그 도구가 바로 열립니다.',
     }),
     el('div', { class: 'shortcut-row' }, [
       el('div', { class: 'shortcut-keys' }, [chip]),
       el('div', { class: 'shortcut-actions' }, [changeBtn]),
     ]),
-    el('p', { class: 'op-note', text: `기본값은 ${shortcutWords(RADIAL_SHORTCUT_DEFAULT)} 입니다. 빠른 실행 검색(${shortcutWords(getSearchShortcut())})과 모듈 단축키(${shortcutWords(getShortcutPrefix())} + 글자)와 다른 조합을 쓰세요.` }),
-    el('p', { class: 'mb-note radial-note', text: '아래 8칸이 원의 시계 방향 순서입니다. 지금 고르지 않은 칸에는 홈에 보이는 모듈이 차례로 들어갑니다.' }),
-    list,
+    el('p', { class: 'op-note', text: `기본값은 ${shortcutWords(RADIAL_SHORTCUT_DEFAULT)} 입니다.` }),
+    el('div', { class: 'radial-map-wrap' }, [map]),
+    picker,
+    el('p', {
+      class: 'mb-note radial-note',
+      text: '원의 시계 방향 순서입니다. 칸을 누르면 그 칸에 둘 모듈을 고를 수 있고, 고르지 않은 칸에는 홈에 보이는 모듈이 차례로 들어갑니다.',
+    }),
   ]);
 }
 
 function menuNotchTab(render) {
-  // v1.30.0 — ① 원형 퀵 런처 ② 노치 아일랜드 ③ 노치 숨기기 단축키 ④ 시작 화면
-  //           ⑤ 회전 방식·모듈 순서 ⑥ 닫힌 노치 ⑦ 위젯 ⑧ 캘린더 필터 ⑨ 메뉴 막대
+  // v1.37.0 — 셋으로 나눈다: ① 원형 런처 ② 노치 ③ 메뉴 막대
+  const searching = !!sheetQuery.trim();
+  const sub = sheetSubtab.menunotch || 'radial';
   const parts = [sheetNote('menunotch')];
+  if (!searching) parts.push(sheetSubtabBar('menunotch', render));
+  if (sub === 'notch' || searching) {
+    parts.push(notchSection(render));
+    parts.push(notchShortcutSection(render));
+    parts.push(notchStartViewSection(render));
+    parts.push(notchRotationSection(render));
+    parts.push(notchPillSection());
+    parts.push(notchWidgetSection(render));
+    parts.push(calendarFilterSection());
+    if (!searching) return parts;
+  }
+  if (sub === 'menubar' || searching) {
+    parts.push(menuBarSection());
+    parts.push(menubarIconsSection(render));
+    if (!searching) return parts;
+  }
   parts.push(radialLauncherSection(render));
-  parts.push(notchSection(render));
-  parts.push(notchShortcutSection(render));
-  parts.push(notchStartViewSection(render));
-  parts.push(notchRotationSection(render));
-  parts.push(notchPillSection());
-  parts.push(notchWidgetSection(render));
-  parts.push(calendarFilterSection());
-  parts.push(menuBarSection());
-  parts.push(menubarIconsSection(render));
   return parts;
 }
 
@@ -3059,47 +3234,79 @@ function calendarFilterSection() {
 
 function shortcutsTab(render) {
   if (sheetModule) return moduleTab(sheetModule, render);
+  // v1.37.0 — 두 하위 탭: 빠른 실행(검색 단축키·검색 대상·시스템 명령) / 모듈 단축키(공통 조합·지도·목록)
+  // 설정 검색 중에는 하위 탭을 넘나들며 찾을 수 있게 둘을 모두 그린다.
+  const searching = !!sheetQuery.trim();
+  const sub = sheetSubtab.shortcuts === 'module' ? 'module' : 'quick';
   const parts = [sheetNote('shortcuts')];
+  if (!searching) parts.push(sheetSubtabBar('shortcuts', render));
+  if (sub === 'module' || searching) {
+    parts.push(shortcutPrefixSection(render));
+    if (TAURI) parts.push(shortcutKeymapSection(render));
+    parts.push(moduleListSection(render));
+    if (!searching) return parts;
+  }
   parts.push(searchSection(render));
   parts.push(searchScopeSection(render));
-  parts.push(systemCommandSection(render));
-  parts.push(shortcutPrefixSection(render));
-  if (TAURI) parts.push(shortcutKeymapSection(render));
-  parts.push(moduleListSection(render));
   return parts;
 }
 
 function searchScopeSection(render) {
   const scope = getSearchScope();
-  const rows = SEARCH_SCOPE_ITEMS.filter((item) => !item.mac || TAURI).map((item) => {
+  const section = el('div', { class: 'sheet-section mb-section' }, [
+    el('h3', { text: '검색 대상' }),
+    el('p', { class: 'mb-note', text: '끄면 그 종류는 검색 결과에 아예 나오지 않습니다.' }),
+  ]);
+
+  SEARCH_SCOPE_ITEMS.filter((item) => !item.mac || TAURI).forEach((item) => {
+    const systemOn = getSearchScope().system !== false;
+    if (item.id === 'system') {
+      // v1.37.0 — 위 토글과 아래 명령 묶음을 하나로 합쳤다. 토글을 켜면 체크 목록 한 장이 펼쳐진다.
+      const box = el('div', { class: `sys-section${systemOn ? '' : ' is-off'}` });
+      const toggle = sheetSwitch(systemOn, item.label, (next) => {
+        setSearchScope('system', next);
+        toast(next ? `'${item.label}'을(를) 검색에 포함합니다` : `'${item.label}'을(를) 검색에서 뺐습니다`);
+        rerenderKeepScroll(render);
+      });
+      const card = systemCommandCard(render, systemOn);
+      box.append(
+        el('div', { class: 'mb-row' }, [
+          el('span', { class: 'mb-label' }, el('b', { text: item.label })),
+          toggle,
+        ]),
+        systemOn ? null : el('p', {
+          class: 'sheet-warn sys-off-note',
+          text: "검색 대상에서 '시스템 명령'이 꺼져 있어 아래 명령은 검색에 나오지 않습니다.",
+        }),
+        card,
+      );
+      section.append(box);
+      return;
+    }
     const toggle = sheetSwitch(scope[item.id], item.label, (next) => {
       setSearchScope(item.id, next);
       toast(next ? `'${item.label}'을(를) 검색에 포함합니다` : `'${item.label}'을(를) 검색에서 뺐습니다`);
-      // v1.34.1 — 아래 '시스템 명령' 묶음이 이 스위치를 따라 흐려지거나 살아난다.
-      if (item.id === 'system' && render) rerenderKeepScroll(render);
       // v1.15.1 — 로컬 파일 검색을 처음 켠 사람에게 무엇을 검색하는지 한 번만 알린다.
       if (item.id === 'files' && next && filesNoticePending()) {
         markFilesNoticeShown();
         toast('홈 폴더 파일 이름을 검색합니다. 찾은 경로만 열 수 있습니다', 3600);
       }
     });
-    return el('div', { class: 'mb-row' }, [
+    section.append(el('div', { class: 'mb-row' }, [
       el('span', { class: 'mb-label' }, [
         el('b', { text: item.label }),
         el('i', { class: 'notch-hint', text: item.hint }),
       ]),
       toggle,
-    ]);
+    ]));
   });
 
-  return el('div', { class: 'sheet-section mb-section' }, [
-    el('h3', { text: '검색 대상' }),
-    el('p', { class: 'mb-note', text: '끄면 그 종류는 검색 결과에 아예 나오지 않습니다.' }),
-    ...rows,
-  ]);
+  return section;
 }
 
-/** 시스템 명령 9종 — 켜고 끄고, 위험한 명령은 한 번 더 묻는다. */
+/** 시스템 명령 9종 — 켜고 끄는 체크 목록 카드 한 장. (v1.34.1 → v1.37.0)
+ *  예전 카드 9장과 명령마다 붙던 '기본은 꺼짐' 안내 4줄을 지우고, 위험한 명령만
+ *  소제목 한 줄로 묶는다. 검색 대상의 '시스템 명령'이 꺼져 있으면 잠긴다. */
 const SYSTEM_COMMAND_ROWS = [
   { id: 'lock', label: '화면 잠금', risky: false },
   { id: 'sleep', label: '잠자기', risky: false },
@@ -3112,42 +3319,26 @@ const SYSTEM_COMMAND_ROWS = [
   { id: 'logout', label: '로그아웃', risky: true },
 ];
 
-/** v1.34.1 — 검색 대상의 '시스템 명령'을 끄면 이 묶음 전체가 쓰이지 않는다(흐리게 + 잠금 + 안내).
- *  안전한 명령과 되돌릴 수 없는 명령을 소제목으로 나눈다. */
-function systemCommandSection(render) {
-  if (!TAURI) return el('div', { class: 'sheet-section mb-section' });
+function systemCommandCard(render, scopeOn) {
+  if (!TAURI) return null;
   const enabled = getSystemCommandEnabled();
-  const scopeOn = getSearchScope().system !== false;
+  const card = el('div', { class: 'sys-card', role: 'group', 'aria-label': '시스템 명령 목록' });
   const row = (command) => {
-    const toggle = sheetSwitch(enabled[command.id], command.label, (next) => {
-      setSystemCommandEnabled(command.id, next);
-      toast(`${command.label} 명령을 ${next ? '켰' : '껐'}습니다`);
-    }, { disabled: !scopeOn });
-    return el('div', { class: 'mb-row' }, [
-      el('span', { class: 'mb-label' }, [
-        el('b', { text: command.label }),
-        command.risky && !enabled[command.id]
-          ? el('i', { class: 'notch-hint', text: '기본은 꺼짐. 켜야 쓸 수 있습니다' })
-          : null,
-      ]),
-      toggle,
-    ]);
+    const input = el('input', { type: 'checkbox', 'data-command': command.id, 'aria-label': command.label });
+    input.checked = enabled[command.id];
+    input.disabled = !scopeOn;
+    input.addEventListener('change', () => {
+      setSystemCommandEnabled(command.id, input.checked);
+      toast(`${command.label} 명령을 ${input.checked ? '켰' : '껐'}습니다`);
+    });
+    return el('label', { class: 'sys-check' }, [input, el('span', { text: command.label })]);
   };
-
-  return el('div', { class: `sheet-section mb-section sys-section${scopeOn ? '' : ' is-off'}` }, [
-    el('h3', { text: '시스템 명령' }),
-    el('p', {
-      class: 'mb-note',
-      text: '검색창에서 화면 잠금이나 잠자기, 다크 모드 같은 macOS 명령을 바로 실행합니다.',
-    }),
-    scopeOn ? null : el('p', {
-      class: 'sheet-warn sys-off-note',
-      text: "위 검색 대상에서 '시스템 명령'이 꺼져 있어 아래 명령은 검색에 나오지 않습니다.",
-    }),
-    ...SYSTEM_COMMAND_ROWS.filter((command) => !command.risky).map(row),
-    el('p', { class: 'sheet-subhead', text: '되돌릴 수 없는 명령 · 켜도 실행 전에 macOS 가 한 번 더 묻습니다' }),
+  card.append(...SYSTEM_COMMAND_ROWS.filter((command) => !command.risky).map(row));
+  card.append(
+    el('p', { class: 'sys-check-title', text: '되돌릴 수 없는 명령 · 실행 전에 macOS 가 한 번 더 확인합니다' }),
     ...SYSTEM_COMMAND_ROWS.filter((command) => command.risky).map(row),
-  ]);
+  );
+  return card;
 }
 
 /* ------------------------------ 모듈 탭 ------------------------------ */
@@ -3213,13 +3404,8 @@ function moduleListSection(render) {
       const actions = actionsFor(mod.id);
       // v1.34.1 — 동작이 하나뿐인 모듈은 목록에서 바로 단축키를 정한다(들어갔다 나올 필요 없이).
       const inline = TAURI && mod.id !== 'window-snap' && actions.length === 1;
-      const badge = !inline && keys.length
-        ? el('kbd', {
-          class: 'shortcut-chip module-shortcut',
-          text: `${prettyShortcut(keys[0])}${keys.length > 1 ? ` +${keys.length - 1}` : ''}`,
-          title: keys.map((key) => shortcutWords(key)).join(', '),
-        })
-        : null;
+      const badge = !inline ? moduleShortcutChips(keys) : null;
+      // v1.37.0 — › 는 줄 맨 끝에 고정한다(안쪽 칩이 생겨도 자리가 흔들리지 않게).
       const row = el('button', { class: 'sheet-module-row', type: 'button', 'aria-label': `${mod.name} 설정 열기` }, [
         el('span', { class: 'sheet-module-icon', html: mod.icon || '' }),
         el('span', { class: 'sheet-module-text' }, [
@@ -3227,16 +3413,17 @@ function moduleListSection(render) {
           el('span', { text: mod.subtitle || '' }),
         ]),
         badge,
-        el('span', { class: 'sheet-menu-arrow', text: '›', 'aria-hidden': 'true' }),
       ]);
       row.addEventListener('click', () => {
         stopShortcutCapture();
         sheetModule = mod.id;
+        sheetSubtab.shortcuts = 'module';
         render();
       });
       list.append(el('div', { class: `sheet-module-line${inline ? ' has-keys' : ''}`, 'data-module-id': mod.id }, [
         row,
         inline ? shortcutKeys(actions[0], mod.name, render, suggestions[actions[0].key] || '') : null,
+        el('span', { class: 'sheet-menu-arrow sheet-line-arrow', text: '›', 'aria-hidden': 'true' }),
       ]));
     });
   };
@@ -3255,7 +3442,7 @@ function moduleListSection(render) {
   const box = el('div', { class: 'sheet-section sheet-module-section' }, [
     el('h3', { text: '모듈 단축키' }),
     el('p', {
-      class: 'mb-note',
+      class: 'mb-note module-list-note',
       text: TAURI
         ? '[정하기]를 누르고 글자 키를 누르면 바로 등록됩니다. 한글 입력 상태여도 됩니다. 모듈 이름을 누르면 그 모듈의 세부 옵션이 열립니다.'
         : '모듈 이름을 누르면 그 모듈의 세부 옵션이 열립니다.',
@@ -3275,6 +3462,29 @@ function moduleShortcutKeys(moduleId) {
     .filter(Boolean);
 }
 
+/** 모듈 목록 오른쪽 칩 — 여러 개면 나란히, 자리가 모자라면 +N 을 마우스 올리면 보여 준다. */
+function moduleShortcutChips(keys) {
+  if (!keys.length) return null;
+  const holder = el('span', { class: 'module-chips' });
+  const shown = keys.slice(0, 2);
+  const rest = keys.slice(2);
+  shown.forEach((key) => holder.append(el('kbd', {
+    class: 'shortcut-chip module-shortcut',
+    text: prettyShortcut(key),
+    title: shortcutWords(key),
+  })));
+  if (rest.length) {
+    const words = rest.map((key) => shortcutWords(key)).join(', ');
+    holder.append(el('kbd', {
+      class: 'shortcut-chip module-shortcut module-chips-more',
+      text: `+${rest.length}`,
+      title: words,
+      'aria-label': words,
+    }));
+  }
+  return holder;
+}
+
 /** 모듈 탭 맨 위 — 모든 모듈 단축키의 공통 조합 하나(v1.15.0). */
 function shortcutPrefixSection(render) {
   const prefix = getShortcutPrefix();
@@ -3282,8 +3492,9 @@ function shortcutPrefixSection(render) {
     class: 'pt-input sheet-select shortcut-prefix-select',
     'aria-label': '모듈 단축키 공통 조합',
   });
-  SHORTCUT_PREFIXES.forEach(({ id, label, short }) => {
-    const option = el('option', { value: id, text: `${short}  ${label}` });
+  SHORTCUT_PREFIXES.forEach(({ id, short }) => {
+    // v1.37.0 — Mac 기호만 보여 준다(아래 한 줄이 무슨 키인지 알려 준다).
+    const option = el('option', { value: id, text: short });
     if (id === prefix) option.selected = true;
     select.append(option);
   });
@@ -3325,6 +3536,7 @@ function shortcutPrefixSection(render) {
       select,
     ]),
     note ? el('p', { class: 'sheet-warn prefix-warn', text: note }) : null,
+    el('p', { class: 'op-note prefix-legend', text: '⌃ Control · ⌥ Option · ⇧ Shift · ⌘ Command' }),
   ]);
 }
 
@@ -3357,8 +3569,8 @@ function snapShortcutSection(render) {
     class: 'pt-input sheet-select snap-prefix-select',
     'aria-label': '창 분할 전용 조합',
   });
-  SNAP_PREFIXES.forEach(({ id, label, short }) => {
-    const option = el('option', { value: id, text: `${short}  ${label}` });
+  SNAP_PREFIXES.forEach(({ id, short }) => {
+    const option = el('option', { value: id, text: short });
     if (id === prefix) option.selected = true;
     select.append(option);
   });
@@ -3511,6 +3723,7 @@ function moduleTab(moduleId, render) {
   back.addEventListener('click', () => {
     stopShortcutCapture();
     sheetModule = null;
+    sheetSubtab.shortcuts = 'module';
     render();
   });
 
@@ -3724,6 +3937,9 @@ function shortcutKeys(action, label, render, suggestion = '') {
       stopShortcutCapture();
       if (await applyShortcutLetter(action, suggestion, label)) rerenderKeepScroll(render);
     });
+  } else {
+    // v1.37.0 — 추천이 없어도 그 자리 폭을 비워 둔다(칩이 좌우로 튀지 않게).
+    suggest = el('span', { class: 'shortcut-blank', 'aria-hidden': 'true' });
   }
 
   let clear = null;
@@ -3886,6 +4102,7 @@ function openSheet(tab = 'general', moduleId = null) {
   // '바로가기'가 아닌 탭으로 가면 모듈 하위 화면은 접는다(웹에서 바로가기를 부르면 일반 탭이 된다).
   const nextTab = normalizeSheetTab(tab);
   const nextModule = nextTab === 'shortcuts' ? moduleId : null;
+  if (nextModule) sheetSubtab.shortcuts = 'module';
   if (sheet) {
     sheetTab = nextTab;
     sheetModule = nextModule || (nextTab === 'shortcuts' ? sheetModule : null);
@@ -3933,7 +4150,21 @@ function openSheet(tab = 'general', moduleId = null) {
           value: sheetQuery,
         });
         search.addEventListener('input', () => {
+          const wasEmpty = !sheetQuery.trim();
           sheetQuery = search.value;
+          const nowEmpty = !sheetQuery.trim();
+          // v1.37.0 — 바로가기·메뉴·노치 탭은 하위 탭이 있다. 검색을 시작하거나 지우면
+          //   두 하위 탭을 모두(또는 원래대로) 그리기 위해 한 번 다시 그린다.
+          if (wasEmpty !== nowEmpty && (sheetTab === 'shortcuts' || sheetTab === 'menunotch')) {
+            render();
+            const next = document.querySelector('.sheet-search-input');
+            if (next) {
+              next.focus({ preventScroll: true });
+              const end = next.value.length;
+              next.setSelectionRange(end, end);
+            }
+            return;
+          }
           applySheetSearch();
         });
         search.addEventListener('keydown', (event) => {
@@ -4415,6 +4646,11 @@ function dataSection() {
     el('p', {
       class: 'mb-note',
       text: '파일과 글자는 기기 안에서만 처리하고 어디로도 보내지 않습니다. 환율, 주소, 배송 조회만 인터넷을 씁니다.',
+    }),
+    // v1.37.0 — 모듈 화면마다 있던 '이 기기에만 저장됩니다'를 여기 한 번으로 모은다.
+    el('p', {
+      class: 'mb-note data-store-note',
+      text: '설정·기록·최근 파일은 이 기기(브라우저)에만 저장되고 서버로 보내지 않습니다.',
     }),
     el('div', { class: 'mb-row' }, [
       el('span', { class: 'mb-label' }, [

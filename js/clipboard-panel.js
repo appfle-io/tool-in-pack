@@ -152,7 +152,9 @@ function render() {
     });
 
     row.append(kind, ...(thumb ? [thumb] : []), main, pin);
-    row.addEventListener('click', () => { active = index; copyItem(item); });
+    // v1.37.0 — 마우스로 눌러도 Enter 와 같게 동작한다(복사 → 패널 숨기기 → 바로 붙여넣기).
+    //   핀 버튼은 stopPropagation 으로 그대로 고정만 토글한다.
+    row.addEventListener('click', () => { active = index; pasteItem(item); });
     row.addEventListener('mousemove', () => {
       if (active === index) return;
       active = index;

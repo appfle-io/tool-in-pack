@@ -44,10 +44,10 @@ function mount(root, ctx) {
 
   root.innerHTML = `
     <section class="addr">
-      <div class="addr-tabs" role="tablist" aria-label="주소 종류">
-        <button class="addr-tab is-on" type="button" role="tab" aria-selected="true" data-tab="kr">한국 주소</button>
-        <button class="addr-tab" type="button" role="tab" aria-selected="false" data-tab="world">해외 주소</button>
-        <button class="addr-tab" type="button" role="tab" aria-selected="false" data-tab="en">영문 변환</button>
+      <div class="tip-tabs addr-tabs" role="tablist" aria-label="주소 종류">
+        <button class="tip-tab addr-tab" type="button" role="tab" aria-selected="true" data-tab="kr">한국 주소</button>
+        <button class="tip-tab addr-tab" type="button" role="tab" aria-selected="false" data-tab="world">해외 주소</button>
+        <button class="tip-tab addr-tab" type="button" role="tab" aria-selected="false" data-tab="en">영문 변환</button>
       </div>
 
       <div class="addr-pane" data-pane="kr">
@@ -115,6 +115,7 @@ function mount(root, ctx) {
       const on = tab.dataset.tab === id;
       tab.classList.toggle('is-on', on);
       tab.setAttribute('aria-selected', String(on));
+      tab.tabIndex = on ? 0 : -1;
     });
     root.querySelectorAll('.addr-pane').forEach((pane) => {
       pane.hidden = pane.dataset.pane !== id;

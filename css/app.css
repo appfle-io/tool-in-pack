@@ -302,6 +302,51 @@ button { font: inherit; color: inherit; }
 }
 .module-screen.is-form { max-width: 760px; }
 .module-screen.is-studio { max-width: 1280px; }
+/* v1.37.0 — 폼형 모듈은 제목줄도 본문과 같은 760px 에 맞춘다(탭·본문과 폭이 어긋나지 않게). */
+.screen-bar.is-form { max-width: 760px; }
+
+/* ---------- 모듈 탭 한 모양 (v1.37.0) ----------
+   addr · pt · ve · v16 · tt · fc · uc · mdx 여덟 묶음이 모두 이 스타일 하나를 쓴다.
+   선택된 탭은 진한 초록(accent) + 흰 글자, 높이 36px, radius 7px, 13px/600.
+   폭은 내용만큼(왼쪽 정렬)이고, 넘치면(보통 5개 이상) 가로로 스크롤한다 — 390px 안전망. */
+.tip-tabs {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  align-self: stretch;
+  max-width: 100%;
+}
+.tip-tabs::-webkit-scrollbar { display: none; }
+.tip-tabs.is-many { scroll-behavior: smooth; }
+.tip-tab {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.tip-tab:hover:not([aria-selected='true']):not([aria-checked='true']) { color: var(--text); }
+.tip-tab[aria-selected='true'],
+.tip-tab[aria-checked='true'] { background: var(--accent); color: var(--accent-text); }
+.tip-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tip-tab:disabled { opacity: 0.55; cursor: default; }
 
 /* ---------- module list ---------- */
 
@@ -513,13 +558,15 @@ button { font: inherit; color: inherit; }
   color: var(--muted-2);
 }
 
-/* v1.31.0 — 파일을 받는 모든 모듈의 빈 상태 높은 점선 드롭존 한 모양. */
+/* v1.31.0 — 파일을 받는 모든 모듈의 빈 상태 높은 점선 드롭존 한 모양.
+   v1.37.0 — 높이를 줄인다(예전 36px 여백 → 20px, 아이콘 48 → 38). 첫 화면이 접힌 채로도
+   최근 파일까지 한 눈에 보이게. */
 .dz {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 12px;
-  padding: 36px 18px;
+  gap: 7px;
+  padding: 16px 14px;
   border: 1.5px dashed var(--line-strong);
   border-radius: var(--radius);
   background: var(--card);
@@ -532,16 +579,98 @@ button { font: inherit; color: inherit; }
 .dz .dz-icon {
   display: grid;
   place-items: center;
-  width: 48px;
-  height: 48px;
-  border-radius: var(--radius);
+  width: 38px;
+  height: 38px;
+  border-radius: var(--radius-sm);
   background: var(--accent-soft);
   color: var(--accent-ink);
 }
-.dz .dz-icon svg { width: 24px; height: 24px; }
-.dz .dz-title { margin: 0; font-size: 14px; font-weight: 650; color: var(--text); }
-.dz .dz-hint { margin: 0; max-width: 34em; font-size: 12px; line-height: 1.55; color: var(--muted-2); }
+.dz .dz-icon svg { width: 20px; height: 20px; }
+.dz .dz-title { margin: 0; font-size: 13.5px; font-weight: 650; color: var(--text); }
+.dz .dz-hint { margin: 0; max-width: 34em; font-size: 12px; line-height: 1.5; color: var(--muted-2); }
 .dz .dz-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+
+/* v1.37.0 — 드롭존 아래 최근 파일 한 줄(js/recent.js). 콤팩트하게 이름만 보여 준다. */
+.dz-recent {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 2px 0;
+  font-size: 12px;
+  color: var(--muted-2);
+}
+.dz-recent::-webkit-scrollbar { display: none; }
+.dz-recent[hidden] { display: none; }
+.dz-recent-label { flex: none; }
+.dz-recent-label { font-weight: 600; color: var(--muted); }
+.dz-recent-item {
+  max-width: 56vw;
+  flex: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.dz-recent-item:hover { border-color: var(--line-strong); }
+
+/* v1.37.0 — 원리 설명은 ⓘ 로 접는다(화면 글자 줄이기). 눌러도 되고 마우스를 올려도 보인다. */
+.info-tip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 17px;
+  height: 17px;
+  margin-left: 4px;
+  border-radius: 50%;
+  border: 1px solid var(--line-strong);
+  background: var(--card);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: help;
+  position: relative;
+  vertical-align: middle;
+  flex: none;
+}
+.info-tip:hover, .info-tip:focus-visible { border-color: var(--accent); color: var(--accent-ink); outline: none; }
+.info-tip::after {
+  content: attr(data-tip);
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: min(260px, 70vw);
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: #1C1C1E;
+  color: #FFFFFF;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.5;
+  letter-spacing: 0;
+  white-space: normal;
+  text-align: left;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.12s ease;
+  z-index: 40;
+  pointer-events: none;
+}
+.info-tip:hover::after, .info-tip:focus-visible::after { opacity: 1; visibility: visible; }
+:root[data-theme='dark'] .info-tip::after { background: #F2F2F5; color: #14141A; }
 .primary-btn {
   display: inline-flex;
   align-items: center;
@@ -807,7 +936,10 @@ button { font: inherit; color: inherit; }
   font-weight: 600;
   cursor: pointer;
 }
-.ic-seg[aria-checked='true'] {
+/* v1.37.0 — 녹음·타자 변환·OCR 은 role=tab 이라 aria-selected 를 쓴다.
+   aria-checked 만 칠하던 예전 규칙 때문에 선택된 모드가 초록으로 보이지 않았다. 양쪽 다 칠한다. */
+.ic-seg[aria-checked='true'],
+.ic-seg[aria-selected='true'] {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--accent-text);
@@ -1059,40 +1191,37 @@ button { font: inherit; color: inherit; }
 /* ---------- pdf-tools ---------- */
 
 .pt { display: flex; flex-direction: column; gap: 10px; }
-.pt-modes { align-self: flex-start; }
 .pt-pane { display: flex; flex-direction: column; gap: 10px; }
 .pt-pane[hidden], .pt-merge-wrap[hidden] { display: none; }
 
-/* v1.31.0 — PDF 도구 상단 탭(합치기·추출 / 사진→PDF / 서명·도장) */
-.pt-tabs {
-  display: flex;
-  gap: 3px;
-  padding: 3px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--card);
-}
-.pt-tab {
-  flex: 1 1 0;
-  min-height: 40px;
-  padding: 0 8px;
+/* v1.37.0 — 상단 탭 아래의 합치기/페이지 추출은 탭이 아니라 라디오 선택이다.
+   동그라미 표시가 붙어 탭(.tip-tab)과 한눈에 구분된다. */
+.pt-modes { align-items: center; align-self: flex-start; flex-wrap: nowrap; gap: 10px; }
+.pt-modes-label { font-size: 12px; font-weight: 600; color: var(--muted); }
+.ic-segment.is-radio { gap: 2px; }
+.ic-seg.is-radio {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   border: 0;
-  border-radius: 7px;
   background: transparent;
-  color: var(--muted);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 650;
-  white-space: nowrap;
-  cursor: pointer;
+  padding: 0 8px;
 }
-.pt-tab[aria-selected='true'] { background: var(--accent); color: var(--accent-text); }
-.pt-modes .ic-seg[aria-pressed='true'] {
-  background: var(--accent-soft);
+.ic-seg.is-radio::before {
+  content: '';
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 1.5px solid var(--line-strong);
+  background: var(--card);
+  flex: none;
+}
+.ic-seg.is-radio[aria-checked='true'] { background: transparent; color: var(--text); font-weight: 650; }
+.ic-seg.is-radio[aria-checked='true']::before {
   border-color: var(--accent);
-  color: var(--accent-ink);
-  font-weight: 650;
+  background: radial-gradient(circle, var(--accent) 0 4px, var(--card) 4.5px 100%);
 }
+.pt-modes .ic-seg[aria-checked='true'] { background: transparent; }
 
 /* 서명 · 도장 */
 .pt-sign-tabs { display: flex; gap: 4px; }
@@ -1707,31 +1836,7 @@ button { font: inherit; color: inherit; }
 .v16 { display: flex; flex-direction: column; gap: 10px; }
 .v16-panel { display: flex; flex-direction: column; gap: 10px; }
 
-.v16-tabs {
-  display: flex;
-  gap: 4px;
-  padding: 4px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--card);
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.v16-tabs::-webkit-scrollbar { display: none; }
-.v16-tab {
-  flex: none;
-  height: 30px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--muted);
-  font-size: 12.5px;
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.v16-tab[aria-selected='true'] { background: var(--accent); color: var(--accent-text); }
+/* v1.37.0 — v16 탭 모양은 공용 .tip-tabs/.tip-tab 으로 옮겼다. */
 
 .v16-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .v16-label { font-size: 12px; font-weight: 650; color: var(--muted); }
@@ -1864,7 +1969,6 @@ button { font: inherit; color: inherit; }
 /* v1.31.0 — 텍스트 도구(글자 수 세기 + 비교·줄 정리) */
 .tt { display: flex; flex-direction: column; gap: 10px; }
 .tt-tabs { position: sticky; top: 0; z-index: 2; }
-.tt-tab { flex: 1 1 0; min-height: 44px; font-size: 13px; }
 .tt-panel { display: flex; flex-direction: column; gap: 10px; }
 .tt-panel[hidden] { display: none; }
 .tt-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
@@ -2203,28 +2307,7 @@ mark.rx-hit {
 /* ---------- file-compress ---------- */
 
 .fc { display: flex; flex-direction: column; gap: 10px; }
-.fc-tabs {
-  display: flex;
-  gap: 4px;
-  padding: 4px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--line);
-  background: var(--card);
-}
-.fc-tab {
-  flex: 1;
-  height: 32px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--muted);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 650;
-  cursor: pointer;
-}
-.fc-tab[aria-selected='true'] { background: var(--accent-soft); color: var(--accent-ink); }
-:root[data-theme='dark'] .fc-tab[aria-selected='true'] { color: var(--accent-strong); }
+/* v1.37.0 — fc 탭은 공용 .tip-tabs/.tip-tab 을 쓴다. */
 .fc-pane { display: flex; flex-direction: column; gap: 10px; }
 .fc-pane[hidden] { display: none; }
 .fc-drop { padding: 22px 14px; cursor: pointer; }
@@ -2422,28 +2505,7 @@ mark.rx-hit {
 .mdx-s { text-decoration: line-through; }
 .mdx-filebar { display: flex; gap: 6px; flex-wrap: wrap; }
 .mdx-filebar .ghost-btn { height: 32px; padding: 0 12px; font-size: 12.5px; }
-.mdx-tabs {
-  display: flex;
-  gap: 4px;
-  padding: 4px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--line);
-  background: var(--card);
-}
-.mdx-tab {
-  flex: 1;
-  height: 30px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--muted);
-  font: inherit;
-  font-size: 12.5px;
-  font-weight: 650;
-  cursor: pointer;
-}
-.mdx-tab[aria-selected='true'] { background: var(--accent-soft); color: var(--accent-ink); }
-:root[data-theme='dark'] .mdx-tab[aria-selected='true'] { color: var(--accent-strong); }
+/* v1.37.0 — mdx 탭은 공용 .tip-tabs/.tip-tab 을 쓴다. */
 .mdx-grid { display: flex; flex-direction: column; gap: 8px; }
 .mdx-pane { display: flex; flex-direction: column; min-width: 0; }
 .mdx[data-mode='edit'] .mdx-preview-wrap { display: none; }
@@ -2547,28 +2609,7 @@ mark.rx-hit {
 /* ---------- unit-converter ---------- */
 
 .uc { display: flex; flex-direction: column; gap: 10px; }
-.uc-cats {
-  display: flex;
-  gap: 4px;
-  overflow-x: auto;
-  padding-bottom: 2px;
-  scrollbar-width: none;
-}
-.uc-cats::-webkit-scrollbar { display: none; }
-.uc-cat {
-  flex: none;
-  height: 32px;
-  padding: 0 13px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--line);
-  background: var(--card);
-  color: var(--muted);
-  font: inherit;
-  font-size: 12.5px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.uc-cat[aria-checked='true'] { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+/* v1.37.0 — 단위 종류 탭도 공용 .tip-tabs/.tip-tab 을 쓴다. */
 .uc-input-card {
   display: flex;
   align-items: center;
@@ -3699,32 +3740,8 @@ body.is-dragging .module-card:not(.is-dragging) { cursor: grabbing; }
   margin: 0 auto;
 }
 
-.addr-tabs {
-  display: inline-flex;
-  gap: 4px;
-  padding: 3px;
-  border-radius: 10px;
-  background: var(--card-2);
-  border: 1px solid var(--line);
-  align-self: flex-start;
-}
-.addr-tab {
-  height: 30px;
-  padding: 0 14px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--muted);
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
-}
-.addr-tab.is-on {
-  background: var(--card);
-  color: var(--text);
-  font-weight: 650;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
-}
+/* v1.37.0 — addr 탭은 공용 .tip-tabs/.tip-tab 을 쓴다(내용 폭, 왼쪽 정렬). */
+.addr-tabs { align-self: flex-start; }
 
 .addr-pane { display: flex; flex-direction: column; gap: 10px; }
 .addr-note { margin: 0; font-size: 12.5px; line-height: 1.6; color: var(--muted); }
@@ -5159,7 +5176,6 @@ body.is-file-drag::after {
 @media (max-width: 640px) {
   .home-file-start { height: 44px; }
   .drop-item { min-height: 52px; }
-  .v16-tab { height: 44px; }
   .sheet-reset { min-height: 44px; }
   .sa-color { width: 32px; height: 32px; }
   .ct-pal-swatch { width: 40px; height: 40px; }
@@ -6079,36 +6095,8 @@ body.is-file-drag::after {
   overflow: hidden;
 }
 
-.ve-tabs {
-  display: flex;
-  gap: 2px;
-  padding: 6px;
-  border-bottom: 1px solid var(--line);
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.ve-tabs::-webkit-scrollbar { display: none; }
-
-/* v1.25.0 — 도구 탭 7개(모자이크·스티커 추가)는 두 줄로 접어 보여 준다. */
-.ve-tabs { flex-wrap: wrap; overflow: visible; }
-
-.ve-tab {
-  flex: 1 1 21%;
-  min-width: 0;
-  padding: 8px 2px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--muted);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.ve-tab:hover { background: var(--card-2); }
-.ve-tab.is-on { background: var(--accent-soft); color: var(--accent-ink); font-weight: 600; }
+/* v1.37.0 — 도구 탭 7개도 공용 .tip-tabs 로 한 줄 가로 스크롤한다(두 줄로 접지 않는다). */
+.ve-tabs { border-bottom: 0; }
 
 .ve-tab-body { flex: 1; min-height: 0; overflow-y: auto; padding: 10px; }
 
@@ -8729,9 +8717,10 @@ body.is-drop-open { overflow: hidden; }
   height: 30px;
   padding: 0 10px;
   border-radius: 8px;
-  border: 1px dashed var(--line-strong);
-  background: var(--card);
-  color: var(--muted);
+  /* v1.37.0 — 점선 '정하기'는 일반 보조 버튼 모양으로(눌러서 정한다는 안내는 설명 글이 한다). */
+  border: 1px solid var(--line);
+  background: var(--card-2);
+  color: var(--text);
   font: inherit;
   font-size: 12.5px;
   font-weight: 600;
@@ -8739,7 +8728,8 @@ body.is-drop-open { overflow: hidden; }
   cursor: pointer;
   white-space: nowrap;
 }
-.shortcut-capture.is-set { border-style: solid; color: var(--text); background: var(--card-2); }
+.shortcut-capture:hover { border-color: var(--line-strong); background: var(--card); }
+.shortcut-capture.is-set { border-color: var(--line-strong); color: var(--text); background: var(--card-2); }
 .shortcut-capture.is-warn { border-color: var(--warn); }
 .shortcut-capture.is-capturing {
   border-style: solid;
@@ -8770,6 +8760,11 @@ body.is-drop-open { overflow: hidden; }
 .sheet-module-line { display: flex; align-items: center; gap: 6px; }
 .sheet-module-line .sheet-module-row { flex: 1; min-width: 0; }
 .sheet-module-line[hidden] { display: none; }
+/* v1.37.0 — › 는 줄 맨 끝 고정, 추천 단축키 빈 자리는 폭을 잃지 않는다. */
+.sheet-line-arrow { flex: none; width: 12px; text-align: center; color: var(--muted-2); }
+.shortcut-blank { flex: none; width: 52px; }
+.module-list-note { font-size: 12px; }
+.module-chips { max-width: 40%; overflow: hidden; }
 
 /* 단축키 지도 */
 .km { display: flex; flex-direction: column; gap: 4px; }
@@ -8974,11 +8969,164 @@ body.is-drop-open { overflow: hidden; }
 /* ⇄ 교체 단추 — 글자 대신 아이콘(글꼴에 따라 깨지지 않게) */
 .tr-swap svg { width: 20px; height: 20px; display: block; margin: 0 auto; }
 
-/* 설정 탭이 다섯 개가 되면서(v1.36.0) 390px 에서 마지막 탭이 잘렸다 — 좁은 화면은 두 줄로 접는다. */
+/* v1.37.0 — 좁은 화면(390px)에서도 설정 탭은 3+2 로 줄바꿔이지 않고 한 줄 가로 스크롤한다. */
 @media (max-width: 640px) {
-  .sheet-pane .sheet-tabs { flex-wrap: wrap; overflow-x: visible; }
-  .sheet-pane .sheet-tab { flex: 1 1 calc(33.333% - 6px); padding: 0 8px; }
+  .sheet-pane .sheet-tabs { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; gap: 2px; padding: 3px; }
+  .sheet-pane .sheet-tab { flex: 0 0 auto; padding: 0 7px; }
 }
+
+/* v1.37.0 — 바로가기(빠른 실행 / 모듈 단축키) · 메뉴·노치(원형 런처 / 노치 / 메뉴 막대) 하위 탭 */
+.sheet-subtabs {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 2px;
+  margin: 0 0 12px;
+  padding: 2px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--card-2);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.sheet-subtabs::-webkit-scrollbar { display: none; }
+.sheet-subtab {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.sheet-subtab[aria-selected='true'] { background: var(--card); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08); }
+.sheet-subtab:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* v1.37.0 — 시스템 명령 체크 목록(카드 한 장) */
+.sys-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 4px 0 0;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+}
+.sys-card[hidden] { display: none; }
+.sys-check {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 34px;
+  padding: 2px 0;
+  font-size: 13px;
+  color: var(--text);
+  cursor: pointer;
+}
+.sys-check input { flex: none; width: 16px; height: 16px; accent-color: var(--accent); }
+.sys-check-title { margin: 8px 0 2px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.sys-check-title:first-child { margin-top: 2px; }
+.sys-section.is-off .sys-card { opacity: 0.55; }
+.sys-section.is-off .sys-check { cursor: default; }
+
+/* v1.37.0 — 원형 런처 미리보기: 원의 여덜 칸을 눌러 모듈을 고른다. */
+.radial-map-wrap { display: flex; justify-content: center; padding: 4px 0 8px; }
+.radial-map {
+  position: relative;
+  width: 268px;
+  height: 268px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--card);
+}
+.radial-map-center {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 74px;
+  height: 74px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  gap: 2px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+  line-height: 1.3;
+}
+.radial-slot {
+  position: absolute;
+  width: 66px;
+  height: 56px;
+  padding: 3px 4px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: center;
+  cursor: pointer;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+.radial-slot:hover { border-color: var(--accent); }
+.radial-slot[aria-expanded='true'] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-ink); }
+.radial-slot .radial-slot-num { font-size: 12px; font-weight: 700; color: var(--muted); }
+.radial-slot .radial-slot-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.radial-slot.is-empty .radial-slot-name { color: var(--muted-2); font-weight: 500; }
+
+.radial-picker {
+  width: 100%;
+  max-height: 240px;
+  overflow-y: auto;
+  margin: 0 auto 4px;
+  padding: 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--card);
+}
+.radial-picker[hidden] { display: none; }
+.radial-pick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 34px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.radial-pick:hover, .radial-pick:focus-visible { background: var(--card-2); outline: none; }
+.radial-pick[aria-selected='true'] { background: var(--accent-soft); color: var(--accent-ink); font-weight: 650; }
+.radial-pick-icon { flex: none; display: grid; place-items: center; width: 18px; height: 18px; color: var(--accent-ink); }
+.radial-pick-icon svg { width: 15px; height: 15px; }
+
+/* v1.37.0 — 모듈 목록의 단축키 칩 여러 개 + 자리 부족 시 +N */
+.module-chips { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.module-chips .shortcut-chip { font-size: 12px; }
+.module-chips-more { cursor: help; }
 
 /* --------------------- v1.36.1 — 한글 자소 복구 · 안깨짐 ZIP --------------------- */
 /* 세 묶음(글자 · 파일 이름 · ZIP)을 카드처럼 나눈다. 좁은 화면은 그대로 위아래로 쌓인다. */

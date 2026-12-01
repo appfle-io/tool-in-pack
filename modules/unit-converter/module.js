@@ -194,7 +194,7 @@ const module = {
 
     root.innerHTML = `
       <div class="uc">
-        <div class="uc-cats" id="uc-cats" role="tablist" aria-label="단위 종류"></div>
+        <div class="tip-tabs uc-cats" id="uc-cats" role="tablist" aria-label="단위 종류"></div>
 
         <section class="uc-input-card">
           <label class="uc-amount-wrap">
@@ -222,10 +222,11 @@ const module = {
 
     function renderCats() {
       catsEl.innerHTML = '';
+      catsEl.classList.toggle('is-many', CATEGORIES.length > 4);
       CATEGORIES.forEach((cat) => {
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = 'uc-cat';
+        btn.className = 'tip-tab uc-cat';
         btn.setAttribute('role', 'tab');
         btn.setAttribute('aria-checked', String(cat.id === state.category));
         btn.setAttribute('aria-selected', String(cat.id === state.category));

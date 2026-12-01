@@ -177,7 +177,7 @@ const module = {
 
     root.innerHTML = `
       <div class="v16 dc">
-        <div class="v16-tabs" role="tablist" aria-label="날짜 계산 종류" id="dc-tabs"></div>
+        <div class="tip-tabs v16-tabs" role="tablist" aria-label="날짜 계산 종류" id="dc-tabs"></div>
 
         <section class="v16-panel" id="dc-p-dday" role="tabpanel" aria-label="D-day">
           <div class="v16-field">
@@ -279,10 +279,12 @@ const module = {
       if (id === 'work') paintWork();
     }
 
+    // v1.37.0 — 네 개까지는 내용 폭, 다섯 개부터는 한 줄 가로 스크롤.
+    tabBar.classList.toggle('is-many', TABS.length > 4);
     TABS.forEach((tab) => {
       const button = document.createElement('button');
       button.type = 'button';
-      button.className = 'v16-tab';
+      button.className = 'tip-tab v16-tab';
       button.dataset.tab = tab.id;
       button.textContent = tab.label;
       button.setAttribute('role', 'tab');

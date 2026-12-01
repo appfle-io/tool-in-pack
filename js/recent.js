@@ -61,3 +61,47 @@ export function recentRank(id) {
   const index = read().indexOf(id);
   return index < 0 ? Number.MAX_SAFE_INTEGER : index;
 }
+
+/* ---------------- 최근 파일 (v1.37.0) --------------
+ * 파일을 받는 모듈의 드롭존 아래에 콤팩트하게 보여 준다. 이름·크기·시각만 남기고
+ * 파일 내용은 저장하지 않는다(어디로도 나가지 않고, 기기를 떠나지 않는다).
+ */
+const FILES_KEY = 'tip.recentFiles.v1';
+const FILES_PER_MODULE = 5;
+
+function readFiles() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(FILES_KEY) || 'null');
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+/** 파일을 받은 모듈의 최근 파일로 남긴다 — 같은 이름은 맨 앞으로(내용은 저장하지 않는다). */
+export function recordRecentFile(moduleId, file) {
+  const id = String(moduleId || '').trim();
+  const name = String((file && file.name) || '').trim();
+  if (!id || !name) return [];
+  const all = readFiles();
+  const list = Array.isArray(all[id]) ? all[id] : [];
+  const entry = { name: name.slice(0, 120), size: Number(file.size) || 0, at: Date.now() };
+  const next = [entry, ...list.filter((item) => item.name !== entry.name)].slice(0, FILES_PER_MODULE);
+  all[id] = next;
+  try {
+    localStorage.setItem(FILES_KEY, JSON.stringify(all));
+  } catch { /* 저장하지 못하면 이번에만 보인다 */ }
+  return next;
+}
+
+/** 그 모듈에서 최근에 받은 파일 — 최신순. */
+export function recentFiles(moduleId, limit = 3) {
+  const list = readFiles()[String(moduleId || '')];
+  return Array.isArray(list) ? list.slice(0, Math.max(0, limit)) : [];
+}
+
+export function clearRecentFiles() {
+  try {
+    localStorage.removeItem(FILES_KEY);
+  } catch { /* 지우지 못해도 잡은 일은 없다 */ }
+}

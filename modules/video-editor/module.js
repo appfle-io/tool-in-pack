@@ -581,7 +581,7 @@ const module = {
 
     const shell = el('div', { class: 've' });
     const noticeHost = el('div', { class: 've-notice-host' });
-    const leftTabBar = el('div', { class: 've-tabs', role: 'tablist', 'aria-label': '편집 도구' });
+    const leftTabBar = el('div', { class: 'tip-tabs ve-tabs', role: 'tablist', 'aria-label': '편집 도구' });
     const leftBody = el('div', { class: 've-tab-body' });
     const leftPanel = el('aside', { class: 've-left' }, [leftTabBar, leftBody]);
 
@@ -2463,10 +2463,12 @@ const module = {
 
     function renderTabs() {
       leftTabBar.innerHTML = '';
+      // v1.37.0 — 일곱 탭은 접지 않고 한 줄로 스크롤한다.
+      leftTabBar.classList.toggle('is-many', TAB_LABELS.length > 4);
       TAB_LABELS.forEach((tab) => {
         const on = state.tab === tab.id;
         const button = el('button', {
-          class: `ve-tab${on ? ' is-on' : ''}`,
+          class: 'tip-tab ve-tab',
           type: 'button',
           role: 'tab',
           'aria-selected': on ? 'true' : 'false',
@@ -2479,6 +2481,9 @@ const module = {
         });
         leftTabBar.append(button);
       });
+      // 고른 탭이 스크롤 밖으로 밀려나 있으면 보이게 당긴다.
+      const onTab = leftTabBar.querySelector('[aria-selected="true"]');
+      if (onTab) onTab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
 
     function mediaListItems(kind) {

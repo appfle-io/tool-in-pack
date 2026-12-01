@@ -161,10 +161,10 @@ const module = {
 
     root.innerHTML = `
       <div class="fc">
-        <div class="fc-tabs" role="tablist" aria-label="압축 종류">
-          <button class="fc-tab" type="button" role="tab" data-tab="image" aria-selected="true">이미지</button>
-          <button class="fc-tab" type="button" role="tab" data-tab="pdf" aria-selected="false">PDF</button>
-          <button class="fc-tab" type="button" role="tab" data-tab="zip" aria-selected="false">ZIP</button>
+        <div class="tip-tabs fc-tabs" role="tablist" aria-label="압축 종류">
+          <button class="tip-tab fc-tab" type="button" role="tab" data-tab="image" aria-selected="true">이미지</button>
+          <button class="tip-tab fc-tab" type="button" role="tab" data-tab="pdf" aria-selected="false">PDF</button>
+          <button class="tip-tab fc-tab" type="button" role="tab" data-tab="zip" aria-selected="false">ZIP</button>
         </div>
 
         <section class="fc-pane" data-pane="image">

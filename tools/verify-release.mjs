@@ -37,6 +37,8 @@
  *          주소 검색 iframe 격리)과 이번 기능(EventKit 캘린더 · 노치 커서 감시 · 알약 폭 ·
  *          카드 > 아이콘)까지 함께 검사한다.
  *
+ * v1.37.0 — 모듈 탭 통일(공용 .tip-tabs)·모드 선택 표시·문구 줄이기·최근 파일·단축키 표기 통일·
+ *          설정 하위 탭(바로가기 2 · 메뉴·노치 3)·원형 런처 8칸 선택기를 검사한다.
  * 검사 항목
  *   1. 버전 — tauri.conf.json · Cargo.toml · mac/package.json · sw.js · js/app.js 가 같은 버전
  *   2. 노치 밀착 — css/notch.css 의 위쪽 여백 제거 · 알약 높이/폭 · lib.rs 의 NOTCH_PILL_H·W
@@ -2607,7 +2609,7 @@ check('v1.30.0 — 설정 탭 4개', /label: '일반'/.test(v130App) && /label: 
 check('v1.30.0 — 2단 모달·검색·1줄 카드', /class: 'sheet-pane'/.test(v130App) && /sheet-search-input/.test(v130App)
   && /function applySheetSearch/.test(v130App) && /sheet-search-empty/.test(v130App));
 check('v1.30.0 — 원형 런처 설정 8칸·단축키', /function radialLauncherSection/.test(v130App)
-  && /radial-slot-select/.test(v130App) && /set_radial_shortcut/.test(v130App) && /radial-shortcut-change/.test(v130App));
+  && /function setRadialFavorite/.test(read('js/store.js')) && /set_radial_shortcut/.test(v130App) && /radial-shortcut-change/.test(v130App));
 
 // ⑥ 상단 글자·홈 그리드·분류 순서
 check('v1.30.0 — 상단 TOOL-IN-PACK', /<b>TOOL-IN-PACK<\/b>/.test(v130Index) && /max-width: 430px/.test(v130Css));
@@ -2713,7 +2715,7 @@ check('v1.31.0 — 텍스트 도구 두 탭', /label: '글자 수 세기'/.test(
 check('v1.31.0 — 글자 수·비교·줄 정리 기능 유지', /withoutSpace/.test(v131Text) && /Math\.ceil\(all\.length \/ 200\)/.test(v131Text)
   && /function diffLines\(/.test(v131Text) && /id="td-dup"/.test(v131Text));
 check('v1.31.0 — 모바일 두 칸 카드', /\.tt-grid \{[\s\S]{0,120}repeat\(2, minmax\(0, 1fr\)\)/.test(appCss)
-  && /\.tt-tab \{[\s\S]{0,80}min-height: 44px/.test(appCss));
+  && /\.tip-tab \{[\s\S]{0,200}height: 36px/.test(appCss));
 
 // ⑥ 공통 UI
 check('v1.31.0 — 점선 드롭존 여섯 모듈', ['doc-reader/module.js', 'image-editor/module.js', 'img-converter/module.js',
@@ -3107,8 +3109,8 @@ check('v1.34.1 — 모듈 단축키는 키로 정한다(입력칸 없음, event.
 check('v1.34.1 — 단축키 지도·추천·겹침 표', v1333App.includes('function shortcutKeymapSection(render)')
   && v1333Fs.includes('export function suggestShortcutLetters(') && v1333Fs.includes("3: '화면 전체 스크린샷'"));
 check('v1.34.1 — 화면 모드 자동', v1333App.includes("['auto', '자동', AUTO_THEME]") && v1333App.includes("setTheme(id === 'auto' ? null : id)"));
-check('v1.34.1 — 시스템 명령이 검색 대상을 따른다·맞춤법', v1333App.includes('const scopeOn = getSearchScope().system !== false;')
-  && v1333App.includes("next ? '켰' : '껐'") && !v1333App.includes("next ? '켜' : '껐'"));
+check('v1.34.1 — 시스템 명령이 검색 대상을 따른다·맞춤법', v1333App.includes('getSearchScope().system !== false')
+  && v1333App.includes('sys-off-note') && v1333App.includes("input.checked ? '켰' : '껐'") && !v1333App.includes("next ? '켜' : '껐'"));
 check('v1.34.1 — 권한 상태 privacy_status (팝업 없이 읽기)', /fn privacy_status\(\)/.test(v1333Lib)
   && /privacy_status,/.test(v1333Lib) && read('mac/src-tauri/build.rs').includes('"privacy_status"')
   && read('mac/src-tauri/capabilities/default.json').includes('"allow-privacy-status"')
@@ -3354,7 +3356,7 @@ check('v1.34.1 — README 버전·기능', read('README.md').includes('| v1.34.1
     && capabilities.includes('allow-translate-languages') && capabilities.includes('allow-translate-status'));
 
   check('v1.36.0 — 설정: API · 오픈소스 탭(웹·Mac 공통)',
-    /id: 'api', label: 'API · 오픈소스'/.test(appJs) && appJs.includes('else if (sheetTab === ' + "'api') parts = apiTab();")
+    /id: 'api', label: 'API·오픈소스'/.test(appJs) && appJs.includes('else if (sheetTab === ' + "'api') parts = apiTab();")
     && appJs.includes("api: ['api', '오픈소스', '라이선스'"));
   check('v1.36.0 — 설정: 외부 API 8곳(사용처·용도·보내는 값)',
     ['open.er-api.com', 'frankfurter.app', '카카오', 'api.ipify.org', 'cloudflare-dns.com', 'rdap.org',
@@ -3550,6 +3552,96 @@ check('v1.34.1 — README 버전·기능', read('README.md').includes('| v1.34.1
     && e2e1362.includes('메인 창에는 패널 핸들러가 붙지 않는다'));
 
   check('v1.36.2 — README 버전·기능', readme.includes('| v1.36.2 |') && readme.includes('⌘A'));
+}
+
+
+/* --------------------- v1.37.0 — 모듈 탭 통일 · 설정 정리 · 단축키 표기 --------------------- */
+{
+  const appCssV1370 = read('css/app.css');
+  const appJsV1370 = read('js/app.js');
+  const fsV1370 = read('js/feature-settings.js');
+  const e2eV1370 = read('tools/v1370-e2e.mjs');
+  const settingsE2eV1370 = read('tools/settings-e2e.mjs');
+
+  check('v1.37.0 — 공용 탭 CSS(36px · radius 7px · 13px/600 · 선택 진한 초록)',
+    /\.tip-tabs \{[\s\S]{0,320}overflow-x: auto/.test(appCssV1370)
+    && /\.tip-tab \{[\s\S]{0,200}height: 36px/.test(appCssV1370)
+    && /\.tip-tab \{[\s\S]{0,240}font-size: 13px/.test(appCssV1370)
+    && /\.tip-tab\[aria-selected='true'\],\n\.tip-tab\[aria-checked='true'\] \{ background: var\(--accent\); color: var\(--accent-text\); \}/.test(appCssV1370));
+
+  check('v1.37.0 — 여덟 모듈 탭이 공용 클래스를 쓴다',
+    ['address-search', 'pdf-tools', 'video-editor', 'date-calc', 'dev-tools', 'text-tools', 'file-compress', 'md-editor', 'unit-converter']
+      .every((name) => read(`modules/${name}/module.js`).includes('tip-tabs')));
+
+  check('v1.37.0 — 모듈 탭 옛 모양 규칙은 걷어냈다(중복 스타일 없음)',
+    !/\.pt-tabs \{/.test(appCssV1370) && !/\.v16-tab \{/.test(appCssV1370)
+    && !/\.fc-tab \{/.test(appCssV1370) && !/\.mdx-tab \{/.test(appCssV1370)
+    && !/\.uc-cat \{/.test(appCssV1370));
+
+  check('v1.37.0 — PDF 2단 선택은 라디오(role/aria-checked/동그라미)',
+    read('modules/pdf-tools/module.js').includes('pt-modes is-radio')
+    && read('modules/pdf-tools/module.js').includes("setAttribute('aria-checked'")
+    && /\.ic-seg\.is-radio::before/.test(appCssV1370));
+
+  check('v1.37.0 — 텍스트 도구 제목줄도 760px',
+    /\.screen-bar\.is-form \{ max-width: 760px; \}/.test(appCssV1370)
+    && appJsV1370.includes("mod.width === 'form' ? ' is-form' : ''"));
+
+  check('v1.37.0 — 녹음·타자·OCR 모드 선택이 aria-selected 로도 칠해진다',
+    /\.ic-seg\[aria-checked='true'\],\n\.ic-seg\[aria-selected='true'\]/.test(appCssV1370)
+    && read('modules/voice-recorder/module.js').includes("setAttribute('aria-checked', String(selected))"));
+
+  check('v1.37.0 — 단축키 표기 함수 하나가 Mac 기호·웹 글자를 가른다',
+    fsV1370.includes('export function shortcutLabel') && fsV1370.includes('export function isMacShortcut')
+    && fsV1370.includes('return shortcutLabel(accelerator);')
+    && appJsV1370.includes('shortcutLabel,') && !appJsV1370.includes('function prettyShortcut(accelerator) {\n  const mac'));
+
+  check('v1.37.0 — 공통 조합 드롭다운도 기호만', appJsV1370.includes("el('option', { value: id, text: short })"));
+
+  check('v1.37.0 — 바로가기 2분할 · 메뉴·노치 3분할',
+    appJsV1370.includes('const SHEET_SUBTABS = {')
+    && appJsV1370.includes("{ id: 'quick', label: '빠른 실행' }")
+    && appJsV1370.includes("{ id: 'module', label: '모듈 단축키' }")
+    && appJsV1370.includes("{ id: 'radial', label: '원형 런처' }")
+    && appJsV1370.includes("{ id: 'menubar', label: '메뉴 막대' }")
+    && appJsV1370.includes("sheetSubtabBar('shortcuts', render)") && appJsV1370.includes("sheetSubtabBar('menunotch', render)"));
+
+  check('v1.37.0 — 시스템 명령은 토글 하나 + 체크 목록 한 장',
+    appJsV1370.includes('function systemCommandCard(') && appJsV1370.includes("class: 'sys-card'")
+    && appJsV1370.includes('sys-check-title')
+    && !appJsV1370.includes("text: '기본은 꺼짐"));
+
+  check('v1.37.0 — 원형 런처는 원 안 8칸 + 선택기(드롭다운 8개 아님)',
+    appJsV1370.includes("class: 'radial-map'") && appJsV1370.includes("class: 'radial-picker'")
+    && appJsV1370.includes('openPicker(slot, button)') && !appJsV1370.includes('radial-slot-select'));
+
+  check('v1.37.0 — 최근 파일(최근 3개)을 드롭존 아래에',
+    read('js/recent.js').includes('export function recordRecentFile')
+    && read('js/recent.js').includes('export function recentFiles')
+    && appJsV1370.includes('function mountRecentFiles(') && appJsV1370.includes("class: 'dz-recent'"));
+
+  check('v1.37.0 — 좁은 화면 설정 탭 한 줄 · API·오픈소스 표기',
+    /\.sheet-pane \.sheet-tabs \{ flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden/.test(appCssV1370)
+    && appJsV1370.includes("label: 'API·오픈소스'") && !appJsV1370.includes("label: 'API · 오픈소스'")
+    && !appJsV1370.includes('~/Library/LaunchAgents'));
+
+  check('v1.37.0 — 신규 E2E 가 탭·모드·단축키·하위 탭·최근 파일을 잰다',
+    e2eV1370.includes('공용 .tip-tabs/.tip-tab') && e2eV1370.includes('모드 선택이 초록으로 칠해진다')
+    && e2eV1370.includes('⌥ Space') && e2eV1370.includes('바로가기 하위 탭 2개')
+    && e2eV1370.includes('메뉴·노치 하위 탭 3개') && e2eV1370.includes('최근 파일 콤팩트 표시')
+    && e2eV1370.includes('390px 설정 탭은 한 줄'));
+
+  check('v1.37.0 — settings-e2e 가 하위 탭·체크 목록·기호 표기를 따른다',
+    settingsE2eV1370.includes('async function openSubtab') && settingsE2eV1370.includes('.sys-card input[type=checkbox]')
+    && settingsE2eV1370.includes('⌃⇧H') && settingsE2eV1370.includes("API·오픈소스"));
+
+  check('v1.37.0 — 클립보드 패널: 줄 클릭도 붙여넣기(Enter 와 같다)',
+    read('js/clipboard-panel.js').includes("row.addEventListener('click', () => { active = index; pasteItem(item); })")
+    && e2eV1370.includes('줄 클릭이 clipboard_paste')
+    && settingsE2eV1370.includes('마우스로 줄을 눌러도 붙여넣기')
+    && settingsE2eV1370.includes('핀 버튼은 붙여넣지 않고 고정만'));
+
+  check('v1.37.0 — README 버전·요약', read('README.md').includes('| v1.37.0 |') && read('README.md').includes('모듈 탭 통일'));
 }
 
 /* ------------------------------ 결과 ------------------------------ */

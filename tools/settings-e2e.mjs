@@ -469,6 +469,16 @@ const sheetOpen = () => page.evaluate(() => !!document.querySelector('.sheet.sho
 const TAB_ALIAS = { permissions: 'general', notch: 'menunotch', search: 'shortcuts', modules: 'shortcuts', quickbar: 'menunotch' };
 const tabId = (tab) => TAB_ALIAS[tab] || tab;
 
+async function openSubtab(tab, sub) {
+  const button = page.locator(`.sheet-subtab[data-subtab="${sub}"]`);
+  if (!(await button.count())) return false;
+  if ((await button.getAttribute('aria-selected')) !== 'true') {
+    await button.click();
+    await page.waitForTimeout(200);
+  }
+  return true;
+}
+
 async function openSettings(tab = null) {
   if (!(await sheetOpen())) {
     // 닫히는 중인 시트가 남아 있으면 사라질 때까지 기다린다 — 그 위를 누르면 설정이 안 열린다.
@@ -478,7 +488,12 @@ async function openSettings(tab = null) {
   await page.waitForSelector('.sheet .sheet-tabs', { timeout: 3000 });
   if (tab) {
     await page.click(`.sheet-tab[data-tab="${tabId(tab)}"]`);
-    await page.waitForTimeout(140);
+    await page.waitForTimeout(160);
+    // v1.37.0 — 바로가기·메뉴·노치 탭은 하위 탭이 있다. 부르는 이름에 맞는 하위 탭으로 간다.
+    if (tab === 'modules') await openSubtab('shortcuts', 'module');
+    else if (tab === 'search') await openSubtab('shortcuts', 'quick');
+    else if (tab === 'notch') await openSubtab('menunotch', 'notch');
+    else if (tab === 'quickbar') await openSubtab('menunotch', 'menubar');
   }
 }
 
@@ -498,7 +513,7 @@ check('Mac 환경에서 설정 버튼 있음', await page.locator('#settings-btn
 await openSettings();
 const tabs = await page.locator('.sheet-tab').allTextContents();
 // v1.36.0 — 'API · 오픈소스' 탭이 더해져 다섯 개가 됐다.
-check('설정 탭 5개(일반·바로가기·메뉴·노치·데이터·백업·API·오픈소스)', tabs.join(',') === '일반,바로가기,메뉴·노치,데이터·백업,API · 오픈소스', tabs.join(','));
+check('설정 탭 5개(일반·바로가기·메뉴·노치·데이터·백업·API·오픈소스)', tabs.join(',') === '일반,바로가기,메뉴·노치,데이터·백업,API·오픈소스', tabs.join(','));
 check('v1.30.0 — 설정 검색창', await page.locator('.sheet-search-input').count() === 1);
 check('v1.30.0 — 2단 탭 옆 본문', await page.locator('.sheet-pane .sheet-tabs').count() === 1 && await page.locator('.sheet-pane .sheet-body').count() === 1);
 
@@ -577,10 +592,11 @@ check('권한 — 자동화 항목 열기', (await lastCall('open_privacy_settin
 
 await openSettings('notch');
 check('노치 — 탭 설명', (await page.locator('.sheet-tab-note').first().textContent()).includes('노치'));
-check('v1.17.0 — 노치 탭 묶음 순서(v1.30.0 원형 런처가 맨 위)', (await page.locator('.sheet-body .sheet-section h3').allTextContents()).join(',').startsWith('원형 퀵 런처,노치 아일랜드,노치 숨기기 단축키,시작 화면,모듈 회전 방식,닫힌 노치 표시,위젯'),
+// v1.37.0 — 노치 탭은 '노치' 하위 탭 하나에 모인다(원형 런처·메뉴 막대는 다른 하위 탭).
+check('v1.37.0 — 노치 하위 탭 묶음 순서', (await page.locator('.sheet-body .sheet-section h3').allTextContents()).join(',').startsWith('노치 아일랜드,노치 숨기기 단축키,시작 화면,모듈 회전 방식,닫힌 노치 표시,위젯'),
   (await page.locator('.sheet-body .sheet-section h3').allTextContents()).join(','));
-check('v1.17.0 — 메뉴 막대 묶음(퀵바 이름 없음)', (await page.locator('.sheet-section h3', { hasText: '메뉴 막대' }).count()) === 1
-  && (await page.locator('.sheet-section h3', { hasText: '퀵바' }).count()) === 0);
+check('v1.37.0 — 하위 탭 3개(원형 런처·노치·메뉴 막대)', (await page.locator('.sheet-subtab').allTextContents()).join(',') === '원형 런처,노치,메뉴 막대',
+  (await page.locator('.sheet-subtab').allTextContents()).join(','));
 check('v1.17.0 — 노치 탭에 퀵바라는 말 없음', !(await page.locator('.sheet-body').textContent()).includes('퀵바'));
 const notchMaster = page.locator('.notch-section .switch').first();
 await notchMaster.click();
@@ -668,6 +684,11 @@ check('노치 — 다시 켜면 캘린더 목록', (await page.locator('.cal-fil
 await page.waitForTimeout(150);
 
 // 메뉴 막대 · 퀵바 묶음 — 표시 토글 + 투명도 + 반원 퀵바 순서
+// v1.37.0 — 메뉴 막대는 자기 하위 탭에 있다.
+await openSubtab('menunotch', 'menubar');
+check('v1.37.0 — 메뉴 막대 하위 탭에 묶음 하나', (await page.locator('.sheet-section h3', { hasText: '메뉴 막대' }).count()) === 1
+  && (await page.locator('.sheet-section h3', { hasText: '퀵바' }).count()) === 0);
+check('v1.37.0 — 노치 탭에 퀵바라는 말 없음', !(await page.locator('.sheet-body').textContent()).includes('퀵바'));
 const menuRow = page.locator('.mb-row', { hasText: '메뉴 막대에 표시' }).first();
 const menuBefore = await menuRow.locator('.switch').getAttribute('aria-pressed');
 await menuRow.locator('.switch').click();
@@ -687,7 +708,8 @@ const oldOpacity = await page.evaluate(async () => {
 check('v1.17.0 — 예전 35% 저장값은 70 으로', oldOpacity === 70, String(oldOpacity));
 await page.evaluate(() => localStorage.setItem('tip.quickbarOpacity.v1', '84'));
 
-// 모듈 순서 하위 화면(예전 '반원 퀵바 순서')
+// 모듈 순서 하위 화면(예전 '반원 퀵바 순서') — 노치 하위 탭에 있다.
+await openSubtab('menunotch', 'notch');
 await page.click('.sheet-menu:has-text("모듈 순서")');
 await page.waitForTimeout(120);
 check('노치 — 모듈 순서 화면', (await page.locator('.sheet-head h2').textContent()) === '모듈 순서');
@@ -725,7 +747,7 @@ check('검색 — Esc 로 캐처만 취소(시트 유지)', await sheetOpen());
 check('검색 — Esc 뒤 버튼 복귀', (await changeBtn.textContent()) === '변경');
 
 // v1.34.1 — 기본값은 자판 이름과 함께 [⌥ Option] [Space]
-check('v1.34.1 — 검색 단축키에 키 이름', (await chip.textContent()).includes('Option') && (await chip.textContent()).includes('Space'), await chip.textContent());
+check('v1.37.0 — 검색 단축키는 Mac 기호(⌥ Space)', (await chip.textContent()).includes('⌥') && (await chip.textContent()).includes('Space'), await chip.textContent());
 check('v1.34.1 — 기본값이면 기본값 버튼 숨김', await page.locator('.shortcut-reset').isHidden());
 
 // v1.34.1 — Shift+글자·맨 글자는 안내만 하고 계속 기다린다(등록 호출 없음).
@@ -748,8 +770,8 @@ const searchCall = await lastCall('set_search_shortcut');
 check('v1.34.1 — 검색 단축키 Ctrl 은 Control 로 등록', searchCall?.args.accelerator === 'Control+Shift+KeyK', JSON.stringify(searchCall && searchCall.args));
 check('검색 — 새 단축키 저장', (await page.evaluate(() => localStorage.getItem('tip.searchShortcut.v1'))) === 'Control+Shift+KeyK');
 const searchCapText = (await page.locator('.search-section .search-shortcut-chip').textContent()).replace(/\s+/g, '');
-check('v1.34.1 — 바뀐 검색 단축키를 Ctrl·Shift 이름으로', searchCapText.includes('Ctrl') && searchCapText.includes('Shift')
-  && !searchCapText.includes('control') && searchCapText.endsWith('K'), searchCapText);
+check('v1.37.0 — 바뀐 검색 단축키를 ⌃⇧ 기호로', searchCapText.includes('⌃') && searchCapText.includes('⇧')
+  && !/Ctrl|Control|Shift/.test(searchCapText) && searchCapText.endsWith('K'), searchCapText);
 check('v1.34.1 — 바꾼 뒤 기본값 버튼', await page.locator('.shortcut-reset').isVisible());
 
 // Command 는 Command 로
@@ -775,28 +797,28 @@ const calcRow = page.locator('.mb-row', { hasText: '즉석 계산기' });
 await calcRow.locator('.switch').click();
 check('검색 — 대상 토글 저장', (await stored('tip.searchScope.v1')).calc === false);
 
-// 시스템 명령 9종
-const systemSection = page.locator('.sheet-section:has(h3:text-is("시스템 명령"))');
-const systemRows = systemSection.locator('.mb-row');
-check('검색 — 시스템 명령 9종', (await systemRows.count()) === 9, String(await systemRows.count()));
-const restartSwitch = page.locator('.mb-row', { hasText: '재시동' }).locator('.switch');
-check('검색 — 위험 명령은 기본 OFF(v1.15.1)', (await restartSwitch.getAttribute('aria-pressed')) === 'false');
-await restartSwitch.click();
+// 시스템 명령 9종 — v1.37.0: 체크 목록 한 장(카드 9장 → 1장)
+const systemSection = page.locator('.sys-section');
+const systemBoxes = systemSection.locator('.sys-card input[type=checkbox]');
+check('v1.37.0 — 시스템 명령 9종 체크 목록 한 장', (await systemBoxes.count()) === 9, String(await systemBoxes.count()));
+const restartSwitch = systemSection.locator('.sys-check', { hasText: '재시동' }).locator('input');
+check('검색 — 위험 명령은 기본 OFF(v1.15.1)', (await restartSwitch.isChecked()) === false);
+await restartSwitch.check();
 await page.waitForTimeout(150);
 check('검색 — 시스템 명령 토글 저장', (await stored('tip.systemCommands.v1')).restart === true);
 check('검색 — Rust 에 설정 전달', JSON.stringify((await lastCall('set_system_commands'))?.args.settings?.restart) === 'true', JSON.stringify((await lastCall('set_system_commands'))?.args));
 check('v1.34.1 — 켰다는 토스트 맞춤법', (await toastText()).includes('재시동 명령을 켰습니다'), await toastText());
-check('v1.34.1 — 되돌릴 수 없는 명령 소제목', (await systemSection.locator('.sheet-subhead').count()) === 1);
+check('v1.37.0 — 되돌릴 수 없는 명령 소제목 한 줄', (await systemSection.locator('.sys-check-title').count()) === 1);
 // v1.34.1 — 검색 대상에서 시스템 명령을 끄면 아래 묶음이 흐려지고 스위치가 잠긴다.
 const systemScopeRow = page.locator('.mb-section', { hasText: '검색 대상' }).locator('.mb-row', { hasText: '시스템 명령' });
 await systemScopeRow.locator('.switch').click();
-await page.waitForTimeout(200);
+await page.waitForTimeout(250);
 check('v1.34.1 — 검색 대상 끄면 시스템 명령 흐림', await page.evaluate(() => document.querySelector('.sys-section')?.classList.contains('is-off')));
-check('v1.34.1 — 검색 대상 끄면 스위치 잠김', await page.evaluate(() => [...document.querySelectorAll('.sys-section .switch')].every((node) => node.disabled)));
+check('v1.37.0 — 검색 대상 끄면 체크 잠김', await page.evaluate(() => [...document.querySelectorAll('.sys-section .sys-card input')].every((node) => node.disabled)));
 check('v1.34.1 — 시스템 명령 꺼짐 안내', (await page.locator('.sys-off-note').count()) === 1);
 await page.locator('.mb-section', { hasText: '검색 대상' }).locator('.mb-row', { hasText: '시스템 명령' }).locator('.switch').click();
 await page.waitForTimeout(200);
-check('v1.34.1 — 다시 켜면 스위치 살아남', await page.evaluate(() => [...document.querySelectorAll('.sys-section .switch')].every((node) => !node.disabled)));
+check('v1.34.1 — 다시 켜면 체크 살아남', await page.evaluate(() => [...document.querySelectorAll('.sys-section .sys-card input')].every((node) => !node.disabled)));
 
 /* ------------------------------ 모듈 탭 ------------------------------ */
 
@@ -823,10 +845,10 @@ await page.waitForTimeout(150);
 // v1.22.0 — 기본 단축키는 녹음(R) 하나였다. v1.29.0 부터 대면(M)·화상(O)까지 세 줄이지만,
 // 목록 줄에는 대표 칩 하나 + '+2' 로 보인다. (노치 숨기기 H 는 모듈이 아니라 목록에 없다.)
 const defaultShortcuts = await page.locator('.sheet-module-row .module-shortcut').count();
-// v1.33.0 — 창 분할도 기본 단축키(⌃⌥ 계열 23종)를 갖게 되어 두 모듈이다.
-check('모듈 — 기본 단축키가 있는 모듈 2개(녹음·창 분할)', defaultShortcuts === 2, String(defaultShortcuts));
-const voiceChip = await page.locator('.sheet-module-row:has-text("녹음") .module-shortcut').first().textContent();
-check('모듈 — 녹음 줄에 대표 칩 +2', (voiceChip || '').includes('+2'), voiceChip);
+// v1.37.0 — 여러 동작은 칩을 나란히(2개) 보여 주고 나머지는 +N. 녹음 3개, 창 분할 23개.
+check('모듈 — 기본 단축키 칩(녹음 3 · 창 분할 3)', defaultShortcuts === 6, String(defaultShortcuts));
+const voiceChips = await page.locator('.sheet-module-row:has-text("녹음") .module-shortcut').allTextContents();
+check('모듈 — 녹음 줄에 칩 나란히 + +1', voiceChips.length === 3 && voiceChips[2].includes('+1'), JSON.stringify(voiceChips));
 await page.click('.sheet-chip:has-text("단축키 있음만")');
 await page.waitForTimeout(150);
 const defaultFiltered = await page.locator('.sheet-module-row').count();
@@ -868,7 +890,7 @@ await page.waitForTimeout(300);
 check('v1.34.1 — 한글 입력 상태에서도 S 로 등록', (await stored('tip.shortcutLetters.v1'))?.['sticky:new'] === 'S', JSON.stringify(await stored('tip.shortcutLetters.v1')));
 const shortcutCall = await lastCall('set_module_shortcuts');
 check('모듈 — 조합해 등록 호출', JSON.stringify((shortcutCall?.args.items || []).filter(([key]) => key === 'sticky:new')) === JSON.stringify([['sticky:new', 'Control+Shift+KeyS']]), JSON.stringify(shortcutCall && shortcutCall.args.items));
-check('v1.34.1 — 토스트에 Ctrl·Shift 이름', (await toastText()).includes('Ctrl + Shift + S'), await toastText());
+check('v1.37.0 — 토스트에 ⌃⇧ 기호', (await toastText()).includes('⌃⇧S'), await toastText());
 
 // 중복 글자 — 모듈 화면에서. 거절하고 다음 키를 계속 기다린다. Esc 는 칩만 풀고 시트는 그대로.
 await page.click('.sheet-module-row:has-text("타이머")');
@@ -899,7 +921,7 @@ const inlineTexts = await page.locator('.sheet-module-line .shortcut-capture.is-
 check('v1.34.1 — 목록 칩에 ⌃⇧S·⌃⇧T', inlineTexts.some((text) => text.includes('S')) && inlineTexts.some((text) => text.includes('T')), JSON.stringify(inlineTexts));
 const badgeTexts = await page.locator('.sheet-module-row .module-shortcut').allTextContents();
 // v1.33.0 — 창 분할(←) 칩이 함께 보인다.
-check('모듈 — 단축키 표시(녹음·창 분할)', badgeTexts.length === 2 && badgeTexts.some((text) => text.includes('←')), JSON.stringify(badgeTexts));
+check('모듈 — 단축키 표시(녹음·창 분할)', badgeTexts.length >= 4 && badgeTexts.some((text) => text.includes('←')), JSON.stringify(badgeTexts));
 await page.click('.sheet-chip:has-text("단축키 있음만")');
 await page.waitForTimeout(150);
 check('모듈 — 단축키 있음만 필터(4개)', (await page.locator('.sheet-module-row').count()) === 4, String(await page.locator('.sheet-module-row').count()));
@@ -964,7 +986,7 @@ await page.evaluate(() => { location.hash = '#/voice-recorder'; });
 await page.waitForTimeout(700);
 check('녹음 — 화면이 열림', (await page.locator('.vr-card').count()) === 1);
 check('녹음 — 처음은 대기', (await page.locator('#vr-clock').textContent()) === '00:00', await page.locator('#vr-clock').textContent());
-check('녹음 — 저장 위치 안내', (await page.locator('#vr-dir').textContent()).includes('TIP Recordings'), await page.locator('#vr-dir').textContent());
+check('v1.37.0 — 녹음 저장 위치 한 줄 안내', (await page.locator('#vr-hint').textContent()).includes('TIP Recordings'), await page.locator('#vr-hint').textContent());
 check('녹음 — 기본 단축키 안내(⇧R)', (await page.locator('#vr-hint').textContent()).includes('⇧R'), await page.locator('#vr-hint').textContent());
 check('녹음 — 저장한 녹음 1개', (await page.locator('.vr-item').count()) === 1, String(await page.locator('.vr-item').count()));
 check('녹음 — 마이크 권한 상태', (await page.locator('#vr-perm').textContent()) === '마이크 허용됨', await page.locator('#vr-perm').textContent());
@@ -1807,7 +1829,7 @@ await webPage.click('#settings-btn');
 await webPage.waitForSelector('.sheet .sheet-tabs', { timeout: 3000 });
 const webTabs = await webPage.locator('.sheet-tab').allTextContents();
 // v1.36.0 — 웹에도 'API · 오픈소스' 탭이 있다(일반 · 데이터·백업 · API·오픈소스).
-check('v1.33.2 — 웹 설정 탭 3개(일반·데이터·백업·API·오픈소스)', webTabs.join(',') === '일반,데이터·백업,API · 오픈소스', webTabs.join(','));
+check('v1.33.2 — 웹 설정 탭 3개(일반·데이터·백업·API·오픈소스)', webTabs.join(',') === '일반,데이터·백업,API·오픈소스', webTabs.join(','));
 check('v1.33.2 — 웹에 바로가기 탭 없음', await webPage.locator('.sheet-tab[data-tab="shortcuts"]').count() === 0
   && !webTabs.some((text) => text.includes('바로가기')), webTabs.join(','));
 check('v1.33.2 — 웹에 메뉴·노치 탭도 없음(Mac 전용 그대로)', !webTabs.some((text) => text.includes('메뉴')), webTabs.join(','));
@@ -2890,7 +2912,10 @@ await notchShortcutPage.reload({ waitUntil: 'networkidle' });
 await notchShortcutPage.click('#settings-btn');
 await notchShortcutPage.waitForTimeout(400);
 await notchShortcutPage.click('.sheet-tab[data-tab="menunotch"]');
-await notchShortcutPage.waitForTimeout(500);
+await notchShortcutPage.waitForTimeout(400);
+// v1.37.0 — 숨기기 단축키는 '노치' 하위 탭에 있다.
+await notchShortcutPage.click('.sheet-subtab[data-subtab="notch"]');
+await notchShortcutPage.waitForTimeout(400);
 // ★ v1.34.1 — 글자 입력칸(.shortcut-letter) 대신 [정하기] 칩을 누르고 키를 누른다.
 const NOTCH_CHIP = '.notch-shortcut-section .shortcut-capture[data-action="notch:toggle"]';
 const notchChipState = () => notchShortcutPage.evaluate((selector) => {
@@ -2911,7 +2936,7 @@ const notchShortcut = await notchShortcutPage.evaluate((selector) => {
   };
 }, NOTCH_CHIP);
 check('v1.17.2 — 설정 → 노치에 숨기기 단축키(칩, 입력칸 없음)', notchShortcut.exists && notchShortcut.noInput && notchShortcut.text.endsWith('H'), JSON.stringify(notchShortcut));
-check('v1.17.2 — 공통 조합 + 기본 H 로 등록', notchShortcut.aria.includes('Ctrl') && notchShortcut.stored['notch:toggle'] === 'H'
+check('v1.17.2 — 공통 조합 + 기본 H 로 등록', notchShortcut.aria.includes('⌃⇧H') && notchShortcut.stored['notch:toggle'] === 'H'
   && notchShortcut.lastItems.some(([key, accelerator]) => key === 'notch:toggle' && accelerator === 'Control+Shift+KeyH'),
   JSON.stringify({ stored: notchShortcut.stored, items: notchShortcut.lastItems }));
 
@@ -2924,7 +2949,9 @@ await notchShortcutPage.reload({ waitUntil: 'networkidle' });
 await notchShortcutPage.click('#settings-btn');
 await notchShortcutPage.waitForTimeout(400);
 await notchShortcutPage.click('.sheet-tab[data-tab="menunotch"]');
-await notchShortcutPage.waitForTimeout(450);
+await notchShortcutPage.waitForTimeout(400);
+await notchShortcutPage.click('.sheet-subtab[data-subtab="notch"]');
+await notchShortcutPage.waitForTimeout(400);
 const duplicateStart = await notchChipState();
 check('v1.17.2 — H 가 이미 쓰이면 비워 두고 직접 고르게', duplicateStart.exists && !duplicateStart.set && duplicateStart.text === '정하기', JSON.stringify(duplicateStart));
 await notchShortcutPage.click(NOTCH_CHIP);
@@ -3764,6 +3791,29 @@ check('v1.30.0 — 캐시 목록에 radial·dial.js 있음', sw.includes("'./rad
   const pastedCall = await clipPage.evaluate(() => window.__TIP_CALLS__.find((call) => call.command === 'clipboard_paste'));
   check('v1.36.1 — Enter 로 고른 항목 붙여넣기', !!pastedCall && pastedCall.args.id === 'clip-2', JSON.stringify(pastedCall && pastedCall.args));
   check('v1.36.1 — 붙여넣으면 안내 없이 조용하다', (await clipPage.locator('#clip-status').textContent()).trim() === '');
+
+  // v1.37.0 — 마우스로 줄을 눌러도 Enter 와 같다(붙여넣기). 핀 버튼은 고정만 한다.
+  await clipPage.evaluate(() => { window.__TIP_CALLS__.length = 0; });
+  await clipPage.locator('.clip-row').nth(0).locator('.clip-main').click();
+  await clipPage.waitForTimeout(250);
+  const clickPaste = await clipPage.evaluate(() => window.__TIP_CALLS__.filter((call) => call.command === 'clipboard_paste'));
+  check('v1.37.0 — 마우스로 줄을 눌러도 붙여넣기', clickPaste.length === 1 && clickPaste[0].args.id === 'clip-1',
+    JSON.stringify(clickPaste.map((call) => call.args)));
+  check('v1.37.0 — 마우스 붙여넣기도 조용하다', (await clipPage.locator('#clip-status').textContent()).trim() === '');
+
+  await clipPage.evaluate(() => { window.__TIP_CALLS__.length = 0; });
+  await clipPage.locator('.clip-row').nth(0).locator('.clip-pin').click();
+  await clipPage.waitForTimeout(250);
+  const pinOnly = await clipPage.evaluate(() => ({
+    paste: window.__TIP_CALLS__.filter((call) => call.command === 'clipboard_paste').length,
+    pin: window.__TIP_CALLS__.filter((call) => call.command === 'clipboard_pin').length,
+  }));
+  check('v1.37.0 — 핀 버튼은 붙여넣지 않고 고정만', pinOnly.paste === 0 && pinOnly.pin === 1, JSON.stringify(pinOnly));
+  // 되돌리기 — 아래 'P 로 고정' 검사가 처음 상태에서 시작하게.
+  const pinnedRow = clipPage.locator('.clip-row').filter({ hasText: '가장 최근에 복사한 글' }).first();
+  await pinnedRow.locator('.clip-pin').click();
+  await clipPage.waitForTimeout(250);
+  await clipPage.evaluate(() => { window.__TIP_CALLS__.length = 0; });
 
   await clipPage.evaluate(() => { window.__TIP_CALLS__.length = 0; });
   await clipPage.keyboard.press('p');

@@ -231,7 +231,7 @@ const module = {
 
     root.innerHTML = `
       <div class="v16 dv">
-        <div class="v16-tabs" role="tablist" aria-label="도구 선택" id="dv-tabs"></div>
+        <div class="tip-tabs v16-tabs" role="tablist" aria-label="도구 선택" id="dv-tabs"></div>
 
         <section class="v16-panel" id="dv-p-json" role="tabpanel" aria-label="JSON">
           <div class="v16-field">
@@ -388,10 +388,12 @@ const module = {
       if (id === 'case') renderCases();
     }
 
+    // v1.37.0 — 탭이 다섯 개를 넘으면 한 줄 가로 스크롤(접지 않는다).
+    tabBar.classList.toggle('is-many', TABS.length > 4);
     TABS.forEach((tab) => {
       const button = document.createElement('button');
       button.type = 'button';
-      button.className = 'v16-tab';
+      button.className = 'tip-tab v16-tab';
       button.dataset.tab = tab.id;
       button.textContent = tab.label;
       button.setAttribute('role', 'tab');

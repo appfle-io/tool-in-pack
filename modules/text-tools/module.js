@@ -12,7 +12,7 @@
  * 옛 주소 #/text-counter · #/text-diff 와 단축키는 app.js·feature-settings.js 가 이 모듈로 보낸다.
  */
 
-import { formatBytes } from '../../js/ui.js';
+import { formatBytes, infoTip } from '../../js/ui.js';
 import { getFeatureValue, setFeatureValue } from '../../js/feature-settings.js';
 
 const ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6V4h16v2M12 4v16M8 20h8"/><path d="M17 11h3M18.5 11v6"/></svg>';
@@ -182,9 +182,9 @@ const module = {
 
     root.innerHTML = `
       <div class="v16 tt">
-        <div class="v16-tabs tt-tabs" role="tablist" aria-label="텍스트 도구 선택" id="tt-tabs">
-          <button class="v16-tab tt-tab" type="button" role="tab" data-tab="count">글자 수 세기</button>
-          <button class="v16-tab tt-tab" type="button" role="tab" data-tab="diff">비교·줄 정리</button>
+        <div class="tip-tabs v16-tabs tt-tabs" role="tablist" aria-label="텍스트 도구 선택" id="tt-tabs">
+          <button class="tip-tab v16-tab tt-tab" type="button" role="tab" data-tab="count">글자 수 세기</button>
+          <button class="tip-tab v16-tab tt-tab" type="button" role="tab" data-tab="diff">비교·줄 정리</button>
         </div>
 
         <section class="v16-panel tt-panel" id="tt-p-count" role="tabpanel" aria-label="글자 수 세기">
@@ -211,7 +211,7 @@ const module = {
               <div class="tt-stat"><span>EUC-KR</span><b id="tc-euckr">0 B</b></div>
               <div class="tt-stat"><span>원고지(200자)</span><b id="tc-sheets">0매</b></div>
             </div>
-            <p class="v16-note">${EUC_KR_NOTE}</p>
+            <p class="v16-note">UTF-8 과 EUC-KR 두 가지로 셉니다${infoTip(EUC_KR_NOTE)}</p>
           </div>
 
           <div class="v16-block">
@@ -225,7 +225,7 @@ const module = {
             <div class="tc-bar" role="progressbar" aria-label="목표까지 진행" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
               <span class="tc-bar-fill" id="tc-fill"></span>
             </div>
-            <p class="v16-note">공백 포함 글자 수로 셉니다. 목표는 이 기기에만 저장됩니다.</p>
+            <p class="v16-note">공백 포함 글자 수로 셉니다.</p>
           </div>
         </section>
 

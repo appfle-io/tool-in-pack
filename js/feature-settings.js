@@ -49,12 +49,12 @@ const MIGRATION_KEY = 'tip.shortcutMigration.v115';
 
 /** 고를 수 있는 공통 조합 — 모두 'Shift 또는 Control/Command' 가 붙어 오타 입력이 없다. */
 export const SHORTCUT_PREFIXES = [
-  { id: 'Control+Shift', label: 'Ctrl + Shift', short: '⌃⇧' },
+  { id: 'Control+Shift', label: 'Control + Shift', short: '⌃⇧' },
   { id: 'Alt+Shift', label: 'Option + Shift', short: '⌥⇧' },
   { id: 'Command+Shift', label: 'Command + Shift', short: '⌘⇧' },
-  { id: 'Control+Alt', label: 'Ctrl + Option', short: '⌃⌥' },
+  { id: 'Control+Alt', label: 'Control + Option', short: '⌃⌥' },
   { id: 'Command+Alt', label: 'Command + Option', short: '⌘⌥' },
-  { id: 'Control+Command', label: 'Ctrl + Command', short: '⌃⌘' },
+  { id: 'Control+Command', label: 'Control + Command', short: '⌃⌘' },
 ];
 
 export const DEFAULT_PREFIX = 'Control+Shift';
@@ -117,6 +117,72 @@ const MODIFIER_NAMES = {
   Shift: ['⇧', 'Shift'],
 };
 
+/* v1.37.0 — 단축키 표기는 이 함수 하나가 정한다.
+ *   Mac(Tauri·macOS 브라우저)  → 기호만: ⌃⇧H, ⌥Space
+ *   웹(Windows 등)               → 글자: Ctrl+Shift+H, Alt+Space
+ * 칩·드롭다운·설명 글·모듈 목록이 모두 이 함수를 쓴다(예전 prettyShortcut·prettyAccelerator·
+ * shortcutWords 세 가지가 따로 놀아 같은 조합이 화면마다 달라 보였다). */
+const MODIFIER_SYMBOL = {
+  Command: '⌘', CmdOrCtrl: '⌘', Super: '⌘', Meta: '⌘',
+  Control: '⌃', Ctrl: '⌃',
+  Alt: '⌥', Option: '⌥',
+  Shift: '⇧',
+};
+const MODIFIER_PC = {
+  Command: 'Command', CmdOrCtrl: 'Ctrl', Super: 'Command', Meta: 'Command',
+  Control: 'Ctrl', Ctrl: 'Ctrl', Alt: 'Alt', Option: 'Alt', Shift: 'Shift',
+};
+const SYMBOL_ORDER = ['⌃', '⌥', '⇧', '⌘'];
+
+const SHORTCUT_MAC = (() => {
+  try {
+    if (window.__TAURI__ && window.__TAURI__.core) return true;
+    const platform = navigator.platform || '';
+    const agent = navigator.userAgent || '';
+    return /Mac|iPhone|iPad|iPod/.test(platform) || /Mac OS X|iPhone|iPad/.test(agent);
+  } catch {
+    return false;
+  }
+})();
+
+/** Mac 기호 표기를 쓰는 환경인가(맥 앱이거나 macOS·iOS 브라우저). */
+export function isMacShortcut() {
+  return SHORTCUT_MAC;
+}
+
+/** accelerator 의 마지막 조각(키) → 화면 글자. */
+function keyLabel(code) {
+  const map = {
+    ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓',
+    Enter: '⏎', Equal: '=', Minus: '-', Backspace: '⌫', Space: 'Space',
+    BracketLeft: '[', BracketRight: ']', Semicolon: ';', Quote: "'",
+    Comma: ',', Period: '.', Slash: '/', Backslash: '\\', Backquote: '`', Tab: 'Tab',
+  };
+  if (map[code]) return map[code];
+  if (/^Key[A-Z]$/.test(code)) return code.slice(3);
+  if (/^Digit[0-9]$/.test(code)) return code.slice(5);
+  if (/^Numpad[0-9]$/.test(code)) return code.slice(6);
+  return code;
+}
+
+/** 단축키 조합을 화면에 보일 한 글자로 — 'Control+Shift+KeyH' → '⌃⇧H' (Mac) · 'Ctrl+Shift+H' (웹). */
+export function shortcutLabel(accelerator) {
+  const parts = String(accelerator || '').split('+').filter(Boolean);
+  if (!parts.length) return '';
+  // 공통 조합('Control+Shift')처럼 수식키로 끝나는 값도 있다 — 마지막이 수식키면 키는 없다.
+  const last = parts[parts.length - 1];
+  const hasKey = !MODIFIER_SYMBOL[last];
+  const code = hasKey ? parts.pop() : '';
+  const label = hasKey ? keyLabel(code) : '';
+  if (SHORTCUT_MAC) {
+    const symbols = [...new Set(parts.map((part) => MODIFIER_SYMBOL[part]).filter(Boolean))]
+      .sort((a, b) => SYMBOL_ORDER.indexOf(a) - SYMBOL_ORDER.indexOf(b));
+    return `${symbols.join('')}${label}`;
+  }
+  const names = [...new Set(parts.map((part) => MODIFIER_PC[part]).filter(Boolean))];
+  return [...names, label].filter(Boolean).join('+');
+}
+
 /** 'Control+Shift+KeyS' → [{symbol:'⌃', name:'Ctrl', modifier:true}, …, {symbol:'', name:'S'}] */
 export function shortcutParts(accelerator) {
   return String(accelerator || '').split('+').filter(Boolean).map((part) => {
@@ -126,9 +192,9 @@ export function shortcutParts(accelerator) {
   });
 }
 
-/** 'Control+Shift+KeyS' → 'Ctrl + Shift + S' (토스트·읽어 주기용). */
+/** 'Control+Shift+KeyS' → '⌃⇧S' (Mac) · 'Ctrl+Shift+H' (웹) — 토스트·읽어 주기·설명 글 모두 이 하나. */
 export function shortcutWords(accelerator) {
-  return shortcutParts(accelerator).map(({ name }) => name).join(' + ');
+  return shortcutLabel(accelerator);
 }
 
 /** 같은 조합인지 비교할 수 있게 — 'CmdOrCtrl+Shift+KeyK' 와 'Command+Shift+KeyK' 를 같게 본다. */
@@ -492,29 +558,10 @@ export function resetSnapShortcuts() {
   return getSnapKeys();
 }
 
-const SNAP_MODI = [
-  ['Control', '⌃'], ['Alt', '⌥'], ['Shift', '⇧'], ['Command', '⌘'],
-];
-const SNAP_CODE_LABEL = {
-  ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓',
-  Enter: '⏎', Equal: '=', Minus: '−', Backspace: '⌫', Space: 'Space',
-  BracketLeft: '[', BracketRight: ']', Semicolon: ';', Quote: "'",
-  Comma: ',', Period: '.', Slash: '/', Backslash: '\\',
-};
-
-/** accelerator 문자열을 사람이 읽는 짧은 꼴로 — 'Control+Alt+ArrowLeft' → '⌃⌥←'. */
+/** accelerator 문자열을 사람이 읽는 꼴로 — 'Control+Alt+ArrowLeft' → '⌃⌥←' (Mac) · 'Ctrl+Alt+←' (웹).
+ * v1.37.0 — 창 분할도 공통 표기(shortcutLabel)를 쓴다. */
 export function prettyAccelerator(accelerator) {
-  const parts = String(accelerator || '').split('+').filter(Boolean);
-  if (!parts.length) return '';
-  const code = parts.pop();
-  const mods = SNAP_MODI
-    .filter(([name]) => parts.includes(name))
-    .map(([, short]) => short)
-    .join('');
-  let label = SNAP_CODE_LABEL[code];
-  if (!label && /^Key[A-Z]$/.test(code)) label = code.slice(3);
-  if (!label && /^Digit[0-9]$/.test(code)) label = code.slice(5);
-  return `${mods}${label || code}`;
+  return shortcutLabel(accelerator);
 }
 
 // v1.33.0 — 창 분할 단축키를 전용 저장소로 옮긴다(SNAP_KEY 초기화 뒤에 부른다).
