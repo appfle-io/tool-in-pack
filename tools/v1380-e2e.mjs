@@ -23,6 +23,13 @@
  *     C3. iframe 의 ESC(postMessage) → 같은 결과.
  *     C4. [팝업으로 빼기] → open_tool 로 독립 창을 열고 노치를 접는다.
  *     C5. 인라인을 닫은 뒤 다시 열면 시작 화면 설정과 상관없이 반원(.is-simple)부터.
+ *  F. 인라인 모듈 — 다른 앱 클릭 시 종료 (v1.38.1)
+ *     F1. 인라인을 열면 Rust 에 notch_inline_hold {hold:true} 를 알린다(다른 앱 클릭 감시 시작).
+ *     F2. 커서만 노치 밖으로 나간 것(tip://notch-hover-leave)으로는 닫히지 않는다.
+ *     F3. iframe 내부 클릭(부모 문서 blur)으로도 닫히지 않는다.
+ *     F4. 다른 앱 클릭(tip://notch-external-click)이면 인라인이 내려가고 알약으로 접히며
+ *         Rust 에 hold:false 를 알린다.
+ *     F5. 그렇게 닫은 뒤 다시 열면 시작 화면 설정(전체 보기)과 상관없이 반원부터.
  *  D. index.html?module=doc-reader&embed=notch — 상단 바·모듈 제목줄을 숨기고 모듈 화면만 그린다.
  *  E. 콘솔 오류 0건 · 404 없음. 화면은 browser/ 에 남긴다.
  */
@@ -96,7 +103,7 @@ const MOCK = `(() => {
         const a = args || {};
         calls.push({ command, args: a });
         if (command === 'get_autostart') return Promise.resolve(false);
-        if (command === 'check_app_update') return Promise.resolve({ available: false, current: '1.38.0', message: '최신 버전입니다' });
+        if (command === 'check_app_update') return Promise.resolve({ available: false, current: '1.38.1', message: '최신 버전입니다' });
         if (command === 'accessibility_trusted') return Promise.resolve(true);
         if (command === 'notch_cursor_inside') return Promise.resolve(true);
         if (command === 'notch_metrics') {
@@ -374,6 +381,63 @@ const polar = (r, deg) => {
   await context.close();
 }
 
+/* ---------------- F. 인라인 모듈 — 다른 앱 클릭 시 종료 (v1.38.1) ---------------- */
+
+{
+  const { context, page } = await newPage({ width: 640, height: 560 });
+  await page.goto(`${BASE}/notch.html`);
+  // 시작 화면을 '전체 보기'로 두고 시작한다 — 인라인을 닫은 뒤 반원 복귀를 가르기 위해서다.
+  await page.evaluate(() => {
+    const raw = JSON.parse(localStorage.getItem('tip.notch.v1') || '{}');
+    raw.startView = 'full';
+    localStorage.setItem('tip.notch.v1', JSON.stringify(raw));
+  });
+  await page.waitForTimeout(600);
+  await page.locator('.dial-slot.is-center').click();
+  await page.waitForTimeout(450);
+
+  const seenInline = async () => page.locator('#nm-body iframe').count();
+  const holdCalls = await callsOf(page, 'notch_inline_hold');
+  check('F1 — 인라인을 열면 Rust 에 hold:true(다른 앱 클릭 감시)', holdCalls.some((entry) => entry.args.hold === true),
+    JSON.stringify(holdCalls.slice(-1)));
+  check('F1 — 인라인 판이 열려 있다', (await seenInline()) === 1);
+
+  // F2. 커서만 노치 밖으로 나간 경우 — Rust 는 hold 로 접지 않고, 화면도 이 이벤트로는 접지 않는다.
+  const collapseBefore = (await callsOf(page, 'notch_collapse')).length;
+  await page.evaluate(() => window.__TIP_EMIT__('tip://notch-hover-leave'));
+  await page.waitForTimeout(300);
+  check('F2 — 커서 이탈(hover-leave)만으로는 인라인이 유지된다',
+    (await seenInline()) === 1 && (await callsOf(page, 'notch_collapse')).length === collapseBefore,
+    `${await seenInline()} / ${(await callsOf(page, 'notch_collapse')).length}`);
+
+  // F3. iframe 내부 클릭 — 부모 문서 blur 가 와도 닫히지 않는다(다른 앱 클릭과 혼동 금지).
+  const frameBody = page.frameLocator('#nm-frame').locator('body');
+  await frameBody.click({ position: { x: 30, y: 200 } });
+  await page.waitForTimeout(400);
+  check('F3 — iframe 내부 클릭(부모 blur)으로는 닫히지 않는다',
+    (await seenInline()) === 1 && /is-inline/.test(await page.locator('#notch').getAttribute('class')),
+    `${await seenInline()} / ${await page.locator('#notch').getAttribute('class')}`);
+
+  // F4. 다른 앱 클릭 — Rust 커서 감시가 보내는 tip://notch-external-click
+  await page.evaluate(() => window.__TIP_EMIT__('tip://notch-external-click'));
+  await page.waitForTimeout(450);
+  const collapsedAfter = (await callsOf(page, 'notch_collapse')).length;
+  const holdOff = await callsOf(page, 'notch_inline_hold');
+  check('F4 — 다른 앱 클릭이면 iframe 이 내려간다', (await seenInline()) === 0);
+  check('F4 — 그리고 알약으로 접힌다', collapsedAfter > collapseBefore, `${collapseBefore}→${collapsedAfter}`);
+  check('F4 — Rust 의 감시도 함께 푼다(hold:false)', holdOff.some((entry) => entry.args.hold === false),
+    JSON.stringify(holdOff.slice(-1)));
+
+  // F5. 그렇게 닫은 뒤 다시 열면 — 시작 화면 설정(전체 보기)과 상관없이 반원부터.
+  await page.locator('#pill').click();
+  await page.waitForTimeout(450);
+  const againClass = await page.locator('#notch').getAttribute('class');
+  check('F5 — 다른 앱 클릭으로 닫은 뒤 다시 열면 반원부터', /is-simple/.test(againClass) && /is-expanded/.test(againClass), againClass);
+  await page.screenshot({ path: join(SHOTS, 'v1381-external-click.png') });
+
+  await context.close();
+}
+
 /* ------------------------------ D. embed 화면 ------------------------------ */
 
 {
@@ -399,7 +463,7 @@ await browser.close();
 server.close();
 
 const failed = results.filter((entry) => !entry.ok);
-console.log(`\nTIP v1.38.0 E2E — 통과 ${results.length - failed.length} / 실패 ${failed.length}`);
+console.log(`\nTIP v1.38.1 E2E — 통과 ${results.length - failed.length} / 실패 ${failed.length}`);
 if (failed.length) {
   failed.forEach((entry) => console.log(`  ✗ ${entry.name} ${entry.detail || ''}`));
   process.exit(1);

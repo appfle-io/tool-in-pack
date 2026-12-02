@@ -80,6 +80,7 @@
     "allow-notch-focus",
     "allow-set-notch-hover",
     "allow-notch-hover-hold",
+    "allow-notch-inline-hold",
     "allow-notch-cursor-inside",
     "allow-open-privacy-settings",
     "allow-privacy-status",

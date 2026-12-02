@@ -540,6 +540,21 @@ pub fn cursor_inside(win: &tauri::WebviewWindow, margin: f64) -> Option<bool> {
     Some(inside)
 }
 
+/// 이 창이 지금 key window 인지 (v1.38.1).
+///
+/// 인라인 모듈이 열린 동안 '다른 앱을 눌렀는지'를 가르는 단서다. 같은 창 안의 iframe 을 누르면
+/// 부모 문서는 blur 가 오지만 **key window 는 그대로**다 — 그래서 blur 대신 이 값을 본다.
+/// 창이 아직 없거나 메인 스레드가 아니면 None.
+#[cfg(target_os = "macos")]
+pub fn is_key(win: &tauri::WebviewWindow) -> Option<bool> {
+    use objc2_app_kit::NSWindow;
+
+    objc2::MainThreadMarker::new()?;
+    let ptr = win.ns_window().ok()?;
+    // SAFETY: 메인 스레드에서 이 창의 NSWindow 포인터로 key window 여부만 읽는다.
+    Some(unsafe { (*(ptr as *const NSWindow)).isKeyWindow() })
+}
+
 /// 노치 창을 key window 로 만들어 키보드 입력을 받게 한다(빠른 메모 클릭).
 ///
 /// v1.15.3 — 첫 응답자를 건드리지 않는다. 예전에는 makeKeyWindow 뒤에
@@ -657,6 +672,11 @@ pub fn place(_win: &tauri::WebviewWindow, _width: f64, _height: f64, _open: bool
 
 #[cfg(not(target_os = "macos"))]
 pub fn cursor_inside(_win: &tauri::WebviewWindow, _margin: f64) -> Option<bool> {
+    None
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn is_key(_win: &tauri::WebviewWindow) -> Option<bool> {
     None
 }
 

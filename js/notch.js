@@ -2752,12 +2752,16 @@ function openCenterModule() {
 /* ------------------------- 노치 인라인 모듈 (v1.38.0) -------------------------
  * 노치 판(540~560pt) 하나에 모듈 화면(index.html?module=<id>&embed=notch)을 iframe 으로 담는다.
  * 열려 있는 동안은 notchHeld() 가 true 라 커서가 나가도 접히지 않고, 닫기는 ESC(iframe 안에서도
- * postMessage 로 전달)나 머리글의 × 만 허용한다. 팝업으로 뺄 때는 open_tool 로 독립 창을 열고 접는다. */
+ * postMessage 로 전달)나 머리글의 × 만 허용한다. 팝업으로 뺄 때는 open_tool 로 독립 창을 열고 접는다.
+ * v1.38.1 — 다른 앱을 클릭하면(노치 창이 key window 를 잃거나 앞 앱이 바뀌면) Rust 가
+ * tip://notch-external-click 을 보내 인라인을 내리고 알약으로 접는다. 커서만 나간 것은 유지. */
 
 /** 인라인 모듈을 내린다 — iframe 을 비우고 판을 반원 상태로 되돌린다(접지는 않는다). */
 function teardownInline() {
   const was = !!inlineModule;
   inlineModule = null;
+  // v1.38.1 — Rust 의 '다른 앱 클릭' 감시를 푼다.
+  if (TAURI) invoke('notch_inline_hold', { hold: false }).catch(() => {});
   notchEl.classList.remove('is-inline');
   const section = document.getElementById('notch-module');
   if (section) section.hidden = true;
@@ -2793,6 +2797,8 @@ function openModuleInline(id) {
   if (section) section.hidden = false;
   sheetEl.inert = true;              // 가려진 판의 입력칸·버튼이 Tab 순서에 남지 않게
   syncHold();                        // 커서가 나가도 자동 접힘을 잠근다(Rust 커서 감시 포함)
+  // v1.38.1 — 인라인을 연 순간을 기준으로 '다른 앱 클릭' 감시를 시작한다(Rust 커서 감시).
+  if (TAURI) invoke('notch_inline_hold', { hold: true }).catch(() => {});
   fitPanel({ now: true });            // 창 높이를 인라인 높이로
   invoke('notch_focus').catch(() => {});
   return true;
@@ -3459,7 +3465,15 @@ if (TAURI && window.__TAURI__.event) {
   listen('tip://notch-hover-leave', () => {
     // v1.38.0 — 인라인 모듈을 쓰는 동안에는 커서가 나가도 접지 않는다(닫기는 ESC·× 뿐).
     if (inlineModule) return;
+    // v1.38.1 — '나가기만 한' 경우는 Rust 감시도 hold 로 막아 이 이벤트 자체가 오지 않는다.
     if (expanded) setExpanded(false);
+  });
+
+  // v1.38.1 — 다른 앱을 클릭했다(노치 창이 key window 를 잃거나 앞 앱이 바뀜).
+  //  인라인 모듈을 내리고 알약으로 접는다 — 다음에 열 때는 반원부터(forceSimpleOnce).
+  listen('tip://notch-external-click', () => {
+    if (!inlineModule) return;
+    closeInlineModule();
   });
 
   // v1.15.0 — 타이머가 바뀌면(다른 창에서 시작·정지) 알약을 바로 다시 그린다.

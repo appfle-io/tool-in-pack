@@ -84,6 +84,8 @@ const APP_COMMANDS: &[&str] = &[
     "notch_focus",
     "set_notch_hover",
     "notch_hover_hold",
+    // v1.38.1 — 인라인 모듈이 열린 동안의 '다른 앱 클릭' 감시
+    "notch_inline_hold",
     "notch_cursor_inside",
     "open_privacy_settings",
     "privacy_status",

@@ -2319,6 +2319,24 @@ check('v1.38.0 — 팝업(open_tool)을 부르지 않는다', await dial.evaluat
 await dial.evaluate(() => { document.getElementById('nm-close').click(); });
 await dial.waitForTimeout(400);
 
+// v1.38.1 — 다시 열고, 이번에는 '다른 앱 클릭'(Rust 커서 감시가 tip://notch-external-click 을 보낸다)으로 닫는다.
+await dial.evaluate(() => { document.getElementById('pill').click(); });
+await dial.waitForTimeout(350);
+await dial.evaluate(() => { document.querySelector('.dial-slot.is-center').click(); });
+await dial.waitForTimeout(400);
+const inlineHold = await dial.evaluate(() => window.__TIP_CALLS__.filter((call) => call.command === 'notch_inline_hold'));
+check('v1.38.1 — 인라인을 열면 Rust 에 hold:true(다른 앱 클릭 감시)',
+  inlineHold.some((call) => call.args.hold === true), JSON.stringify(inlineHold.slice(-1)));
+await dial.evaluate(() => {
+  window.__TIP_LISTENERS__['tip://notch-external-click']({ event: 'tip://notch-external-click', payload: null });
+});
+await dial.waitForTimeout(450);
+const inlineHoldOff = await dial.evaluate(() => window.__TIP_CALLS__
+  .filter((call) => call.command === 'notch_inline_hold' && call.args.hold === false));
+check('v1.38.1 — 다른 앱 클릭이면 iframe 이 내려간다', await dial.locator('#nm-body iframe').count() === 0);
+check('v1.38.1 — 그때 Rust 감시도 함께 푼다(hold:false)', inlineHoldOff.length >= 1, String(inlineHoldOff.length));
+check('v1.38.1 — 인라인 판 표시가 풀린다', !/is-inline/.test(await dial.locator('#notch').getAttribute('class')));
+
 // 다시 연다(브라우저는 창 크기가 그대로라 직접 펼친다).
 const reopen = async (page) => {
   await page.evaluate(() => { document.getElementById('pill').click(); });

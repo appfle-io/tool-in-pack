@@ -172,6 +172,12 @@ static PILL_REC: AtomicBool = AtomicBool::new(false);
 static HOVER_OPEN: AtomicBool = AtomicBool::new(false);
 /// 프런트가 '지금은 접지 마라'고 알린 상태(입력 중·파일 드래그 중).
 static HOVER_HOLD: AtomicBool = AtomicBool::new(false);
+/// v1.38.1 — 노치 인라인 모듈이 열려 있는 동안. 이때는 커서가 나가도 접지 않되,
+/// 다른 앱을 클릭·활성화하면 화면에 `tip://notch-external-click` 을 보내 인라인을 내리고 접는다.
+static INLINE_HOLD: AtomicBool = AtomicBool::new(false);
+/// v1.38.1 — 인라인을 연 뒤 노치 창이 key window 가 된 것을 한 번이라도 봤는지.
+/// 한 번 본 뒤 key 를 잃으면 '다른 앱을 눌렀다'로 본다 — 같은 창 안의 iframe 클릭은 key 를 바꾸지 않는다.
+static INLINE_KEY_SEEN: AtomicBool = AtomicBool::new(false);
 /// 커서 감시 스레드를 이미 띄웠는지.
 static HOVER_WATCH: AtomicBool = AtomicBool::new(false);
 /// 펼친 패널 밖으로 커서가 나간 시각 — 0.7초 넘게 밖에 있으면 접는다.
@@ -761,6 +767,21 @@ fn notch_hover_hold(hold: bool) {
     HOVER_HOLD.store(hold, Ordering::Relaxed);
 }
 
+/// v1.38.1 — 인라인 모듈이 열렸다/내려갔다를 알린다(js/notch.js 의 openModuleInline·teardownInline).
+/// 여는 순간 지금 앞에 있는 앱을 '다른 앱 클릭' 판정의 기준으로 다시 잡는다 — 판을 펼쳐 둔 채
+/// 앱을 바꿨더라도, 그 뒤에 누른 앱은 '바뀐 앱'으로 잡힌다.
+#[tauri::command]
+fn notch_inline_hold(hold: bool) {
+    INLINE_HOLD.store(hold, Ordering::Relaxed);
+    INLINE_KEY_SEEN.store(false, Ordering::Relaxed);
+    if hold {
+        if let Ok(mut slot) = NOTCH_FRONTMOST.lock() {
+            *slot = frontmost_pid();
+        }
+    }
+    // 커서 감시 스레드는 앱이 켜질 때부터 늘 돈다(setup 의 start_hover_watch) — 여기서 띄우지 않는다.
+}
+
 /// 커서가 지금 노치 창(알약·펼친 판) 안에 있는지 — 화면(notch.js)이 접기 전에 물어본다(v1.17.1).
 /// DOM mouseleave 는 창 크기가 바뀌는 순간이나 투명 여백에서 이벤트 없이 올 수 있어,
 /// 접을지 말지는 실제 창 사각형과 커서 위치로 정한다.
@@ -791,6 +812,39 @@ fn frontmost_moved() -> bool {
         return false;
     }
     true
+}
+
+/// v1.38.1 — 인라인 모듈이 열려 있는 동안 '다른 앱을 눌렀는지' 판정한다.
+/// 화면의 blur 로는 가를 수 없다 — 같은 창 안의 iframe 을 눌러도 부모 문서는 blur 가 온다.
+/// 그래서 두 가지 단서만 쓴다.
+///   ① 앞에 있는 앱의 pid 가 인라인을 연 뒤의 기준과 달라졌다(다른 앱을 눌렀다).
+///   ② 앞 앱은 그대로인데 노치 창이 key window 를 잃었다 — 같은 앱의 창을 다시 누른 경우다.
+///      iframe 클릭은 key 창을 바꾸지 않는다. 고르기 목록·파일 고르기처럼 잠깐 key 가 옮겨 가는
+///      경우를 위해, 커서가 창 안에 있으면 ②로 보지 않고, 우리 앱(TIP)이 앞에 있으면 둘 다 넘긴다.
+fn inline_external_click(win: &WebviewWindow, inside: bool) -> bool {
+    // 노치 창의 key 여부 — key 가 된 것을 한 번 보면 표시해 두고, 그 뒤 잃는 순간을 신호로 쓴다.
+    let key = notch::is_key(win);
+    if key == Some(true) {
+        INLINE_KEY_SEEN.store(true, Ordering::Relaxed);
+    }
+
+    let ours = std::process::id() as i32;
+    let Some(now) = frontmost_pid() else { return false };
+    // TIP 창·파일 고르기 창이 앞에 있으면 바깥 클릭이 아니다.
+    if now == ours {
+        return false;
+    }
+
+    // ① 앞 앱이 바뀌었다.
+    let before = NOTCH_FRONTMOST.lock().ok().and_then(|slot| *slot);
+    if let Some(before) = before {
+        if before != now {
+            return true;
+        }
+    }
+
+    // ② 앞 앱은 그대로인데 노치 창이 key 를 잃었다(커서는 창 밖 = 정말 바깥을 눌렀다).
+    key == Some(false) && INLINE_KEY_SEEN.load(Ordering::Relaxed) && !inside
 }
 
 /// 커서가 밖에 있거나 다른 앱으로 옮겨 가 펼친 판을 접는다 — 화면에도 알린다.
@@ -831,6 +885,27 @@ fn hover_tick(app: &AppHandle) {
     let Some(inside) = notch::cursor_inside(&win, if open { 8.0 } else { 4.0 }) else {
         return;
     };
+
+    // v1.38.1 — 인라인 모듈이 열려 있는 동안: 커서가 밖으로 나가기만 하면 접지 않고(hold),
+    // 다른 앱을 클릭·활성화했을 때만 화면에 알린다(화면이 인라인을 내리고 알약으로 접는다).
+    if open && INLINE_HOLD.load(Ordering::Relaxed) {
+        if inline_external_click(&win, inside) {
+            INLINE_HOLD.store(false, Ordering::Relaxed);
+            INLINE_KEY_SEEN.store(false, Ordering::Relaxed);
+            if let Ok(mut slot) = HOVER_OUTSIDE_SINCE.lock() {
+                *slot = None;
+            }
+            let _ = app.emit("tip://notch-external-click", ());
+            return;
+        }
+        if inside {
+            NOTCH_ENTERED.store(true, Ordering::Relaxed);
+        }
+        if let Ok(mut slot) = HOVER_OUTSIDE_SINCE.lock() {
+            *slot = None;   // 커서가 나가 있어도 '나간 시각'을 쌓지 않는다
+        }
+        return;
+    }
 
     if inside {
         if let Ok(mut slot) = HOVER_OUTSIDE_SINCE.lock() {
@@ -2653,6 +2728,7 @@ pub fn run() {
             notch_focus,
             set_notch_hover,
             notch_hover_hold,
+            notch_inline_hold,
             notch_cursor_inside,
             open_privacy_settings,
             privacy_status,

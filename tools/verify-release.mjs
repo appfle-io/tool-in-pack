@@ -3795,6 +3795,53 @@ check('v1.34.1 — README 버전·기능', read('README.md').includes('| v1.34.1
     && e2eV1380.includes('314 를 넘으면 닫힌다') && e2eV1380.includes('인라인을 닫은 뒤 다시 열면 반원부터'));
 }
 
+/* ---- v1.38.1 — 다른 앱 클릭 시 노치 인라인 모듈 종료(단순 커서 이탈·iframe 클릭과 구분) ---- */
+{
+  const libV1381 = read('mac/src-tauri/src/lib.rs');
+  const notchRsV1381 = read('mac/src-tauri/src/notch.rs');
+  const notchJsV1381 = read('js/notch.js');
+  const capsV1381 = JSON.parse(read('mac/src-tauri/capabilities/default.json'));
+  const e2eV1381 = read('tools/v1380-e2e.mjs');
+
+  // 1. Rust — 인라인 감시 상태·커맨드·판정
+  check('v1.38.1 — lib.rs: 인라인 감시 상태와 notch_inline_hold 커맨드',
+    /static INLINE_HOLD: AtomicBool/.test(libV1381) && /static INLINE_KEY_SEEN: AtomicBool/.test(libV1381)
+    && libV1381.includes('fn notch_inline_hold(hold: bool)')
+    && /fn notch_inline_hold\(hold: bool\) \{[\s\S]{0,400}NOTCH_FRONTMOST\.lock\(\)/.test(libV1381)
+    && /\n            notch_inline_hold,/.test(libV1381));
+  check('v1.38.1 — lib.rs: 다른 앱 클릭 판정(앞 앱 pid 변화 · key 상실 · 우리 앱 제외)',
+    libV1381.includes('fn inline_external_click(win: &WebviewWindow, inside: bool) -> bool')
+    && /if now == ours \{\s*return false;/.test(libV1381)
+    && /key == Some\(false\) && INLINE_KEY_SEEN\.load\(Ordering::Relaxed\) && !inside/.test(libV1381)
+    && libV1381.includes('"tip://notch-external-click"'));
+  check('v1.38.1 — lib.rs: 인라인 판정이 hold 보다 먼저(커서 이탈은 유지·바깥 클릭만 종료)',
+    /if open && INLINE_HOLD\.load\(Ordering::Relaxed\) \{[\s\S]{0,900}tip:\/\/notch-external-click[\s\S]{0,900}if HOVER_HOLD\.load\(Ordering::Relaxed\)/.test(libV1381));
+  check('v1.38.1 — notch.rs: 노치 창이 key window 인지 읽는 is_key(isKeyWindow)',
+    notchRsV1381.includes('pub fn is_key(win: &tauri::WebviewWindow) -> Option<bool>')
+    && notchRsV1381.includes('.isKeyWindow()')
+    && /#\[cfg\(not\(target_os = "macos"\)\)\]\s*pub fn is_key\(_win: &tauri::WebviewWindow\) -> Option<bool> \{\s*None\s*\}/.test(notchRsV1381));
+  check('v1.38.1 — capabilities: allow-notch-inline-hold',
+    capsV1381.permissions.includes('allow-notch-inline-hold'));
+
+  // 2. 화면 — 열 때 감시 시작, 내릴 때 해제, 바깥 클릭 이벤트로 종료
+  check('v1.38.1 — notch.js: 인라인을 열고 내릴 때 Rust 감시를 켜고 끈다',
+    /inlineModule = \{ id, name: mod\.name \};[\s\S]{0,500}invoke\('notch_inline_hold', \{ hold: true \}\)/.test(notchJsV1381)
+    && /function teardownInline\(\) \{[\s\S]{0,300}invoke\('notch_inline_hold', \{ hold: false \}\)/.test(notchJsV1381));
+  check('v1.38.1 — notch.js: 외부 클릭 이벤트로만 인라인을 내리고 접는다',
+    /listen\('tip:\/\/notch-external-click', \(\) => \{\s*if \(!inlineModule\) return;\s*closeInlineModule\(\);/.test(notchJsV1381)
+    && /listen\('tip:\/\/notch-hover-leave', \(\) => \{[\s\S]{0,200}if \(inlineModule\) return;/.test(notchJsV1381));
+
+  // 3. 새 검증 E2E
+  check('v1.38.1 — E2E 가 바깥 클릭 종료·커서 이탈 유지·iframe 클릭 유지를 잰다',
+    e2eV1381.includes('tip://notch-external-click') && e2eV1381.includes('tip://notch-hover-leave')
+    && e2eV1381.includes('F2 — 커서 이탈(hover-leave)만으로는 인라인이 유지된다')
+    && e2eV1381.includes('F3 — iframe 내부 클릭(부모 blur)으로는 닫히지 않는다')
+    && e2eV1381.includes('F4 — 다른 앱 클릭이면 iframe 이 내려간다')
+    && e2eV1381.includes('F5 — 다른 앱 클릭으로 닫은 뒤 다시 열면 반원부터'));
+  check('v1.38.1 — README 버전·요약', read('README.md').includes('| v1.38.1 |')
+    && read('README.md').includes('다른 앱을 클릭'));
+}
+
 /* ------------------------------ 결과 ------------------------------ */
 
 const width = String(passes.length + fails.length).length;

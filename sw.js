@@ -1,6 +1,6 @@
 /* TIP app shell — precache the app shell and bump CACHE_VERSION on each deploy. */
 
-const CACHE_VERSION = 'tip-v1.38.0';
+const CACHE_VERSION = 'tip-v1.38.1';
 const APP_SHELL = [
   './',
   './index.html',
