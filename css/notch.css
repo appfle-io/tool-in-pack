@@ -1755,3 +1755,93 @@ html, body {
 @media (prefers-reduced-motion: reduce) {
   .notch-sheet, .dial, .notch-sheet .panel, .wg-card { transition: none; }
 }
+
+/* ==========================================================================
+   v1.38.0 — 노치 인라인 모듈
+   반원·전체 보기에서 모듈을 고르면 별도 팝업(open_tool) 대신 이 판이 그 자리를 차지하고,
+   그 안의 iframe(index.html?module=<id>&embed=notch)이 모듈 화면을 그린다.
+   머리글에 모듈 이름·팝업으로 빼기·닫기(×)가 있고, 닫기는 ESC 와 × 뿐이다.
+   ========================================================================== */
+.notch-module { display: none; }
+.notch-module[hidden] { display: none !important; }
+.notch.is-inline .notch-sheet { display: none; }
+.notch.is-inline .notch-module {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  flex: none;
+  width: calc(100% - 12px);
+  /* Rust(notch_resize)에 알리는 높이와 같다 — js/notch.js 의 INLINE_H */
+  height: 560px;
+  max-height: 100%;
+  box-sizing: border-box;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  border-top: 0;
+  border-radius: 0 0 20px 20px;
+  background: rgba(16, 20, 18, var(--sheet-alpha, 0.98));
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.42);
+  color: #F2F2F5;
+  overflow: hidden;
+}
+:root[data-theme='light'] .notch.is-inline .notch-module {
+  background: rgba(249, 250, 249, var(--sheet-alpha, 0.985));
+  border-color: rgba(0, 0, 0, 0.08);
+  color: #1C1C1E;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.22);
+}
+
+.notch-module-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  flex: none;
+  padding: 0 6px 0 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+}
+:root[data-theme='light'] .notch-module-head { border-bottom-color: rgba(0, 0, 0, 0.08); }
+.nm-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: -0.2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nm-actions { display: flex; align-items: center; gap: 4px; flex: none; }
+.nm-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 26px;
+  min-width: 26px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: -0.2px;
+  cursor: pointer;
+}
+.nm-btn svg { width: 14px; height: 14px; flex: none; }
+.nm-btn:hover { background: rgba(255, 255, 255, 0.10); }
+:root[data-theme='light'] .nm-btn:hover { background: rgba(0, 0, 0, 0.06); }
+.nm-btn:focus-visible { outline: 2px solid var(--accent, #2E5E4E); outline-offset: 1px; }
+.nm-close { width: 26px; padding: 0; }
+
+.nm-body { position: relative; flex: 1 1 auto; min-height: 0; }
+.nm-body iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+  background: var(--bg, #FFFFFF);
+}

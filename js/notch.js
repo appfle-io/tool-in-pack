@@ -96,7 +96,11 @@ const sheetEl = document.getElementById('sheet');
 const dialEl = document.getElementById('dial');
 let view = 'simple';          // 펼쳤을 때 보이는 화면: 'simple'(반원) | 'full'(전체 보기)
 let calReturnTo = 'full';     // 달력을 닫으면 돌아갈 화면
-let openedWithKeys = false;   // 클릭·메뉴 막대로 열었는지 — 이때만 키보드 포커스를 가져간다
+let openedWithKeys = false;
+/* v1.38.0 — 노치 안에서 모듈을 바로 쓰는 인라인 화면(iframe). 열려 있는 동안은 자동 접힘을 잠근다. */
+let inlineModule = null;
+let forceSimpleOnce = false;
+const INLINE_H = 560;   // css/notch.css 의 .notch.is-inline .notch-module 높이와 같다
 let mediaPausedAt = 0;        // 음악이 멈춘 시각 — 멈춘 뒤 5분까지는 알약에 멈춘 이퀄라이저를 둔다
 let timerDoneAt = 0;          // 타이머가 끝난 시각 — 5초 동안 '완료'를 보이고 숨긴다
 let pillNoteText = '';        // 알약에 잠깐 보일 글자(놓기 안내·담은 개수)
@@ -263,8 +267,9 @@ function dialOffset() {
   return notchInfo.hasNotch ? Math.round(notchInfo.notchHeight || 0) : 0;
 }
 
-/** 지금 화면이 바라는 판 높이 — 반원은 고정, 전체 보기·달력은 내용 높이. */
+/** 지금 화면이 바라는 판 높이 — 인라인 모듈은 고정, 반원은 고정, 전체 보기·달력은 내용 높이. */
 function sheetTargetHeight() {
+  if (inlineModule) return INLINE_H;
   if (view === 'simple' && !calView.open) return dialHeight();
   const floor = calView.open && calView.mode === 'month' ? CAL_MONTH_MIN_H : 0;
   return Math.max(dialHeight(), floor, Math.min(600, panelContentHeight() || 0));
@@ -308,7 +313,9 @@ function reducedMotion() {
 
 /** 노치를 연다 — 처음 화면은 '노치 시작 화면' 설정. via: 'click' | 'tray' | 'hover'. */
 function openNotch(via = 'click') {
-  view = getNotchSettings().startView;
+  // v1.38.0 — 인라인 모듈을 닫은 직후에는 설정(시작 화면)과 상관없이 반원부터 연다.
+  view = forceSimpleOnce ? 'simple' : getNotchSettings().startView;
+  forceSimpleOnce = false;
   openedWithKeys = via === 'click' || via === 'tray';
   openedVia = via;
   if (expanded) {
@@ -348,6 +355,7 @@ function setExpanded(next, { animate = true } = {}) {
     focusForView();
   } else {
     // v1.17.0 — 다시 열면 달력이 아니라 시작 화면으로 연다.
+    if (inlineModule) teardownInline();   // v1.38.0 — 인라인 모듈 화면도 함께 내린다
     if (calView.open) closeCalendarView({ restore: false });
     invoke('notch_collapse').catch(() => {});
     stopWidgets();
@@ -458,7 +466,7 @@ function noteTyping() {
 
 /** 접지 않아야 하는 이유들 — 펼친 뒤 잠깐(openHeld), 파일 드래그, 웹캠 거울. */
 function notchHeld() {
-  return heldOpen || dragHeld || !!mirrorStream;
+  return heldOpen || dragHeld || !!mirrorStream || !!inlineModule;
 }
 
 /** 커서가 정말 창 밖에 있는지 — Mac 앱에서는 Rust 가 실제 창 사각형과 커서 위치로 본다(v1.17.1).
@@ -2722,6 +2730,9 @@ function onDialSlotClick(id) {
 async function openModuleFromNotch(id) {
   const mod = getModule(id);
   if (!mod) return;
+  // v1.38.0 — 노치(반원·전체 보기)에서는 별도 팝업 대신 노치 판 안에서 바로 연다.
+  //   원형 퀵 런처·스포트라이트는 기존처럼 open_tool 독립 창을 그대로 쓴다.
+  if (TAURI && expanded && openModuleInline(id)) return;
   try {
     if (TAURI) await invoke('open_tool', { id, title: mod.name });
     else location.href = `./index.html?module=${encodeURIComponent(id)}`;
@@ -2736,6 +2747,99 @@ function openCenterModule() {
   const n = dialIds.length;
   if (!n) return;
   openModuleFromNotch(dialIds[centerIndex(dialTarget, n, dialLoop())]);
+}
+
+/* ------------------------- 노치 인라인 모듈 (v1.38.0) -------------------------
+ * 노치 판(540~560pt) 하나에 모듈 화면(index.html?module=<id>&embed=notch)을 iframe 으로 담는다.
+ * 열려 있는 동안은 notchHeld() 가 true 라 커서가 나가도 접히지 않고, 닫기는 ESC(iframe 안에서도
+ * postMessage 로 전달)나 머리글의 × 만 허용한다. 팝업으로 뺄 때는 open_tool 로 독립 창을 열고 접는다. */
+
+/** 인라인 모듈을 내린다 — iframe 을 비우고 판을 반원 상태로 되돌린다(접지는 않는다). */
+function teardownInline() {
+  const was = !!inlineModule;
+  inlineModule = null;
+  notchEl.classList.remove('is-inline');
+  const section = document.getElementById('notch-module');
+  if (section) section.hidden = true;
+  const body = document.getElementById('nm-body');
+  if (body) body.replaceChildren();   // iframe 을 지워 모듈의 타이머·입력을 함께 끝낸다
+  sheetEl.inert = false;
+  view = 'simple';
+  if (was) forceSimpleOnce = true;
+  return was;
+}
+
+/** 모듈을 노치 판 안에서 연다 — 열었으면 true. */
+function openModuleInline(id) {
+  const mod = getModule(id);
+  if (!mod) return false;
+  if (calForm.open) closeCalendarForm();
+  if (calView.open) closeCalendarView({ restore: false });
+  const nameEl = document.getElementById('nm-name');
+  if (nameEl) nameEl.textContent = mod.name;
+  const body = document.getElementById('nm-body');
+  if (!body) return false;
+  body.replaceChildren();
+  const frame = document.createElement('iframe');
+  frame.id = 'nm-frame';
+  frame.title = `${mod.name} 화면`;
+  frame.setAttribute('allow', 'microphone; camera; clipboard-read; clipboard-write');
+  frame.src = `./index.html?module=${encodeURIComponent(id)}&embed=notch`;
+  body.append(frame);
+
+  inlineModule = { id, name: mod.name };
+  notchEl.classList.add('is-inline');
+  const section = document.getElementById('notch-module');
+  if (section) section.hidden = false;
+  sheetEl.inert = true;              // 가려진 판의 입력칸·버튼이 Tab 순서에 남지 않게
+  syncHold();                        // 커서가 나가도 자동 접힘을 잠근다(Rust 커서 감시 포함)
+  fitPanel({ now: true });            // 창 높이를 인라인 높이로
+  invoke('notch_focus').catch(() => {});
+  return true;
+}
+
+/** 닫기(ESC·×) — iframe 을 내리고 알약으로 접는다. */
+function closeInlineModule() {
+  const was = teardownInline();
+  syncHold();
+  if (expanded) setExpanded(false);
+  else if (was) {
+    fitPanel({ now: true });
+    cancelCollapse();
+  }
+}
+
+/** 머리글 버튼과 iframe 의 ESC(postMessage) 를 잇는다. */
+function bindInlineModule() {
+  const close = document.getElementById('nm-close');
+  if (close) close.addEventListener('click', () => closeInlineModule());
+
+  const pop = document.getElementById('nm-pop');
+  if (pop) {
+    pop.addEventListener('click', async () => {
+      const current = inlineModule;
+      if (!current) return;
+      try {
+        // 팝업을 먼저 열고(성공한 뒤) 노치를 접는다 — 실패하면 인라인 화면을 그대로 둔다.
+        await invoke('open_tool', { id: current.id, title: current.name });
+      } catch (error) {
+        console.error('[TIP notch] 팝업으로 열지 못했습니다', error);
+        toast('팝업으로 열지 못했습니다');
+        return;
+      }
+      closeInlineModule();
+    });
+  }
+
+  // iframe(index.html?embed=notch)은 ESC 를 부모로 올려 보낼 수 없다 — js/embed-boot.js 가 postMessage 로 전한다.
+  window.addEventListener('message', (event) => {
+    if (!inlineModule) return;
+    const data = event && event.data;
+    if (!data || data.type !== 'tip:inline-close') return;
+    const frame = document.getElementById('nm-frame');
+    if (frame && event.source && event.source !== frame.contentWindow) return;
+    closeInlineModule();
+  });
 }
 
 /** 반원 양옆 — 달력 아이콘·미디어·타이머·보관함. 위젯이 꺼져 있거나 보일 것이 없으면 빈 자리. */
@@ -3249,6 +3353,11 @@ window.addEventListener('drop', (event) => {
 window.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') {
     event.preventDefault();
+    // v1.38.0 — 인라인 모듈은 ESC 로만 닫는다(다른 접힘 규칙은 hold 로 잠겨 있다).
+    if (inlineModule) {
+      closeInlineModule();
+      return;
+    }
     // 일정 추가 폼이 열려 있으면 폼부터 닫는다.
     if (calForm.open) {
       closeCalendarForm();
@@ -3300,7 +3409,8 @@ function syncLayout() {
     enteredSinceOpen = false;
     notchEl.classList.remove('is-collapsed');
     notchEl.classList.add('is-expanded');
-    view = getNotchSettings().startView;
+    view = forceSimpleOnce ? 'simple' : getNotchSettings().startView;
+    forceSimpleOnce = false;
     applyView();
     startWidgets();
   } else if (!wide && expanded) {
@@ -3347,6 +3457,8 @@ if (TAURI && window.__TAURI__.event) {
     else openNotch('tray');
   });
   listen('tip://notch-hover-leave', () => {
+    // v1.38.0 — 인라인 모듈을 쓰는 동안에는 커서가 나가도 접지 않는다(닫기는 ESC·× 뿐).
+    if (inlineModule) return;
     if (expanded) setExpanded(false);
   });
 
@@ -3427,6 +3539,7 @@ if (new URLSearchParams(location.search).has('bg')) {
 applyAppearance();
 applySheetOpacity();
 bindDial();
+bindInlineModule();
 renderWidgets();
 syncLayout();
 // v1.17.1 — 판 크기가 바뀜에 따라 다이얼을 다시 놓을 수 있게 지켜본다.

@@ -9090,6 +9090,9 @@ body.is-drop-open { overflow: hidden; }
 .radial-slot .radial-slot-num { font-size: 12px; font-weight: 700; color: var(--muted); }
 .radial-slot .radial-slot-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .radial-slot.is-empty .radial-slot-name { color: var(--muted-2); font-weight: 500; }
+/* v1.38.0 — 분류 칸은 옅은 틴트로 구분한다(이름 뒤 '›'). */
+.radial-slot.is-cat { background: var(--accent-soft); border-color: var(--accent-soft-line, var(--line)); }
+.radial-slot.is-cat .radial-slot-name { color: var(--accent-ink); }
 
 .radial-picker {
   width: 100%;
@@ -9122,6 +9125,16 @@ body.is-drop-open { overflow: hidden; }
 .radial-pick[aria-selected='true'] { background: var(--accent-soft); color: var(--accent-ink); font-weight: 650; }
 .radial-pick-icon { flex: none; display: grid; place-items: center; width: 18px; height: 18px; color: var(--accent-ink); }
 .radial-pick-icon svg { width: 15px; height: 15px; }
+/* v1.38.0 — 선택기의 류 묶음 머리글과 '›' 표시 */
+.radial-pick-head {
+  margin: 6px 0 2px;
+  padding: 4px 8px 0;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--muted);
+}
+.radial-pick-mark { flex: none; margin-left: auto; color: var(--accent-ink); font-weight: 700; }
+.radial-pick-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* v1.37.0 — 모듈 목록의 단축키 칩 여러 개 + 자리 부족 시 +N */
 .module-chips { display: inline-flex; align-items: center; gap: 4px; flex: none; }
@@ -9173,3 +9186,13 @@ body.is-drop-open { overflow: hidden; }
 .hg-fixed { flex: 1 1 50%; min-width: 0; word-break: break-all; color: var(--muted-2); }
 .hg-row.is-broken .hg-name { color: var(--bad); }
 .hg-row.is-broken .hg-fixed { color: var(--accent-ink); font-weight: 600; }
+
+/* ==========================================================================
+   v1.38.0 — 노치 인라인 모듈 iframe(?embed=notch)
+   노치 머리글에 모듈 이름과 닫기가 이미 있으므로 앱 상단 바와 모듈 제목줄을 숨기고
+   여백을 줄여 640×560 판 안에 내용을 넓게 담는다.
+   ========================================================================== */
+html[data-embed='notch'] .topbar { display: none; }
+html[data-embed='notch'] .view { padding: 8px 12px 14px; max-width: none; }
+html[data-embed='notch'] .screen-bar { display: none; }
+html[data-embed='notch'] .module-screen { max-width: none; }

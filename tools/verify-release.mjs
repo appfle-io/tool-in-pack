@@ -2552,8 +2552,9 @@ check('v1.30.0 — 원 밖·Esc 로 닫기', /OUTER \+ 14/.test(v130RadialJs) &&
 check('v1.30.0 — 캐시에 radial 등록', v130Sw.includes("'./radial.html'") && v130Sw.includes("'./js/radial.js'"));
 
 // ② 원형 퀵 런처 — macOS 창
-check('v1.30.0 — radial 창은 radial.html·380pt', /WebviewUrl::App\("radial\.html"\.into\(\)\)/.test(v130Lib)
-  && /const RADIAL_W: f64 = 380\.0/.test(v130Lib));
+// v1.38.0 — 2단 가지치기가 잘리지 않게 창을 380 → 640 으로 넓혔다(가운데 링은 그대로).
+check('v1.30.0 — radial 창은 radial.html·380pt(이후 640 확장)', /WebviewUrl::App\("radial\.html"\.into\(\)\)/.test(v130Lib)
+  && /const RADIAL_W: f64 = (380|640)\.0/.test(v130Lib));
 check('v1.30.0 — NSPanel(Nonactivating·AllSpaces·FullScreenAuxiliary)', /pub fn pin_radial/.test(v130Notch)
   && /NonactivatingPanel/.test(v130Notch) && /CanJoinAllSpaces/.test(v130Notch) && /FullScreenAuxiliary/.test(v130Notch));
 check('v1.30.0 — 절대 닫지 않고 hide 만', /api\.prevent_close\(\)/.test(v130Lib) && /fn hide_radial\(app: AppHandle\)/.test(v130Lib));
@@ -3703,6 +3704,95 @@ check('v1.34.1 — README 버전·기능', read('README.md').includes('| v1.34.1
     && e2eV1371.includes('팝오버 본문이 세로 스크롤된다') && e2eV1371.includes('창이 커지고 판이 스크롤된다'));
   check('v1.37.1 — README 버전·요약', read('README.md').includes('| v1.37.1 |')
     && read('README.md').includes('다음 7일'));
+}
+
+/* ------------- v1.38.0 — 노치 인라인 모듈 · 원형 런처 분류 2단 가지치기 ------------- */
+{
+  const storeV1380 = read('js/store.js');
+  const radialV1380 = read('js/radial.js');
+  const radialHtmlV1380 = read('radial.html');
+  const notchHtmlV1380 = read('notch.html');
+  const notchJsV1380 = read('js/notch.js');
+  const notchCssV1380 = read('css/notch.css');
+  const appCssV1380 = read('css/app.css');
+  const libV1380 = read('mac/src-tauri/src/lib.rs');
+  const capsV1380 = JSON.parse(read('mac/src-tauri/capabilities/default.json'));
+  const e2eV1380 = read('tools/v1380-e2e.mjs');
+
+  // 1. 칸에 분류를 둘 수 있다 — 'cat:<id>', 예전 모듈 id 배열은 그대로 읽힌다
+  check('v1.38.0 — store: 분류 칸 표기(cat:)와 해석 함수',
+    storeV1380.includes("export const RADIAL_CATEGORY_PREFIX = 'cat:';")
+    && storeV1380.includes('export function radialCategoryId(value)')
+    && storeV1380.includes('export function radialCategorySlot(categoryId)')
+    && storeV1380.includes('value.length < 40'));
+
+  // 2. 원형 런처 — 분류 칸 · 2단 동심원 · Rust 에 펼침 알림 · 창 확장
+  check('v1.38.0 — radial: 2단 동심원 상수와 부채꼴 경로',
+    radialV1380.includes('const SUB_INNER = 190;') && radialV1380.includes('const SUB_OUTER = 300;')
+    && radialV1380.includes('function arcPath(start, end, inner, outer, corner)')
+    && radialV1380.includes('function subAngles(catIndex, index, count)'));
+  check('v1.38.0 — radial: 분류 칸은 cat: 저장값을 읽고 hover·방향키로 펼친다',
+    radialV1380.includes('RADIAL_CATEGORY_PREFIX')
+    && radialV1380.includes('function categoryModules(cat)')
+    && radialV1380.includes('group.addEventListener(\'pointerenter\'')
+    && radialV1380.includes("if (activeCat >= 0 && forward && subModules.length) {"));
+  check('v1.38.0 — radial: 2단이 열린 동안 바깥 반지름(SUB_OUTER + 14)까지 허용',
+    radialV1380.includes('function outerLimit()')
+    && /return activeCat >= 0 \? SUB_OUTER \+ 14 : OUTER \+ 14;/.test(radialV1380)
+    && radialV1380.includes("invoke('radial_submenu', { open })"));
+  check('v1.38.0 — radial: 하위 칸 실행은 hide 뒤 open_tool(팝업 유지 규칙)',
+    /function runModule\(mod\) \{[\s\S]{0,160}hide\(\);[\s\S]{0,160}invoke\('open_tool', \{ id: mod\.id, title: mod\.name \}\)/.test(radialV1380));
+  check('v1.38.0 — radial.html: 분류 틴트·›·하위 칸 스타일',
+    radialHtmlV1380.includes('.radial-sector.is-cat path')
+    && radialHtmlV1380.includes('.radial-sub-group path')
+    && radialHtmlV1380.includes('.radial-item.is-cat .radial-item-name'));
+  check('v1.38.0 — lib.rs: 원형 창 640 · 2단 반지름 314 · radial_submenu 커맨드',
+    /const RADIAL_W: f64 = 640\.0;/.test(libV1380) && /const RADIAL_H: f64 = 640\.0;/.test(libV1380)
+    && /const RADIAL_SUB_RADIUS: f64 = 314\.0;/.test(libV1380)
+    && libV1380.includes('fn radial_submenu(open: bool)')
+    && libV1380.includes('RADIAL_SUB_OPEN.load(Ordering::Relaxed)'));
+  check('v1.38.0 — capabilities: allow-radial-submenu',
+    capsV1380.permissions.includes('allow-radial-submenu'));
+
+  // 3. 노치 인라인 모듈
+  check('v1.38.0 — notch.html: 인라인 판(이름·팝업·닫기·iframe 자리)',
+    notchHtmlV1380.includes('id="notch-module"') && notchHtmlV1380.includes('id="nm-name"')
+    && notchHtmlV1380.includes('id="nm-pop"') && notchHtmlV1380.includes('id="nm-close"')
+    && notchHtmlV1380.includes('id="nm-body"'));
+  check('v1.38.0 — notch.js: 인라인 열기·닫기·접힘 잠금',
+    notchJsV1380.includes('function openModuleInline(id)')
+    && notchJsV1380.includes('function closeInlineModule()')
+    && notchJsV1380.includes('function teardownInline()')
+    && notchJsV1380.includes('const INLINE_H = 560;')
+    && /function notchHeld\(\) \{\s*return heldOpen \|\| dragHeld \|\| !!mirrorStream \|\| !!inlineModule;/.test(notchJsV1380)
+    && notchJsV1380.includes("frame.src = `./index.html?module=${encodeURIComponent(id)}&embed=notch`"));
+  check('v1.38.0 — notch.js: ESC(부모·iframe postMessage)와 × 만 닫는다',
+    notchJsV1380.includes("if (inlineModule) {\n      closeInlineModule();\n      return;\n    }")
+    && notchJsV1380.includes("data.type !== 'tip:inline-close'")
+    && /listen\('tip:\/\/notch-hover-leave', \(\) => \{\s*\/\/ v1\.38\.0[\s\S]{0,120}if \(inlineModule\) return;/.test(notchJsV1380));
+  check('v1.38.0 — notch.js: 팝업으로 빼기는 open_tool 뒤 접기',
+    /pop\.addEventListener\('click', async \(\) => \{[\s\S]{0,420}await invoke\('open_tool'[\s\S]{0,220}closeInlineModule\(\);/.test(notchJsV1380));
+  check('v1.38.0 — notch.js: 닫은 뒤 다음 열기는 반원부터',
+    notchJsV1380.includes('forceSimpleOnce') && notchJsV1380.includes("view = forceSimpleOnce ? 'simple' : getNotchSettings().startView;"));
+  check('v1.38.0 — notch.css: 인라인 판·머리글·iframe',
+    notchCssV1380.includes('.notch.is-inline .notch-module')
+    && notchCssV1380.includes('.notch-module[hidden] { display: none !important; }')
+    && notchCssV1380.includes('.notch-module-head')
+    && notchCssV1380.includes('.nm-body iframe'));
+  check('v1.38.0 — embed 부트: iframe 안에서 IPC·ESC 연결, 캐시 목록에 포함',
+    exists('js/embed-boot.js') && read('js/embed-boot.js').includes("params.get('embed') !== 'notch'")
+    && read('js/embed-boot.js').includes("window.parent.postMessage({ type: 'tip:inline-close' }, '*')")
+    && read('index.html').includes('./js/embed-boot.js')
+    && read('sw.js').includes("'./js/embed-boot.js'"));
+  check('v1.38.0 — app.css: embed 화면은 상단 바·모듈 제목줄을 숨긴다',
+    appCssV1380.includes("html[data-embed='notch'] .topbar { display: none; }")
+    && appCssV1380.includes("html[data-embed='notch'] .screen-bar { display: none; }"));
+
+  // 4. 새 기능 E2E
+  check('v1.38.0 — 신규 E2E 가 인라인·분류·2단·팝업 전환을 잰다',
+    e2eV1380.includes('embed=notch') && e2eV1380.includes('radial_submenu')
+    && e2eV1380.includes('하위 칸을 누르면 open_tool') && e2eV1380.includes('팝업으로 빼기')
+    && e2eV1380.includes('314 를 넘으면 닫힌다') && e2eV1380.includes('인라인을 닫은 뒤 다시 열면 반원부터'));
 }
 
 /* ------------------------------ 결과 ------------------------------ */

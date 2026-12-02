@@ -522,6 +522,21 @@ try {
 
 export const RADIAL_SLOTS = 8;
 export const RADIAL_SHORTCUT_DEFAULT = 'Control+Shift+Space';
+/* v1.38.0 — 칸에 모듈 대신 분류를 둘 수 있다. 저장값은 'cat:<categoryId>' (예: 'cat:media').
+   예전에 저장한 모듈 id 배열은 그대로 읽히므로 하위 호환이 유지된다. */
+export const RADIAL_CATEGORY_PREFIX = 'cat:';
+
+/** 저장값이 분류 칸이면 분류 id, 모듈 칸이면 null. */
+export function radialCategoryId(value) {
+  if (typeof value !== 'string' || !value.startsWith(RADIAL_CATEGORY_PREFIX)) return null;
+  const id = value.slice(RADIAL_CATEGORY_PREFIX.length).trim();
+  return id || null;
+}
+
+/** 분류 id → 칸 저장값. */
+export function radialCategorySlot(categoryId) {
+  return `${RADIAL_CATEGORY_PREFIX}${categoryId}`;
+}
 const RADIAL_FAVORITES_KEY = 'tip.radialFavorites.v1';
 const RADIAL_SHORTCUT_KEY = 'tip.radialShortcut.v1';
 

@@ -164,6 +164,7 @@
     "allow-open-backup-file",
     "allow-set-radial-shortcut",
     "allow-get-radial-shortcut",
-    "allow-hide-radial"
+    "allow-hide-radial",
+    "allow-radial-submenu"
   ]
 }

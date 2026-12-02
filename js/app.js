@@ -14,6 +14,7 @@ import {
   setNotchHoverOpen, setNotchStartView, setNotchRotation, setNotchPillActivity,
   getSearchShortcut, setSearchShortcut, SEARCH_SHORTCUT_DEFAULT,
   getRadialFavorites, setRadialFavorite, getRadialShortcut, setRadialShortcut, RADIAL_SHORTCUT_DEFAULT,
+  radialCategorySlot, radialCategoryId,
 } from './store.js';
 import { quickOrderIds, customQuickOrderIds, saveQuickOrder } from './quickbar.js';
 import {
@@ -1643,7 +1644,7 @@ function startQuickbarDrag(event, row, handle, save) {
 /* --------------------------- 앱 업데이트 (v1.10.0) --------------------------- */
 
 /** 현재 버전 — sw.js 의 CACHE_VERSION·mac/Cargo.toml 과 함께 올린다. */
-const APP_VERSION = '1.37.1';
+const APP_VERSION = '1.38.0';
 
 /* v1.32.0 — iOS PWA 헛확대 방지: 페이지 전체에서 두 손가락 확대 제스처를 막는다.
    편집·서명·스캔 캔버스는 각자 touch-action: none 으로 한 손가락 그리기를 살린다. */
@@ -2949,10 +2950,21 @@ function autostartSection() {
 function radialLauncherSection(render) {
   const favorites = getRadialFavorites();
   const mods = listModules();
+  // v1.38.0 — 칸에는 모듈뿐 아니라 분류('cat:<id>')도 둘 수 있다.
+  const cats = visibleCategories();
 
   // 즐겨찾기를 아직 고르지 않았으면 지금 홈에 보이는 모듈로 채워 보여 준다(저장은 안 한다).
   const suggestions = favorites.some(Boolean) ? favorites : mods.slice(0, 8).map((mod) => mod.id);
-  const nameOf = (id) => (id ? (getModule(id)?.name || id) : '');
+  const catOf = (value) => {
+    const id = radialCategoryId(value);
+    return id ? (cats.find((cat) => cat.id === id) || null) : null;
+  };
+  const nameOf = (id) => {
+    if (!id) return '';
+    const cat = catOf(id);
+    if (cat) return `${cat.label} ›`;
+    return getModule(id)?.name || id;
+  };
 
   const map = el('div', { class: 'radial-map', role: 'group', 'aria-label': '원형 퀵 런처 8칸 미리보기' });
   const picker = el('div', {
@@ -2980,7 +2992,8 @@ function radialLauncherSection(render) {
   const fillPicker = (slot) => {
     picker.replaceChildren();
     const current = getRadialFavorites()[slot];
-    const make = (id, label, icon) => {
+    const make = (id, label, icon, extra = '') => {
+      const cat = catOf(id);
       const item = el('button', {
         class: 'radial-pick',
         type: 'button',
@@ -2989,11 +3002,12 @@ function radialLauncherSection(render) {
         'data-pick': id || '',
       }, [
         icon ? el('span', { class: 'radial-pick-icon', html: icon }) : el('span', { class: 'radial-pick-icon' }),
-        el('span', { text: label }),
-      ]);
+        el('span', { class: `radial-pick-name${cat ? ' is-cat' : ''}`, text: label }),
+        extra ? el('span', { class: 'radial-pick-mark', text: extra }) : null,
+      ].filter(Boolean));
       item.addEventListener('click', () => {
         setRadialFavorite(slot, id || null);
-        toast(id ? `${slot + 1}번 칸에 ${label}을(를) 두었습니다` : `${slot + 1}번 칸을 비웠습니다`);
+        toast(id ? `${slot + 1}번 칸에 ${label}${cat ? ' 분류' : ''}을(를) 두었습니다` : `${slot + 1}번 칸을 비웠습니다`);
         closePicker();
         if (render) render();
       });
@@ -3001,6 +3015,9 @@ function radialLauncherSection(render) {
     };
     picker.append(make(null, '비움', ''));
     mods.forEach((mod) => picker.append(make(mod.id, mod.name, mod.icon || '')));
+    // v1.38.0 — 분류를 두면 그 분류의 켜 둔 모듈이 2단으로 펼쳐진다.
+    picker.append(el('p', { class: 'radial-pick-head', text: '분류 · 하위 메뉴로 펼쳐짐' }));
+    cats.forEach((cat) => picker.append(make(radialCategorySlot(cat.id), cat.label, '', '›')));
   };
 
   const openPicker = (slot, button) => {
@@ -3027,12 +3044,13 @@ function radialLauncherSection(render) {
     const x = CX + RADIUS * Math.cos(angle);
     const y = CY + RADIUS * Math.sin(angle);
     const name = nameOf(suggestions[slot]);
+    const isCat = !!catOf(suggestions[slot]);
     const button = el('button', {
-      class: `radial-slot${name ? '' : ' is-empty'}`,
+      class: `radial-slot${name ? '' : ' is-empty'}${isCat ? ' is-cat' : ''}`,
       type: 'button',
       'data-slot': String(slot),
       'aria-expanded': 'false',
-      'aria-label': `${slot + 1}번 칸, ${name || '비어 있음'}. 눌러서 모듈 고르기`,
+      'aria-label': `${slot + 1}번 칸, ${name.replace(' ›', '') || '비어 있음'}${isCat ? ' 분류' : ''}. 눌러서 고르기`,
       style: `left:${(x - 33).toFixed(1)}px;top:${(y - 28).toFixed(1)}px;`,
     }, [
       el('span', { class: 'radial-slot-num', text: String(slot + 1) }),
@@ -3117,7 +3135,7 @@ function radialLauncherSection(render) {
     picker,
     el('p', {
       class: 'mb-note radial-note',
-      text: '원의 시계 방향 순서입니다. 칸을 누르면 그 칸에 둘 모듈을 고를 수 있고, 고르지 않은 칸에는 홈에 보이는 모듈이 차례로 들어갑니다.',
+      text: '원의 시계 방향 순서입니다. 칸을 누르면 모듈이나 분류를 고를 수 있고, 분류 칸은 그 분류의 모듈을 2단으로 펼칩니다. 고르지 않은 칸에는 홈에 보이는 모듈이 차례로 들어갑니다.',
     }),
   ]);
 }

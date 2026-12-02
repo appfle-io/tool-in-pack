@@ -2309,10 +2309,15 @@ await realWait(dial, 500);
 check('v1.17.0 — 찾기 칸으로 가운데 이동', (await dial.locator('#dial-name').textContent()) === '타이머', await dial.locator('#dial-name').textContent());
 await dial.evaluate(() => { window.__TIP_CALLS__.length = 0; });
 await dial.press('#dial-find', 'Enter');
-await dial.waitForTimeout(250);
-const openCall = await dial.evaluate(() => window.__TIP_CALLS__.find((call) => call.command === 'open_tool'));
-check('v1.17.0 — Enter 로 가운데 모듈 열기', !!openCall && openCall.args.id === 'timer', JSON.stringify(openCall && openCall.args));
-check('v1.17.0 — 모듈을 열면 노치 접힘', await dial.evaluate(() => window.__TIP_CALLS__.some((call) => call.command === 'notch_collapse')));
+await dial.waitForTimeout(400);
+// v1.38.0 — 노치에서 모듈을 고르면 별도 팝업(open_tool)이 아니라 노치 안 iframe(?embed=notch)으로 열린다.
+const inlineSrc = await dial.locator('#nm-body iframe').count()
+  ? await dial.locator('#nm-body iframe').getAttribute('src') : '';
+check('v1.38.0 — Enter 로 가운데 모듈을 노치 안에서 연다', /module=timer/.test(inlineSrc) && /embed=notch/.test(inlineSrc), String(inlineSrc));
+check('v1.38.0 — 팝업(open_tool)을 부르지 않는다', await dial.evaluate(() => !window.__TIP_CALLS__.some((call) => call.command === 'open_tool')));
+// 닫기(×) — ESC 와 같은 길로 알약에 접힌다(다음 줄의 '다시 열기'가 펼침으로 돌아가게).
+await dial.evaluate(() => { document.getElementById('nm-close').click(); });
+await dial.waitForTimeout(400);
 
 // 다시 연다(브라우저는 창 크기가 그대로라 직접 펼친다).
 const reopen = async (page) => {

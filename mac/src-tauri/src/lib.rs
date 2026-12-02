@@ -55,10 +55,15 @@ const PARCEL: &str = "parcel";
 const CLIP: &str = "clip";
 /// v1.30.0 — 마우스 커서 자리에 뜨는 원형 퀵 런처 패널(8조각).
 const RADIAL: &str = "radial";
-const RADIAL_W: f64 = 380.0;
-const RADIAL_H: f64 = 380.0;
-/// 원형 런처의 조각 바깥 반지름(논리 pt) — 창(380) 안에 여백을 두고 들어간다.
+/// v1.38.0 — 2단 가지치기 메뉴가 사방으로 펼쳐져도 잘리지 않도록 창을 380 → 640 으로 넓혔다.
+/// 가운데의 원형 링(지름 354pt)은 그대로이고 바깥은 투명하다.
+const RADIAL_W: f64 = 640.0;
+const RADIAL_H: f64 = 640.0;
+/// 원형 런처의 조각 바깥 반지름(논리 pt) — 창(640) 가운데 380px 링 안에 들어간다.
 const RADIAL_RADIUS: f64 = 170.0;
+/// v1.38.0 — 2단 하위 메뉴가 펼쳐진 동안의 바깥 반지름.
+/// 화면(js/radial.js)의 SUB_OUTER(300) + 14 와 같은 값이다.
+const RADIAL_SUB_RADIUS: f64 = 314.0;
 /// 전역 단축키 표에서 원형 런처를 가리키는 키. 화면(store.js)과 같은 이름이다.
 const RADIAL_KEY: &str = "radial:launcher";
 const DEFAULT_RADIAL_SHORTCUT: &str = "Control+Shift+Space";
@@ -191,6 +196,8 @@ static RADIAL_SHORTCUT: Mutex<Option<String>> = Mutex::new(None);
 /// 원형 런처 창이 떠 있는지 — 커서 감시 스레드가 본다.
 static RADIAL_VISIBLE: AtomicBool = AtomicBool::new(false);
 static RADIAL_WATCH: AtomicBool = AtomicBool::new(false);
+/// v1.38.0 — 2단 하위 메뉴가 펼쳐져 있는지. 펼쳐진 동안에는 커서가 더 바깥에 있어도 닫지 않는다.
+static RADIAL_SUB_OPEN: AtomicBool = AtomicBool::new(false);
 /// 런처를 띄운 순간 앞에 있던 앱 — 다른 앱을 눌렀는지 판단한다.
 static RADIAL_FRONTMOST: Mutex<Option<i32>> = Mutex::new(None);
 
@@ -374,9 +381,17 @@ fn hide_radial_window(app: &AppHandle) {
         let _ = win.hide();
     }
     RADIAL_VISIBLE.store(false, Ordering::Relaxed);
+    RADIAL_SUB_OPEN.store(false, Ordering::Relaxed);
     if let Ok(mut slot) = RADIAL_FRONTMOST.lock() {
         *slot = None;
     }
+}
+
+/// v1.38.0 — 화면(radial.html)이 분류의 2단 하위 메뉴를 펼치거나 접을 때 알린다.
+/// 커서 감시의 바깥 반지름이 RADIAL_RADIUS → RADIAL_SUB_RADIUS 로 함께 넓어진다.
+#[tauri::command]
+fn radial_submenu(open: bool) {
+    RADIAL_SUB_OPEN.store(open, Ordering::Relaxed);
 }
 
 /// 화면(radial.html)이 Esc·클릭 뒤 부르는 숨기기. 창은 그대로 살려 두고 hide 만 한다.
@@ -418,7 +433,13 @@ fn start_radial_watch(app: AppHandle) {
         let dx = cx - (wx + ww / 2.0);
         let dy = cy - (wy + wh / 2.0);
         // 원(반지름 170)보다 조금 밖으로 나가면 숨긴다 — 가장자리에서 손이 떨려도 닫힌다.
-        let outside = dx * dx + dy * dy > (RADIAL_RADIUS + 8.0) * (RADIAL_RADIUS + 8.0);
+        // v1.38.0 — 2단 하위 메뉴가 펼쳐진 동안에는 바깥 반지름(SUB_OUTER + 14)까지 허용한다.
+        let limit = if RADIAL_SUB_OPEN.load(Ordering::Relaxed) {
+            RADIAL_SUB_RADIUS
+        } else {
+            RADIAL_RADIUS + 8.0
+        };
+        let outside = dx * dx + dy * dy > limit * limit;
         let moved_app = {
             let before = RADIAL_FRONTMOST.lock().ok().and_then(|slot| *slot);
             let now = radial_frontmost();
@@ -2660,6 +2681,7 @@ pub fn run() {
             set_radial_shortcut,
             get_radial_shortcut,
             hide_radial,
+            radial_submenu,
             set_module_shortcuts,
             get_module_shortcuts,
             copy_text,

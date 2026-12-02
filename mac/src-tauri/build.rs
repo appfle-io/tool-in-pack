@@ -111,6 +111,8 @@ const APP_COMMANDS: &[&str] = &[
     "set_radial_shortcut",
     "get_radial_shortcut",
     "hide_radial",
+    // v1.38.0 — 분류의 2단 하위 메뉴가 펼쳐졌음을 알린다(커서 감시 반지름 확장)
+    "radial_submenu",
     "set_module_shortcuts",
     "get_module_shortcuts",
     "copy_text",

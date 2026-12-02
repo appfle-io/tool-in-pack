@@ -44,8 +44,49 @@
       transition: fill 0.12s ease, fill-opacity 0.12s ease, stroke 0.12s ease;
     }
     .radial-sector.is-empty path { fill-opacity: 0.5; stroke-dasharray: 4 5; }
+    /* v1.38.0 — 분류 칸은 옅은 딥그린 틴트로 모듈 칸과 구분한다(이름 뒤 '›'). */
+    .radial-sector.is-cat path {
+      fill: rgba(46, 94, 78, 0.10);
+      stroke: rgba(46, 94, 78, 0.34);
+    }
+    :root[data-theme='dark'] .radial-sector.is-cat path {
+      fill: rgba(74, 142, 119, 0.18);
+      stroke: rgba(74, 142, 119, 0.48);
+    }
     .radial-sector.is-hot path { fill: #2E5E4E; fill-opacity: 1; stroke: #2E5E4E; }
     :root[data-theme='light'] .radial-sector.is-hot path { fill: #2E5E4E; stroke: #2E5E4E; }
+
+    /* 2단 가지치기 — 분류 칸에 올리면 바깥 동심원에 그 분류의 모듈이 펼쳐진다. */
+    .radial-sub-group path {
+      fill: var(--card);
+      fill-opacity: 0.98;
+      stroke: var(--line-strong);
+      stroke-width: 1;
+      transition: fill 0.1s ease, stroke 0.1s ease;
+    }
+    .radial-sub-group path.is-hot { fill: #2E5E4E; stroke: #2E5E4E; }
+    .radial-sub-items { position: absolute; inset: 0; pointer-events: none; }
+    .radial-sub-item {
+      position: absolute;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      color: var(--text);
+      text-align: center;
+      transform: translate(-50%, -50%);
+    }
+    .radial-sub-item .radial-item-icon svg { width: 18px; height: 18px; }
+    .radial-sub-item .radial-item-name {
+      max-width: 92px;
+      font-size: 12px;
+      white-space: normal;
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      word-break: keep-all;
+    }
+    .radial-sub-item.is-hot { color: #FFFFFF; }
 
     /* 조각 위 아이콘 + 짧은 이름 — SVG 위에 HTML 로 얹어 테마 변수를 그대로 쓴다. */
     .radial-item {
@@ -77,6 +118,9 @@
     .radial-item.is-hot { color: #FFFFFF; }
     .radial-item.is-empty { color: var(--muted-2); }
     .radial-item.is-empty .radial-item-name { font-weight: 500; }
+    /* 분류 칸 — 이름 뒤 '›' 가 붙어 조금 길다. */
+    .radial-item.is-cat .radial-item-name { max-width: 104px; }
+    .radial-item.is-cat { color: var(--text); }
 
     /* 가운데 허브 — 지금 고른 모듈의 아이콘·이름과 Enter·Esc 안내. */
     .radial-center {

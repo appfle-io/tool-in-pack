@@ -1,6 +1,6 @@
 /* TIP app shell — precache the app shell and bump CACHE_VERSION on each deploy. */
 
-const CACHE_VERSION = 'tip-v1.37.1';
+const CACHE_VERSION = 'tip-v1.38.0';
 const APP_SHELL = [
   './',
   './index.html',
@@ -33,6 +33,8 @@ const APP_SHELL = [
   './vendor/fonts/TipMono.woff2',
   './vendor/fonts/TipGowun.woff2',
   './js/app.js',
+  // v1.38.0 — 노치 인라인 모듈 iframe 부트(모듈 그래프보다 먼저 도는 평범한 스크립트)
+  './js/embed-boot.js',
   // v1.28.0 — 홈 상단 검색·분류 필터·접힌 분류의 상태 저장과 모듈 찾기 말뭉치
   './js/home-view.js',
   './js/module-keywords.js',
