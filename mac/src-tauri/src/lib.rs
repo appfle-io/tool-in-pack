@@ -30,6 +30,7 @@ mod snapgeom;
 mod apps;
 mod autostart;
 mod capture;
+mod cleaner;
 mod clip;
 mod dialogs;
 mod doc;
@@ -2778,6 +2779,9 @@ pub fn run() {
             files::nfc_rename,
             files::nfc_zip,
             files::nfc_pick,
+            // v1.39.0 — 맥 청소기: 캐시·앱 잔여물·용량·빌드 찌꺼기 스캔과 휴지통 이동
+            cleaner::cleaner_scan,
+            cleaner::cleaner_trash,
             autostart::get_autostart,
             autostart::set_autostart,
             sticky::sticky_list,

@@ -69,6 +69,8 @@ import networkDomain from './network-domain/module.js';
 import systemMonitor from './system-monitor/module.js';
 // v1.36.0 — 번역(Mac 전용 · Apple 온디바이스 번역, API 키·서버 없음)
 import translator from './translator/module.js';
+// v1.39.0 — 맥 청소기(Mac 전용: 캐시·앱 잔여물·용량 분석·빌드 찌꺼기, 지우기는 휴지통으로만)
+import macCleaner from './mac-cleaner/module.js';
 
 /**
  * 홈 화면 섹션 순서. 여기에 적은 순서대로 홈이 그려진다.
@@ -161,6 +163,8 @@ export const registry = [
   systemMonitor,
   // v1.36.0
   translator,
+  // v1.39.0
+  macCleaner,
 ];
 
 const TAURI = typeof window !== 'undefined' && !!(window.__TAURI__ && window.__TAURI__.core);

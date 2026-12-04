@@ -206,14 +206,14 @@ const EXPECTED = {
   calc: ['unit-converter', 'currency-calc', 'address-search', 'parcel-tracker', 'timer', 'date-calc'],
   dev: ['dev-tools', 'regex-tester', 'color-tools', 'snippets', 'network-domain'],
   game: ['draw-lots', 'ladder-game', 'race-game', 'taxi-meter'],
-  mac: ['screen-picker', 'window-snap', 'sticky-notes', 'clipboard-history', 'screenshot-annotate', 'system-monitor'],
+  mac: ['screen-picker', 'window-snap', 'sticky-notes', 'clipboard-history', 'screenshot-annotate', 'system-monitor', 'mac-cleaner'],
 };
 
 // registry 목록에 적힌 모듈만 센다(파일 시스템 탐색에 기대지 않는다).
 const listed = [...registry.matchAll(/^import\s+(\w+)\s+from\s+'\.\/([^/]+)\/module\.js';/gm)].map((m) => m[2]);
 const total = Object.values(EXPECTED).flat();
-check('registry 모듈 38개', listed.length === 38 && total.length === 38, `${listed.length}/${total.length}`);
-check('registry 가 38개 모듈을 모두 담음', total.every((id) => listed.includes(id)));
+check('registry 모듈 39개', listed.length === 39 && total.length === 39, `${listed.length}/${total.length}`);
+check('registry 가 39개 모듈을 모두 담음', total.every((id) => listed.includes(id)));
 check('v1.31.0 통합 — 옛 모듈 폴더가 없다', ['video-gif', 'video-mosaic', 'text-counter', 'text-diff'].every((id) => !exists(`modules/${id}/module.js`)));
 check('모든 모듈이 정확히 한 분류', new Set(total).size === total.length && listed.every((id) => total.filter((entry) => entry === id).length === 1));
 check('registry 에 drag-ocr 없음(OCR 하나로 합침)', !listed.includes('drag-ocr') && !exists('modules/drag-ocr/module.js'));
@@ -3840,6 +3840,49 @@ check('v1.34.1 — README 버전·기능', read('README.md').includes('| v1.34.1
     && e2eV1381.includes('F5 — 다른 앱 클릭으로 닫은 뒤 다시 열면 반원부터'));
   check('v1.38.1 — README 버전·요약', read('README.md').includes('| v1.38.1 |')
     && read('README.md').includes('다른 앱을 클릭'));
+}
+
+/* -------------------- v1.39.0 — 맥 청소기 (mac-cleaner) -------------------- */
+{
+  const mcModule = read('modules/mac-cleaner/module.js');
+  const cleanerRs = read('mac/src-tauri/src/cleaner.rs');
+  const libV1390 = read('mac/src-tauri/src/lib.rs');
+  const buildV1390 = read('mac/src-tauri/build.rs');
+  const capsV1390 = JSON.parse(capability);
+  const swV1390 = read('sw.js');
+
+  check('v1.39.0 — 맥 청소기가 Mac 전용 · Mac 화면 도구 분류',
+    /id: 'mac-cleaner',[\s\S]{0,240}category: 'mac',/.test(mcModule) && /macOnly: true/.test(mcModule));
+  check('v1.39.0 — 네 탭 순서(캐시·설치파일 → 앱 완전 삭제 → 용량 분석 → 빌드 찌꺼기)',
+    /캐시·설치파일[\s\S]{0,260}앱 완전 삭제[\s\S]{0,260}용량 분석[\s\S]{0,260}빌드 찌꺼기/.test(mcModule));
+  check('v1.39.0 — 지우기는 휴지통 API 만(영구 삭제·rm 없음)',
+    cleanerRs.includes('trashItemAtURL_resultingItemURL_error')
+    && !/remove_dir_all|remove_file|Command::new\("rm"\)|rm -rf/.test(cleanerRs));
+  check('v1.39.0 — 시스템·보안 핵심 경로 차단',
+    cleanerRs.includes('"/System"') && cleanerRs.includes('"/Library"') && cleanerRs.includes('"/usr"')
+    && cleanerRs.includes('".ssh"') && cleanerRs.includes('".gnupg"') && cleanerRs.includes('blocked_reason'));
+  check('v1.39.0 — 검사 목록에 없던 경로는 휴지통에서 거부',
+    /fn cleaner_trash/.test(cleanerRs) && cleanerRs.includes('이번 검사 목록에 없던 경로입니다'));
+  check('v1.39.0 — 실행 중인 브라우저·앱 캐시 자동 제외',
+    cleanerRs.includes('BROWSERS') && cleanerRs.includes('실행 중인 앱의 캐시라 남겨 둡니다')
+    && cleanerRs.includes('실행 중이라 남겨 둡니다'));
+  check('v1.39.0 — 최근 7일 프로젝트 기본 보호',
+    cleanerRs.includes('RECENT_DAYS') && cleanerRs.includes('일 안에 고친 프로젝트라 남겨 둡니다'));
+  check('v1.39.0 — DerivedData · node_modules · target · .next · venv 스캔',
+    cleanerRs.includes('DerivedData') && cleanerRs.includes('"node_modules"') && cleanerRs.includes('"target"')
+    && cleanerRs.includes('".next"') && cleanerRs.includes('".venv"'));
+  check('v1.39.0 — 설치파일은 14일 지난 .dmg/.pkg',
+    cleanerRs.includes('INSTALLER_DAYS: i64 = 14') && cleanerRs.includes('"dmg"') && cleanerRs.includes('"pkg"'));
+  check('v1.39.0 — 확인은 인라인 UI(window.confirm 금지)',
+    mcModule.includes('mc-confirm') && !/window\.confirm|window\.alert|window\.prompt/.test(mcModule));
+  check('v1.39.0 — 커맨드 등록 · 창별 권한',
+    libV1390.includes('cleaner::cleaner_scan') && libV1390.includes('cleaner::cleaner_trash')
+    && buildV1390.includes('"cleaner_scan"') && buildV1390.includes('"cleaner_trash"')
+    && capsV1390.permissions.includes('allow-cleaner-scan') && capsV1390.permissions.includes('allow-cleaner-trash'));
+  check('v1.39.0 — 오프라인 캐시에 모듈', swV1390.includes("'./modules/mac-cleaner/module.js'"));
+  check('v1.39.0 — 전용 E2E 준비', exists('tools/v1390-e2e.mjs') && read('tools/v1390-e2e.mjs').includes('v1.39.0'));
+  check('v1.39.0 — README 버전·요약',
+    read('README.md').includes('| v1.39.0 |') && read('README.md').includes('맥 청소기'));
 }
 
 /* ------------------------------ 결과 ------------------------------ */

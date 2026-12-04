@@ -141,6 +141,9 @@ const APP_COMMANDS: &[&str] = &[
     "nfc_rename",
     "nfc_zip",
     "nfc_pick",
+    // v1.39.0 — 맥 청소기(스캔·휴지통 이동)
+    "cleaner_scan",
+    "cleaner_trash",
     "clipboard_paste",
     // 로그인 자동 실행
     "get_autostart",

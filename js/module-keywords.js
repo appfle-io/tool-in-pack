@@ -53,6 +53,7 @@ export const KEYWORDS = {
   'hangul-nfc': '한글 자모 자소 분리 복구 nfc nfd 완성형 조합 정규화 zip 압축 안깨짐 깨짐 파일이름 폴더이름 이름 mac 맥 윈도우 카톡 공유 utf-8',
   // v1.36.0 — 번역(Mac 전용, Apple 온디바이스)
   'translator': '번역 번역기 통역 영어 일본어 중국어 스페인어 프랑스어 독일어 베트남어 태국어 인도네시아어 translate apple offline 온디바이스',
+  'mac-cleaner': '맥 청소기 청소 캐시 정리 용량 분석 앱 삭제 잔여물 빌드 찌꺼기 deriveddata node_modules 휴지통 저장공간 확보 mac cleaner',
 };
 
 const CATEGORY_LABEL = Object.fromEntries(CATEGORIES.map(({ id, label }) => [id, label]));

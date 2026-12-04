@@ -150,6 +150,8 @@
     "allow-nfc-rename",
     "allow-nfc-zip",
     "allow-nfc-pick",
+    "allow-cleaner-scan",
+    "allow-cleaner-trash",
     "allow-get-autostart",
     "allow-set-autostart",
     "allow-sticky-list",
