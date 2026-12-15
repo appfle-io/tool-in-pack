@@ -10,7 +10,7 @@
  *   · 원근 변환은 8×8 선형식(호모그래피)을 풀어 뒤에서 앞으로 되짚어 표본을 뜬다(양선형 보간).
  */
 
-import { el, icons, formatBytes } from '../../js/ui.js';
+import { el, icons, formatBytes, statusIcon } from '../../js/ui.js';
 
 const ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H9"/><path d="M20 8V5.5A1.5 1.5 0 0 0 18.5 4H15"/><path d="M4 16v2.5A1.5 1.5 0 0 0 5.5 20H9"/><path d="M20 16v2.5A1.5 1.5 0 0 1 18.5 20H15"/><path d="M6.5 15.5 10 10.5l3 3 2-2.5 2.5 4.5z"/></svg>';
 
@@ -337,8 +337,8 @@ const module = {
 
           <div class="ds-actions">
             <button class="ds-btn" type="button" id="ds-auto">꼭짓점 자동</button>
-            <button class="ds-btn" type="button" id="ds-rotate">↻ 90°</button>
-            <button class="ds-btn" type="button" id="ds-flip">⇄ 뒤집기</button>
+            <button class="ds-btn" type="button" id="ds-rotate">${icons.rotateRight}<span>90°</span></button>
+            <button class="ds-btn" type="button" id="ds-flip">${icons.flipH}<span>뒤집기</span></button>
             <button class="ds-btn" type="button" id="ds-add-page">＋ 페이지</button>
             <button class="ds-btn" type="button" id="ds-reset">처음부터</button>
           </div>
@@ -528,7 +528,7 @@ const module = {
 
     function notice(title, text, kind = '') {
       const box = el('div', { class: `notice${kind ? ` ${kind}` : ''}` });
-      box.innerHTML = '<span class="n-icon">ℹ</span><div class="n-body"><div class="n-title"></div><div class="n-text"></div></div>';
+      box.innerHTML = `${statusIcon(kind)}<div class="n-body"><div class="n-title"></div><div class="n-text"></div></div>`;
       box.querySelector('.n-title').textContent = title;
       box.querySelector('.n-text').textContent = text;
       return box;

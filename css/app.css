@@ -161,7 +161,7 @@ body {
   -webkit-tap-highlight-color: transparent;
   text-size-adjust: 100%;
   -webkit-text-size-adjust: 100%;
-  overflow-wrap: anywhere;
+  /* v1.40.0 — overflow-wrap 은 아래 '한글 줄바꿈' 규칙(body · keep-all + break-word) 한 곳에서만 정한다. */
   /* v1.32.0 — iOS PWA 에서 두 번 누를 때 화면이 헛확대되지 않게(편집 캔버스는 touch-action: none). */
   touch-action: manipulation;
 }
@@ -1557,24 +1557,85 @@ button { font: inherit; color: inherit; }
   color: var(--muted);
   padding: 0 9px;
 }
-.qr-options { gap: 9px; }
+.qr-options { --qr-ctl: 32px; gap: 12px; }
 .qr-controls input[type='range'] { flex: 1; min-width: 0; accent-color: var(--accent); }
-.qr-options .ic-row { gap: 8px; flex-wrap: wrap; }
+/* v1.40.0 — 진단 P1-3. 한 패널에 섞여 있던 네 가지 컨트롤 언어(테두리 세그먼트·기본 range·스와치·텍스트 링크)를
+   '라벨–컨트롤–값' 3열 그리드 한 벌로 맞춘다. 컨트롤 높이는 --qr-ctl 하나, 값은 오른쪽 정렬에 단위를 붙인다. */
+.qr-row {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) 56px;
+  align-items: center;
+  gap: 10px;
+}
+.qr-k { font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.qr-v {
+  justify-self: end;
+  font-size: 12.5px;
+  color: var(--muted-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.qr-v b { font-weight: 650; color: var(--text); }
+.qr-seg { flex-wrap: nowrap; gap: 4px; min-width: 0; }
+.qr-seg .ic-seg { flex: 1 1 0; min-width: 0; height: var(--qr-ctl); padding: 0 2px; }
+.qr-range {
+  width: 100%;
+  height: var(--qr-ctl);
+  margin: 0;
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  accent-color: var(--accent);
+}
+.qr-range::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--card-2);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.qr-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 18px;
+  height: 18px;
+  margin-top: -6px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px var(--card);
+}
+.qr-range::-moz-range-track { height: 6px; border-radius: 999px; background: var(--card-2); }
+.qr-range::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-radius: 50%; background: var(--accent); }
+.qr-colors { display: flex; align-items: center; gap: 14px; min-width: 0; }
 .qr-color {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   font-size: 12px;
   color: var(--muted);
 }
 .qr-color input[type='color'] {
-  width: 30px;
-  height: 26px;
+  width: var(--qr-ctl);
+  height: var(--qr-ctl);
   padding: 0;
-  border: 1px solid var(--line);
-  border-radius: 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
   background: var(--card);
   cursor: pointer;
+}
+.qr-color input[type='color']::-webkit-color-swatch-wrapper { padding: 3px; }
+.qr-color input[type='color']::-webkit-color-swatch { border: 0; border-radius: 5px; }
+.qr-swap {
+  justify-self: end;
+  width: var(--qr-ctl);
+  height: var(--qr-ctl);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  color: var(--muted);
+}
+.qr-swap svg { width: 18px; height: 18px; }
+.qr-swap:hover { color: var(--text); background: var(--card-2); }
+@media (max-width: 640px) {
+  .qr-options { --qr-ctl: 44px; }
 }
 .qr-preview {
   display: flex;
@@ -2218,7 +2279,9 @@ mark.rx-hit {
   color: var(--muted);
 }
 .ct-badge b { font-weight: 700; }
-.ct-badge.pass { border-color: var(--good); color: var(--good); }
+.ct-badge.pass { border-color: var(--good); color: color-mix(in srgb, var(--good) 78%, var(--text)); }
+/* v1.40.0 — 라이트의 --good(#248A3D)은 흰 배경에서 4.4:1 이라 12px 글자가 AA 에 살짝 모자랐다.
+   테두리는 초록 그대로 두고 글자만 --text 쪽으로 조금 섞어 5.9:1 로 올린다. */
 .ct-badge.fail { border-color: var(--bad); color: var(--bad); }
 .ct-preview { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 16px; }
 .ct-prev-big { font-size: 24px; font-weight: 650; line-height: 1.3; }
@@ -2645,7 +2708,6 @@ mark.rx-hit {
   font: inherit;
   font-size: 12.5px;
 }
-.uc-hint { margin: 0; font-size: 12px; color: var(--muted-2); font-variant-numeric: tabular-nums; }
 .uc-results {
   display: flex;
   flex-direction: column;
@@ -2654,48 +2716,48 @@ mark.rx-hit {
   background: var(--card);
   overflow: hidden;
 }
+/* v1.40.0 — 행을 한 줄로(라벨 왼쪽, 값 오른쪽) 눕히고, 행 전체가 기준 전환 버튼이 된다.
+   행마다 붙던 '기준' 버튼 8개는 없애고, 기준 표시는 왼쪽 3px 띠 + 값 색만 쓴다
+   (배경·글자색을 이중으로 칠하던 기준 행 강조는 배경을 빼 한 가지를 줄였다). */
 .uc-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 30px;
   align-items: center;
   gap: 10px;
-  padding: 9px 12px;
+  min-height: 46px;
+  padding: 0 10px 0 13px;
   border-bottom: 1px solid var(--line);
   background: var(--card);
+  cursor: pointer;
+  text-align: left;
 }
 .uc-row:last-child { border-bottom: 0; }
-.uc-row.is-base { background: var(--accent-soft); }
-.uc-row-main { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
-.uc-row-label { font-size: 12px; color: var(--muted); }
+.uc-row:hover { background: var(--card-2); }
+.uc-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.uc-row.is-base {
+  box-shadow: inset 3px 0 0 var(--accent);
+  cursor: default;
+}
+.uc-row.is-base:hover { background: var(--card); }
+.uc-row-label {
+  font-size: 13px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .uc-row-label em { font-style: normal; color: var(--muted-2); }
-/* v1.15.4 — 기준 줄(.is-base)은 옅은 초록 배경 위라 #6C6C70 이 4.44:1 로 살짝 모자랐다.
-   배경 위 글자만 #5E5E63(5.48:1)으로 내리고, 다크는 원래 보조 글자를 그대로 쓴다. */
-.uc-row.is-base .uc-row-label,
-.uc-row.is-base .uc-row-label em { color: #5E5E63; }
-:root[data-theme='dark'] .uc-row.is-base .uc-row-label,
-:root[data-theme='dark'] .uc-row.is-base .uc-row-label em { color: var(--muted); }
 .uc-row-value {
   font-size: 16px;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
   cursor: copy;
 }
 .uc-row.is-base .uc-row-value { color: var(--accent-ink); }
 :root[data-theme='dark'] .uc-row.is-base .uc-row-value { color: var(--accent-strong); }
-.uc-row-actions { display: flex; align-items: center; gap: 2px; flex: none; }
-.uc-mini {
-  height: 26px;
-  padding: 0 8px;
-  border-radius: 7px;
-  border: 1px solid var(--line);
-  background: var(--card);
-  color: var(--muted);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.uc-copy { color: var(--muted-2); }
+.uc-copy { color: var(--muted-2); width: 30px; height: 30px; }
+.uc-copy:hover { color: var(--text); }
 .uc-empty {
   margin: 0;
   padding: 22px 12px;
@@ -4498,13 +4560,14 @@ body.is-dragging .module-card:not(.is-dragging) { cursor: grabbing; }
 .tm-bar.is-paused .tm-bar-fill { opacity: 0.45; }
 .tm-bar.is-done .tm-bar-fill { background: var(--warn); }
 .tm-state { margin: 0; font-size: 12.5px; color: var(--muted); text-align: center; }
-.tm-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+.tm-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; width: 100%; }
 .tm-actions .v16-btn { min-width: 68px; }
-.tm-side { font-size: 12px; color: var(--muted-2); font-variant-numeric: tabular-nums; }
-.tm-presets { display: flex; flex-wrap: wrap; gap: 6px; }
+.tm-actions .v16-btn.primary { flex: 1 1 auto; }
+/* v1.40.0 — 프리셋은 카드가 아니라 한 줄짜리 칩 5칸. 폭을 같게 나눠 줄바꿈·가로 넘침을 없앤다. */
+.tm-presets { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
 .tm-preset {
   height: 32px;
-  padding: 0 14px;
+  padding: 0;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   background: var(--card);
@@ -4517,19 +4580,18 @@ body.is-dragging .module-card:not(.is-dragging) { cursor: grabbing; }
 }
 .tm-preset:hover { border-color: var(--accent); }
 .tm-preset.is-on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-ink); }
-.tm-inputs { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
-.tm-field { display: flex; flex-direction: column; gap: 4px; width: 84px; }
-.tm-field span { font-size: 12px; color: var(--muted); font-weight: 600; }
-.tm-field .pt-input { height: 34px; text-align: center; font-variant-numeric: tabular-nums; }
-.tm-hint {
-  padding: 10px 12px;
-  border: 1px dashed var(--line);
-  border-radius: var(--radius-sm);
-  font-size: 12px;
-  line-height: 1.6;
-  color: var(--muted-2);
+.tm-inputs { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: center; gap: 8px; }
+.tm-field { display: flex; flex-direction: column; gap: 4px; width: 92px; }
+.tm-field span { font-size: 12px; color: var(--muted); font-weight: 600; text-align: center; }
+.tm-field .pt-input { height: 40px; text-align: center; font-variant-numeric: tabular-nums; font-size: 15px; }
+/* 안내는 맨 아래 한 줄 — 점선 박스·세 줄 안내는 걷어 냈다. */
+.tm-note { margin: 0; font-size: 12px; line-height: 1.6; color: var(--muted-2); }
+/* 넓은 화면에서 주 버튼과 프리셋이 1180px 로 늘어나지 않게 폭을 잡아 준다. */
+@media (min-width: 641px) {
+  .tm-actions,
+  .tm-presets { max-width: 420px; }
 }
-.tm-hint code {
+.tm-note code {
   padding: 1px 4px;
   border-radius: 4px;
   background: var(--card-2);
@@ -5262,21 +5324,6 @@ body.is-file-drag::after {
 .gm-row-end { margin-left: auto; display: flex; align-items: center; }
 .gm-label { font-size: 12.5px; font-weight: 650; color: var(--muted); }
 .gm-sub { font-size: 12px; color: var(--muted-2); }
-.gm-link {
-  padding: 4px 6px;
-  border: none;
-  border-radius: 7px;
-  background: none;
-  color: var(--accent-ink);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 650;
-  cursor: pointer;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-.gm-link:hover { background: var(--accent-soft); }
-
 .gm-stepper {
   display: flex;
   align-items: center;
@@ -5338,7 +5385,27 @@ body.is-file-drag::after {
 .gm-names.is-crowded .gm-name-no { width: 18px; }
 .gm-names.is-crowded .gm-name-input { height: 32px; font-size: 12.5px; }
 .gm-names.is-crowded .gm-name-row .gm-face { width: 18px !important; height: 18px !important; }
-.gm-name-tools { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
+.gm-name-tools { display: flex; flex-wrap: wrap; gap: 6px; }
+/* v1.40.0 — 앱에서 하나뿐이던 밑줄 텍스트 링크를 걷어 내고, 다른 곳과 같은 보조 버튼 규격으로.
+   헤더 한 줄에 눌려 있던 세 액션은 제목 아래 제 줄을 갖는다. */
+.gm-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.gm-chip:hover { background: var(--card-2); }
+.gm-chip:active { background: var(--accent-soft); color: var(--accent-ink); }
 .gm-name-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .gm-name-no {
   flex: none;
@@ -5392,6 +5459,9 @@ body.is-file-drag::after {
 .gm-map.is-on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-ink); }
 .gm-map-art { flex: none; width: 40px; height: 26px; display: grid; place-items: center; color: var(--muted); }
 .gm-map.is-on .gm-map-art { color: var(--accent-ink); }
+/* v1.40.0 — 고른 맵의 설명 줄이 --muted 라 accent-soft(#E4EFEA) 위에서 4.4:1 이었다.
+   고른 카드의 다른 글자와 같이 --accent-ink 로 맞춰 6.3:1. */
+.gm-map.is-on .gm-map-text span { color: var(--accent-ink); }
 .gm-map-art svg { width: 40px; height: 26px; }
 .gm-map-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .gm-map-text b { font-size: 12.5px; font-weight: 650; }
@@ -8161,6 +8231,13 @@ body.is-drop-open { overflow: hidden; }
 .ie-history { gap: 4px; }
 .ie-history:disabled { opacity: 0.4; cursor: default; }
 .ie-history span { font-size: 15px; line-height: 1; }
+/* v1.40.0 — 글리프 문자 대신 인라인 SVG 아이콘을 쓰는 버튼의 공통 규격(16px · stroke 1.8). */
+.ie-glyph { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; }
+.ie-glyph svg { width: 16px; height: 16px; }
+.ie-history .ie-glyph { width: 15px; height: 15px; }
+.ie-history .ie-glyph svg { width: 15px; height: 15px; }
+.ie-icon-btn { gap: 6px; }
+.ie-saved-close svg { width: 15px; height: 15px; }
 .ie-size { font-size: 12px; color: var(--muted-2); font-variant-numeric: tabular-nums; }
 .ie-card { padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--card-2); }
 .ie-opt-card { width: 240px; max-height: 190px; overflow: auto; flex-direction: column; align-items: stretch; }
@@ -9459,3 +9536,205 @@ html[data-embed='notch'] .module-screen { max-width: none; }
   .mc-action-btns .mc-btn, .mc-confirm-btns .mc-btn { width: 100%; }
   .mc-confirm-btns { display: grid; grid-template-columns: 1fr 1fr; }
 }
+
+/* ==========================================================================
+   개선 시안 (2026-12-15) — 진단 P0·P1 반영
+   v1.40.0 에서 정식 반영했다(BEFORE v1.39.0 / AFTER 비교용으로 만든 값을 그대로 옮겼다).
+   1) 한글 줄바꿈  2) 가로 스크롤 단서  3) 설정 계층·카드 중첩
+   4) 토스트 자리  5) 맥 청소기 웹 상태  6) 데스크톱 열 정렬·placeholder 대비
+   ========================================================================== */
+
+/* ---------- 1) 한글 줄바꿈 ----------
+   v1.39.0 은 body 에 overflow-wrap:anywhere 를 두어 '보/여 줍니다' 처럼 단어 중간이 끊겼다.
+   한글은 띄어쓰기에서만 끊고(keep-all), 한 낱말이 줄보다 길 때만 글자 단위로 접는다. */
+body {
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+
+/* 띄어쓰기가 없는 값(URL·파일 경로·코드)만 글자 단위로 끊는다. */
+code, pre, kbd, samp, .wrap-any, .mc-crumb-path, .ie-meta-v {
+  word-break: break-all;
+  overflow-wrap: anywhere;
+}
+
+/* 두 줄로 접히는 제목은 줄 길이를 고르게 나눈다. */
+h1, h2, h3, .tip-lead, .mc-lead, .home-empty-text, .dr-empty p {
+  text-wrap: balance;
+}
+
+/* ---------- 2) 가로 스크롤 단서 ----------
+   넘치는 줄은 끝에 닿기 전까지 가장자리를 흐리게 해 '더 있다'를 보인다.
+   (js/ui.js hscrollHint 가 data-hscroll 과 is-more-start / is-more-end 를 붙인다.) */
+[data-hscroll] {
+  scroll-snap-type: x proximity;
+  scroll-padding-inline: 8px;
+  overscroll-behavior-x: contain;
+}
+[data-hscroll] > * { scroll-snap-align: start; }
+
+[data-hscroll].is-more-end {
+  -webkit-mask-image: linear-gradient(to left, transparent 0, #000 24px);
+  mask-image: linear-gradient(to left, transparent 0, #000 24px);
+}
+[data-hscroll].is-more-start {
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 24px);
+  mask-image: linear-gradient(to right, transparent 0, #000 24px);
+}
+[data-hscroll].is-more-start.is-more-end {
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 24px, #000 calc(100% - 24px), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000 24px, #000 calc(100% - 24px), transparent 100%);
+}
+
+/* 390px — 첫 탭은 왼쪽 여백에 맞추고, 마지막 탭 뒤에 숨 쉴 자리를 둔다. */
+.home-filters { padding-right: 4px; }
+.home-filter:first-child { padding-left: 2px; }
+.ie-tabs { padding-right: 6px; }
+.ie-body { scroll-padding-inline: 10px; }
+
+/* ---------- 3) 설정 — 계층을 세우고 카드 안 카드를 걷어낸다 ---------- */
+/* 섹션 제목이 설명문보다 작고 흐렸다(12px/650, muted). 제목을 본문보다 크고 진하게. */
+.sheet-section h3 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+  letter-spacing: -0.005em;
+}
+.sheet-section { margin-bottom: 20px; }
+
+/* 활성 탭이 흰 카드 + 그림자로 떠 있던 것(카드 안 카드) → 배경색만. */
+.sheet-tab.is-on {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  box-shadow: none;
+  font-weight: 700;
+}
+/* 모바일 탭 막대는 흰 카드 위 흰 탭이라 테두리만 남았다 → 옅은 트랙(card-2) 위에 고른 탭만 색으로. */
+@media (max-width: 640px) {
+  .sheet-pane .sheet-tabs { background: var(--card-2); }
+}
+
+/* 데스크톱 좌측 내비도 카드 테두리 없이 배경 위에 바로 둔다(빈 카드처럼 보이던 자리). */
+@media (min-width: 641px) {
+  .sheet-pane .sheet-tabs {
+    padding: 0;
+    border-color: transparent;
+    background: transparent;
+  }
+}
+.sheet-pane .sheet-tab.is-on { background: var(--accent-soft); }
+
+/* 줄 하나가 또 하나의 카드였다 → 구분선만 남긴 목록 줄로. */
+.upd-row {
+  padding: 10px 2px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+}
+.sheet-body .mb-row {
+  min-height: 50px;
+  margin-bottom: 0;
+  padding: 10px 2px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+}
+
+/* ---------- 4) 토스트 — 하단 액션 줄(사진 삭제·다른 사진)을 덮지 않게 위로 ---------- */
+.toast {
+  top: calc(var(--safe-top) + 58px);
+  bottom: auto;
+  transform: translate(-50%, -10px);
+}
+.toast.show { transform: translate(-50%, 0); }
+
+/* ---------- 5) 맥 청소기 웹 상태 — 안내 한 번, 죽은 컨트롤 없이 ---------- */
+.mc-web-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  max-width: 460px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+
+.mc-web-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  margin-bottom: 4px;
+  border-radius: 9px;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.mc-web-icon svg { width: 18px; height: 18px; }
+.mc-web-title { margin: 0; font-size: 14px; font-weight: 700; color: var(--text); }
+.mc-web-body { margin: 0; font-size: 12.5px; line-height: 1.7; color: var(--muted); }
+.mc-web-hint { margin: 2px 0 0; font-size: 12px; line-height: 1.6; color: var(--muted-2); }
+
+/* ---------- 6) 데스크톱 열 정렬 + placeholder 대비 ---------- */
+/* 1180px 에서 상단 바·검색·필터(x=16, w=1148)와 카드 그리드(x=50, w=1080)가 어긋났다. */
+.home-shell {
+  width: 100%;
+  max-width: 1080px;
+  margin: 0 auto;
+}
+@media (min-width: 1112px) {
+  .topbar {
+    padding-left: calc((100vw - 1080px) / 2);
+    padding-right: calc((100vw - 1080px) / 2);
+  }
+}
+
+/* placeholder 가 브라우저 기본색(#757575)이라 다크 카드 위 3.8:1 이었다 → muted-2(5.2:1). */
+input::placeholder,
+textarea::placeholder {
+  color: var(--muted-2);
+  opacity: 1;
+}
+
+/* 이미지 편집 — 확인 문구는 사진 위 여백에 잠깐 뜨는 칩(#ie-msg). 하단 저장 줄을 덮지 않는다. */
+.ie-say {
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 7px 12px;
+  border-radius: 10px;
+  background: rgba(18, 18, 20, 0.82);
+  color: #FFFFFF;
+  font-size: 12.5px;
+  line-height: 1.45;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+
+/* 390px — 분류 탭 좌우 여백을 줄여 한 칸이라도 더 보이게(잘린 채 끝나지 않도록). */
+@media (max-width: 430px) {
+  .home-filters { gap: 0; }
+  .home-filter { padding: 0 7px; font-size: 13px; }
+  .home-filter:first-child { padding-left: 2px; }
+  .home-filter-count { font-size: 12px; }
+}
+
+/* =========================================================================
+   2순위 (v1.40.0) — 남은 모듈 anti-slop 정리 + 글리프 → SVG 통일
+   ========================================================================= */
+
+/* ---------- 글리프 → SVG ----------
+   ↶ ↷ ↺ ↻ ⇄ ⇅ ⚠ ✕ ℹ 를 걷어 내고 js/ui.js 의 icons 한 벌(16px · stroke 1.8)로 그린다.
+   버튼 안에서는 아이콘과 글자를 6px 간격으로 나란히 두고, 상태 아이콘은 14px 로 본문 첫 줄에 맞춘다. */
+.notice .n-icon { display: inline-flex; align-items: center; width: 14px; height: 14px; margin-top: 1px; }
+.notice .n-icon svg { width: 14px; height: 14px; }
+.ds-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+.ds-btn svg { width: 14px; height: 14px; flex: none; }
+.ct-swap { display: inline-flex; align-items: center; gap: 6px; }
+.ct-swap svg { width: 15px; height: 15px; flex: none; color: var(--muted); }
+.tool-btn.text { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+.tool-btn.text svg { width: 14px; height: 14px; flex: none; }

@@ -9,7 +9,7 @@
  *   (WebP 인코딩은 브라우저 의존 — 미지원 브라우저에서는 명확히 안내)
  */
 
-import { formatBytes, icons } from '../../js/ui.js';
+import { formatBytes, icons, statusIcon } from '../../js/ui.js';
 import { appendContinueBar } from '../../js/continue.js';
 import { encodeBMP, encodeICO, encodePDF, canvasToBlob, browserEncodes } from './encoders.js';
 
@@ -162,10 +162,9 @@ function download(blob, name) {
 }
 
 function noticeBox(kind, title, body) {
-  const glyph = { warn: '⚠', bad: '✕' }[kind] || 'ℹ';
   const box = document.createElement('div');
   box.className = `notice ${kind === 'info' ? '' : kind}`;
-  box.innerHTML = `<span class="n-icon">${glyph}</span>
+  box.innerHTML = `${statusIcon(kind)}
     <div class="n-body"><div class="n-title"></div><div class="n-text"></div></div>`;
   box.querySelector('.n-title').textContent = title;
   box.querySelector('.n-text').textContent = body;

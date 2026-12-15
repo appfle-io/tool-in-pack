@@ -44,38 +44,29 @@ const module = {
             <span class="tm-bar-fill" id="tm-fill"></span>
           </div>
           <p class="tm-state" id="tm-state">시간을 정해 시작하세요</p>
-          <div class="tm-actions">
-            <button class="v16-btn primary tm-start" type="button" id="tm-start">시작</button>
-            <button class="v16-btn" type="button" id="tm-reset">초기화</button>
-            <button class="v16-btn" type="button" id="tm-extend">+1분</button>
-          </div>
-        </div>
-
-        <div class="v16-block">
-          <div class="v16-block-head"><span>빠른 시작</span><span class="tm-side" id="tm-side"></span></div>
-          <div class="tm-presets" id="tm-presets"></div>
-        </div>
-
-        <div class="v16-block">
-          <div class="v16-block-head"><span>직접 정하기</span></div>
-          <div class="tm-inputs">
+          <div class="tm-inputs" id="tm-fields">
             <label class="tm-field"><span>분</span>
               <input class="pt-input" id="tm-min" type="number" inputmode="numeric" min="0" max="1440" step="1" value="7">
             </label>
             <label class="tm-field"><span>초</span>
               <input class="pt-input" id="tm-sec" type="number" inputmode="numeric" min="0" max="59" step="1" value="0">
             </label>
-            <button class="v16-btn primary" type="button" id="tm-custom">이 시간으로 시작</button>
           </div>
-          <p class="v16-note">분은 0~1440, 초는 0~59.${IS_MAC ? ' 노치와 메인 창, 전역 검색이 같은 타이머를 씁니다.' : ''}</p>
+          <div class="tm-actions">
+            <button class="v16-btn primary tm-start" type="button" id="tm-start">시작</button>
+            <button class="v16-btn" type="button" id="tm-extend" hidden>+1분</button>
+            <button class="v16-btn" type="button" id="tm-reset" hidden>초기화</button>
+          </div>
         </div>
 
-        ${IS_MAC ? `<div class="tm-hint">
-          <b>어디서든</b>: 전역 검색(⌥Space)에서 <code>타이머 7분</code>, <code>타이머 1분 30초</code>,
-          <code>timer 90s</code> 처럼 치면 바로 시작됩니다. 노치 알약에도 남은 시간이 보입니다.
-        </div>` : `<div class="tm-hint">
-          <b>끝나면</b>: 알림과 소리로 알려 줍니다. 탭을 닫아도 시간은 계속 흐릅니다.
-        </div>`}
+        <div class="v16-block">
+          <div class="v16-block-head"><span>빠른 시작</span></div>
+          <div class="tm-presets" id="tm-presets"></div>
+        </div>
+
+        <p class="tm-note">${IS_MAC
+          ? '끝나면 알림과 소리로 알려 줍니다. 전역 검색(⌥Space)에서 <code>타이머 7분</code>처럼 치면 바로 시작됩니다.'
+          : '끝나면 알림과 소리로 알려 줍니다. 탭을 닫아도 시간은 계속 흐릅니다.'}</p>
       </div>`;
 
     const clockEl = root.querySelector('#tm-clock');
@@ -83,7 +74,9 @@ const module = {
     const barEl = root.querySelector('.tm-bar');
     const stateEl = root.querySelector('#tm-state');
     const startBtn = root.querySelector('#tm-start');
-    const sideEl = root.querySelector('#tm-side');
+    const resetBtn = root.querySelector('#tm-reset');
+    const extendBtn = root.querySelector('#tm-extend');
+    const fieldsEl = root.querySelector('#tm-fields');
     const minEl = root.querySelector('#tm-min');
     const secEl = root.querySelector('#tm-sec');
 
@@ -116,11 +109,16 @@ const module = {
 
       if (state.status === 'running') stateEl.textContent = `${describeSeconds(total)} 타이머, 줄어드는 중`;
       else if (state.status === 'paused') stateEl.textContent = `일시정지. ${formatClock(left)} 남음`;
-      else if (state.status === 'done') stateEl.textContent = '끝났습니다. 초기화하거나 새로 시작하세요.';
+      else if (state.status === 'done') stateEl.textContent = '끝났습니다. 새로 시작하세요.';
       else stateEl.textContent = '시간을 정해 시작하세요';
 
+      // 주 버튼은 늘 하나. 시작 ↔ 일시정지 ↔ 계속을 같은 자리에서 갈아 끼우고,
+      // 보조 버튼(+1분·초기화)은 실제로 움직일 수 있을 때만 보인다(진단 P1-4).
       startBtn.textContent = state.status === 'running' ? '일시정지' : (state.status === 'paused' ? '계속' : '시작');
-      sideEl.textContent = state.status === 'idle' ? '대기' : (state.status === 'done' ? '완료' : formatClock(left));
+      const active = state.status === 'running' || state.status === 'paused';
+      extendBtn.hidden = !active;
+      resetBtn.hidden = state.status === 'idle';
+      fieldsEl.hidden = active;
       presetsEl.querySelectorAll('.tm-preset').forEach((button) => {
         button.classList.toggle('is-on', state.status !== 'idle' && total === Number(button.dataset.min) * 60);
       });
@@ -156,16 +154,6 @@ const module = {
       }
       paint();
       toast('1분 더했습니다');
-    }, { signal });
-
-    root.querySelector('#tm-custom').addEventListener('click', () => {
-      const seconds = customSeconds();
-      if (!seconds) {
-        toast('분이나 초를 1 이상으로 넣어 주세요');
-        return;
-      }
-      startTimer(seconds);
-      toast(`${describeSeconds(seconds)} 타이머를 시작했습니다`);
     }, { signal });
 
     function customSeconds() {

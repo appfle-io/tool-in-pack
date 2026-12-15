@@ -4,7 +4,7 @@
  * 100% 클라이언트 사이드 — pdf-lib(vendor/pdf-lib)로 기기 안에서만 처리한다.
  */
 
-import { formatBytes, icons } from '../../js/ui.js';
+import { formatBytes, icons, statusIcon } from '../../js/ui.js';
 import { appendContinueBar } from '../../js/continue.js';
 
 const ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7z"/><path d="M14 3v4h4"/><path d="M9.5 12.5h5M9.5 16h3"/><path d="M3 8v8"/><path d="M21 8v8"/></svg>`;
@@ -106,10 +106,9 @@ function formatRanges(pages) {
 }
 
 function noticeBox(kind, title, body) {
-  const glyph = { warn: '⚠', bad: '✕', info: 'ℹ' }[kind] || 'ℹ';
   const box = document.createElement('div');
   box.className = `notice${kind === 'info' ? '' : ` ${kind}`}`;
-  box.innerHTML = `<span class="n-icon">${glyph}</span>
+  box.innerHTML = `${statusIcon(kind)}
     <div class="n-body"><div class="n-title"></div><div class="n-text"></div></div>`;
   box.querySelector('.n-title').textContent = title;
   box.querySelector('.n-text').textContent = body;

@@ -13,6 +13,7 @@
  */
 
 import { el, infoTip } from '../../js/ui.js';
+import { josa } from '../../js/josa.js';
 import { getMonitorBar, setMonitorBar, MONITOR_ITEMS, refreshMenubar } from '../../js/menubar.js';
 
 const ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="12.5" rx="2"/><path d="M7.5 13.5v-3M11 13.5v-5M14.5 13.5v-2M18 13.5v-4"/><path d="M9 20.5h6"/><path d="M12 17v3.5"/></svg>';
@@ -97,6 +98,23 @@ const module = {
     let busy = false;
     let last = null;
     let batteryNotified = false;
+
+    /* 진단 P1-1(2순위) — 웹(PWA)에는 읽을 지표가 없다. 맥 청소기와 같은 규격으로
+       안내 카드 한 장만 두고, 가짜 게이지 6장과 죽은 메뉴 막대 스위치는 만들지 않는다. */
+    if (!invoke) {
+      root.innerHTML = `
+        <div class="sm">
+          <div class="mc-web-card">
+            <span class="mc-web-icon" aria-hidden="true">${ICON}</span>
+            <p class="mc-web-title">시스템 모니터는 Mac 앱에서 쓸 수 있습니다</p>
+            <p class="mc-web-body">CPU·메모리·저장 공간·열·배터리·네트워크 값은 macOS 가 알려 주는 실제 수치만 읽습니다. 웹(PWA)에서는 그 값을 읽을 수 없어 지표를 띄우지 않습니다.</p>
+            <p class="mc-web-hint">Mac 앱에서 열면 이 자리에 실시간 지표와 메뉴 막대 표시 설정이 나타납니다.</p>
+          </div>
+        </div>`;
+      return () => {
+        controller.abort();
+      };
+    }
 
     root.innerHTML = `
       <div class="sm">
@@ -192,7 +210,7 @@ const module = {
           const next = { ...getMonitorBar(), [item.id]: !(getMonitorBar()[item.id] === true) };
           setMonitorBar(next);
           toggle.setAttribute('aria-pressed', String(next[item.id] === true));
-          toast(next[item.id] ? `메뉴 막대에 ${item.label}을(를) 표시합니다` : `메뉴 막대에서 ${item.label}을(를) 뺐습니다`);
+          toast(next[item.id] ? `메뉴 막대에 ${item.label}${josa(item.label, 'eul')} 표시합니다` : `메뉴 막대에서 ${item.label}${josa(item.label, 'eul')} 뺐습니다`);
           paintPreview();
           refreshMenubar();
         }, { signal });
@@ -305,16 +323,8 @@ const module = {
     togglesSection();
     paintPreview();
 
-    if (invoke) {
-      tick();
-      timer = setInterval(tick, POLL_MS);
-    } else {
-      $('#sm-lead').textContent = '시스템 모니터는 Mac 앱 전용입니다. 웹에서는 지표를 읽을 수 없습니다.';
-      ['#sm-cpu', '#sm-ram', '#sm-disk', '#sm-batt', '#sm-net', '#sm-thermal'].forEach((id) => {
-        const node = $(id);
-        if (node) node.textContent = '…';
-      });
-    }
+    tick();
+    timer = setInterval(tick, POLL_MS);
 
     return () => {
       if (timer) clearInterval(timer);

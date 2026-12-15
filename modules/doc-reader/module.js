@@ -10,7 +10,7 @@
  * 파일 바이트는 어디로도 전송되지 않는다 — 모든 파서가 이 앱 안에서, 기기 안에서 돈다.
  */
 
-import { formatBytes, icons } from '../../js/ui.js';
+import { formatBytes, icons, statusIcon } from '../../js/ui.js';
 import {
   filebarTemplate,
   extLabel,
@@ -45,10 +45,9 @@ const LABELS = {
 };
 
 function noticeBox(kind, title, body) {
-  const glyph = { warn: '⚠', bad: '✕', info: 'ℹ' }[kind] || 'ℹ';
   const box = document.createElement('div');
-  box.className = `notice ${kind === 'info' ? '' : kind}`;
-  box.innerHTML = `<span class="n-icon">${glyph}</span>
+  box.className = `notice${kind === 'info' ? '' : ` ${kind}`}`;
+  box.innerHTML = `${statusIcon(kind)}
     <div class="n-body"><div class="n-title"></div><div class="n-text"></div></div>`;
   box.querySelector('.n-title').textContent = title;
   box.querySelector('.n-text').textContent = body;
@@ -280,7 +279,7 @@ const module = {
       let rotation = 0;
       rotateBtn.addEventListener('click', () => {
         rotation = (rotation + 90) % 360;
-        rotateBtn.textContent = `↻ ${rotation}°`;
+        rotateBtn.innerHTML = `${icons.rotateRight}<span>${rotation}°</span>`;
         pdfSession.rotate();
       }, { signal });
 

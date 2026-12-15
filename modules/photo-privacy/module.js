@@ -4,7 +4,7 @@
  * 캔버스 재인코딩으로 메타데이터를 완전히 지워 PNG/JPG로 저장한다. 전부 기기 안에서 처리.
  */
 
-import { formatBytes, icons } from '../../js/ui.js';
+import { formatBytes, icons, statusIcon } from '../../js/ui.js';
 import { parseMetadata, describeMetadata } from './exif.js';
 // v1.16.0 — 모자이크 계산은 js/mosaic.js 로 옮겨 스크린샷 표시와 함께 쓴다.
 import { clampRect, pixelate } from '../../js/mosaic.js';
@@ -239,7 +239,7 @@ const module = {
     function note(title, body) {
       const box = document.createElement('div');
       box.className = 'notice';
-      box.innerHTML = `<span class="n-icon">ℹ</span><div class="n-body"><div class="n-title"></div><div class="n-text"></div></div>`;
+      box.innerHTML = `${statusIcon('')}<div class="n-body"><div class="n-title"></div><div class="n-text"></div></div>`;
       box.querySelector('.n-title').textContent = title;
       box.querySelector('.n-text').textContent = body;
       return box;

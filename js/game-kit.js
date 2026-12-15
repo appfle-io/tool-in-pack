@@ -1056,11 +1056,11 @@ export function setupScreen(host, options) {
       <div class="gm-panel">
         <div class="gm-row gm-row-head">
           <span class="gm-label">참가자 이름</span>
-          <div class="gm-name-tools">
-            <button class="gm-link" type="button" id="gm-shuffle" aria-label="이름 순서 섞기">셔플</button>
-            <button class="gm-link" type="button" id="gm-refill">이름 자동 채우기</button>
-            <button class="gm-link" type="button" id="gm-clear">이름 비우기</button>
-          </div>
+        </div>
+        <div class="gm-name-tools">
+          <button class="gm-chip" type="button" id="gm-shuffle" aria-label="이름 순서 섞기">셔플</button>
+          <button class="gm-chip" type="button" id="gm-refill">이름 자동 채우기</button>
+          <button class="gm-chip" type="button" id="gm-clear">이름 비우기</button>
         </div>
         <div class="gm-names" id="gm-names"></div>
         <p class="gm-hint" id="gm-shuffle-note"></p>

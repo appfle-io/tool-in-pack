@@ -15,6 +15,7 @@
  */
 
 import { el } from '../../js/ui.js';
+import { josa } from '../../js/josa.js';
 
 /** 클립보드에 복사 — 웹·Mac 공통. 권한이 없으면 false. */
 async function copyText(value) {
@@ -224,7 +225,7 @@ const module = {
     async function copy(value, label) {
       if (!value) return;
       const ok = await copyText(value);
-      toast(ok ? `${label}을(를) 복사했습니다` : '복사하지 못했습니다');
+      toast(ok ? `${label}${josa(label, 'eul')} 복사했습니다` : '복사하지 못했습니다');
     }
 
     function safeHost(value) {
@@ -393,7 +394,7 @@ const module = {
         const data = await response.json();
         const answers = Array.isArray(data.Answer) ? data.Answer : [];
         if (data.Status === 3) {
-          statusLine(statusEl, `${name} 은(는) 존재하지 않는 도메인입니다 (NXDOMAIN).`, 'bad');
+          statusLine(statusEl, `${name}${josa(name, 'eun')} 존재하지 않는 도메인입니다 (NXDOMAIN).`, 'bad');
           return;
         }
         if (data.Status !== 0) {
@@ -499,7 +500,7 @@ const module = {
       try {
         const answer = await fetchRdap(name);
         if (answer.status === 404) {
-          statusLine(statusEl, `${name} 을(를) 찾지 못했습니다. 등록되지 않았거나 RDAP 를 제공하지 않는 도메인입니다.`, 'bad');
+          statusLine(statusEl, `${name}${josa(name, 'eul')} 찾지 못했습니다. 등록되지 않았거나 RDAP 를 제공하지 않는 도메인입니다.`, 'bad');
           return;
         }
         if (answer.status < 200 || answer.status >= 300) {

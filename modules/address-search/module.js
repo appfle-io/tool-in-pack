@@ -17,6 +17,7 @@
  */
 
 import { romanizeAddress } from './romanize.js';
+import { josa } from '../../js/josa.js';
 
 const DAUM_FRAME = './address-frame.html';
 const NOMINATIM = 'https://nominatim.openstreetmap.org/search';
@@ -128,7 +129,7 @@ function mount(root, ctx) {
     if (!value) return;
     try {
       await navigator.clipboard.writeText(value);
-      ctx.toast(`${label}을(를) 복사했습니다`);
+      ctx.toast(`${label}${josa(label, 'eul')} 복사했습니다`);
       return;
     } catch (error) {
       // Mac 앱(WKWebView)에서는 클립보드 권한이 막힐 수 있다 — Rust 가 대신 넣는다.
@@ -136,7 +137,7 @@ function mount(root, ctx) {
       if (tauri && tauri.core) {
         try {
           await tauri.core.invoke('copy_text', { text: value });
-          ctx.toast(`${label}을(를) 복사했습니다`);
+          ctx.toast(`${label}${josa(label, 'eul')} 복사했습니다`);
           return;
         } catch (fallbackError) {
           console.error('[TIP address-search] 복사하지 못했습니다', fallbackError);

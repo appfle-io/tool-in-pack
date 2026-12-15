@@ -1111,9 +1111,14 @@ await page.click('#tm-extend');
 await page.waitForTimeout(150);
 check('타이머 — +1분', (await stored('tip.timer.v1'))?.duration === 360, String((await stored('tip.timer.v1'))?.duration));
 
+// v1.40.0 — 타이머는 '분·초 직접 입력 → 시작' 하나로 합쳤다(주 버튼 하나).
+//   움직이는 동안에는 입력칸을 숨기므로, 초기화로 멈춘 뒤 입력하고 시작을 누른다.
+await page.click('#tm-reset');
+await page.waitForTimeout(200);
+check('타이머 — 멈추면 분·초 입력칸이 다시 보임', await page.locator('#tm-fields').isVisible());
 await page.fill('#tm-min', '1');
 await page.fill('#tm-sec', '30');
-await page.click('#tm-custom');
+await page.click('#tm-start');
 await realWait(page, 500);
 check('타이머 — 분·초 직접 입력(1분 30초)', (await stored('tip.timer.v1'))?.duration === 90);
 check('타이머 — 직접 입력 표시', /^01:(29|30)$/.test(await page.locator('#tm-clock').textContent()), await page.locator('#tm-clock').textContent());

@@ -14,6 +14,7 @@ import { listSnippets, snippetPreview } from './snippets.js';
 import { listShelf as listShelfItems, publishShelfSummary } from './shelf-store.js';
 import { timerState, remainingSeconds, startTimer, pauseTimer, resumeTimer, resetTimer, subscribeTimer } from './timer-store.js';
 import { snapShortcutLabel } from './feature-settings.js';
+import { josa } from './josa.js';
 import { SNAP_ACTIONS, SNAP_GROUPS } from './snap-actions.js';
 
 const TAURI = !!(window.__TAURI__ && window.__TAURI__.core);
@@ -395,7 +396,7 @@ function makeHandler(ctx) {
         const next = { ...getMonitorBar(), [id]: !(getMonitorBar()[id] === true) };
         setMonitorBar(next);
         const item = MONITOR_ITEMS.find((entry) => entry.id === id);
-        if (item) toast(next[id] ? `메뉴 막대에 ${item.label}을(를) 표시합니다` : `메뉴 막대에서 ${item.label}을(를) 뺐습니다`);
+        if (item) toast(next[id] ? `메뉴 막대에 ${item.label}${josa(item.label, 'eul')} 표시합니다` : `메뉴 막대에서 ${item.label}${josa(item.label, 'eul')} 뺐습니다`);
         schedulePush(150);
       }
       return;

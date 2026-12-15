@@ -38,7 +38,7 @@ export function pdfToolbarHTML() {
         <button class="tool-btn" type="button" id="dr-fit" aria-label="폭 맞춤" title="폭 맞춤">${icons.fit}</button>
       </div>
       <div class="tool-group right">
-        <button class="tool-btn text" type="button" id="dr-rotate" title="회전">↻ 0°</button>
+        <button class="tool-btn text" type="button" id="dr-rotate" title="회전">${icons.rotateRight}<span>0°</span></button>
       </div>
     </div>`;
 }

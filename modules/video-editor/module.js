@@ -20,6 +20,7 @@
  */
 
 import { el, icons, formatBytes } from '../../js/ui.js';
+import { josa } from '../../js/josa.js';
 import { GIFEncoder, quantize, applyPalette } from '../../vendor/gifenc/gifenc.esm.js';
 import {
   ASPECTS, RESOLUTIONS, FPS_OPTIONS, TRANSITIONS, FILTER_PRESETS, FONTS,
@@ -753,7 +754,7 @@ const module = {
         elements.delete(item.id);
         probeLocal(item);
         refreshAll();
-        say(`${item.name}을(를) 다시 연결했습니다`);
+        say(`${item.name}${josa(item.name, 'eul')} 다시 연결했습니다`);
       });
       document.body.append(input);
       input.click();
@@ -932,7 +933,7 @@ const module = {
       }
       commit();
       pushClip(item);
-      say(`${item.name}을(를) 타임라인에 넣었습니다`);
+      say(`${item.name}${josa(item.name, 'eul')} 타임라인에 넣었습니다`);
     }
 
     /* ------------------------------ 오버레이(PIP) ------------------------------ */
@@ -963,7 +964,7 @@ const module = {
       commit();
       addOverlay(item);
       refreshAll();
-      say(`${item.name}을(를) 오버레이로 얹었습니다`);
+      say(`${item.name}${josa(item.name, 'eul')} 오버레이로 얹었습니다`);
     }
 
     /* ------------------------------ 복사·붙여넣기·복제 ------------------------------ */
@@ -984,7 +985,8 @@ const module = {
       const item = itemOf(selected.kind, selected.id);
       if (!item) { say('복사할 것을 고르세요'); return false; }
       state.clipboard = { kind: selected.kind, data: JSON.parse(JSON.stringify(item)) };
-      say(`${KIND_LABEL[selected.kind]}을(를) 복사했습니다`);
+      const kindLabel = KIND_LABEL[selected.kind];
+        say(`${kindLabel}${josa(kindLabel, 'eul')} 복사했습니다`);
       return true;
     }
 
@@ -1104,7 +1106,8 @@ const module = {
         state.selected = { kind: 'shape', id: copy.id };
       }
       refreshAll();
-      say(`${KIND_LABEL[selected.kind]}을(를) 복제했습니다`);
+      const kindLabel = KIND_LABEL[selected.kind];
+        say(`${kindLabel}${josa(kindLabel, 'eul')} 복제했습니다`);
     }
 
     /* ------------------------------ 일괄 적용 ------------------------------ */

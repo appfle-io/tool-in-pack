@@ -12,6 +12,7 @@
  */
 
 import { el } from '../../js/ui.js';
+import { josa } from '../../js/josa.js';
 
 const ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M9 7V4.5h6V7"/><path d="M6 7l1 12.5a1.5 1.5 0 0 0 1.5 1.4h7a1.5 1.5 0 0 0 1.5-1.4L18 7"/><path d="M10 11v6M14 11v6"/></svg>';
 
@@ -112,6 +113,23 @@ const module = {
     const toast = ctx?.toast || (() => {});
     const invoke = TAURI() ? window.__TAURI__.core.invoke : null;
 
+    /* 진단 P1-1 — 웹(PWA)에는 읽을 파일 시스템이 없다.
+       탭·'다시 읽기'·선택/휴지통 버튼과 빈 요약 박스를 만들지 않고, 안내 한 장만 둔다. */
+    if (!invoke) {
+      root.innerHTML = `
+        <div class="mc">
+          <div class="mc-web-card">
+            <span class="mc-web-icon" aria-hidden="true">${ICON}</span>
+            <p class="mc-web-title">맥 청소기는 Mac 앱에서 쓸 수 있습니다</p>
+            <p class="mc-web-body">캐시·설치파일, 앱 완전 삭제, 용량 분석, 빌드 찌꺼기는 Mac 의 파일 시스템을 직접 읽습니다. 웹(PWA)에서는 읽을 수 없어 목록을 보여 주지 않습니다.</p>
+            <p class="mc-web-hint">Mac 앱에서 열면 이 화면이 실제 목록으로 바뀝니다. 옮긴 항목은 macOS 휴지통으로만 갑니다.</p>
+          </div>
+        </div>`;
+      return () => {
+        controller.abort();
+      };
+    }
+
     const state = {
       active: 'caches',
       caches: blank('caches'),
@@ -201,12 +219,7 @@ const module = {
       const tab = state[id];
       if (!tab) return;
       if (tab.status === 'loading') return;
-      if (!invoke) {
-        tab.status = 'error';
-        tab.error = '맥 청소기는 Mac 앱에서만 쓸 수 있습니다. 웹(PWA)에는 목록이 없습니다.';
-        renderPanel(id);
-        return;
-      }
+      if (!invoke) return;
       if (!force && tab.status === 'ready') return;
       tab.status = 'loading';
       tab.error = '';
@@ -451,7 +464,7 @@ const module = {
       button.append(el('span', { class: 'mc-bar-size', text: fmt(itemBytes(item)) }));
       button.addEventListener('click', () => {
         if (item.kind !== 'folder') {
-          toast(`${item.name} 은(는) 파일입니다. 폴더만 들어갈 수 있습니다.`);
+          toast(`${item.name}${josa(item.name, 'eun')} 파일입니다. 폴더만 들어갈 수 있습니다.`);
           return;
         }
         tab.diskPath = item.path;
@@ -684,13 +697,7 @@ const module = {
 
     /* ------------------------------ 시작 ------------------------------ */
 
-    if (!invoke) {
-      state.caches.status = 'error';
-      state.caches.error = '맥 청소기는 Mac 앱에서만 쓸 수 있습니다. 웹(PWA)에는 목록이 없습니다.';
-      renderPanel('caches');
-    } else {
-      activate(state.active);
-    }
+    activate(state.active);
 
     return () => {
       controller.abort();

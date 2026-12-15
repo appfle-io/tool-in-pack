@@ -206,18 +206,15 @@ const module = {
           <button class="icon-btn uc-clear" type="button" id="uc-clear" aria-label="입력 지우기" hidden>${icons.close}</button>
         </section>
 
-        <p class="uc-hint" id="uc-hint"></p>
-
         <section class="uc-results" id="uc-results" aria-live="polite"></section>
 
-        <p class="uc-note">값이나 단위를 눌러 복사할 수 있습니다.</p>
+        <p class="uc-note">행을 누르면 그 단위가 기준이 되고, 값을 누르면 복사합니다.</p>
       </div>`;
 
     const catsEl = root.querySelector('#uc-cats');
     const amountEl = root.querySelector('#uc-amount');
     const unitEl = root.querySelector('#uc-unit');
     const clearEl = root.querySelector('#uc-clear');
-    const hintEl = root.querySelector('#uc-hint');
     const resultsEl = root.querySelector('#uc-results');
 
     function renderCats() {
@@ -267,30 +264,31 @@ const module = {
       resultsEl.innerHTML = '';
 
       if (!Number.isFinite(value)) {
-        hintEl.textContent = '값을 입력하면 모든 단위로 바꿔 보여 줍니다.';
         const empty = document.createElement('p');
         empty.className = 'uc-empty';
-        empty.textContent = '예: 1, 100, 3.5';
+        empty.textContent = '값을 입력하면 같은 종류의 모든 단위로 바꿔 보여 줍니다.';
         resultsEl.append(empty);
         return;
       }
 
-      hintEl.textContent = `${formatNumber(value)} ${baseUnit.sym} 기준`;
       const baseValue = baseUnit.toBase(value);
 
       cat.units.forEach((unit) => {
         const out = unit.fromBase(baseValue);
+        const isBase = unit.id === state.base;
+        const shown = plainNumber(out);
         const row = document.createElement('div');
-        row.className = `uc-row${unit.id === cat.base ? ' is-base' : ''}`;
+        // 진단 P1-2 — 행마다 붙던 '기준' 버튼 8개를 걷어 내고, 행 자체를 기준 전환 손잡이로 쓴다.
+        row.className = `uc-row${isBase ? ' is-base' : ''}`;
+        row.dataset.set = unit.id;
+        row.setAttribute('role', 'button');
+        row.setAttribute('tabindex', '0');
+        row.setAttribute('aria-pressed', String(isBase));
+        row.setAttribute('aria-label', isBase ? `${unit.label} 기준 단위` : `${unit.label} 기준 단위로 바꾸기`);
         row.innerHTML = `
-          <div class="uc-row-main">
-            <span class="uc-row-label">${unit.label} <em>${unit.sym}</em></span>
-            <span class="uc-row-value" data-value="${plainNumber(out)}">${formatNumber(out)}</span>
-          </div>
-          <div class="uc-row-actions">
-            <button class="uc-mini" type="button" data-set="${unit.id}"${unit.id === state.base ? ' hidden' : ''}>기준</button>
-            <button class="icon-btn uc-copy" type="button" data-copy="${plainNumber(out)}" aria-label="${unit.label} 값 복사">${COPY_ICON}</button>
-          </div>`;
+          <span class="uc-row-label">${unit.label} <em>${unit.sym}</em></span>
+          <span class="uc-row-value" data-copy="${shown}">${formatNumber(out)}</span>
+          <button class="icon-btn uc-copy" type="button" data-copy="${shown}" aria-label="${unit.label} 값 복사">${COPY_ICON}</button>`;
         resultsEl.append(row);
       });
     }
@@ -300,20 +298,22 @@ const module = {
       renderResults();
     }, { signal });
 
-    unitEl.addEventListener('change', () => {
+    /** 기준 단위 바꾸기 — 상단 select 와 행 누르기가 같은 길을 쓴다. 같은 물리량은 그대로 두고 표시값만 환산한다. */
+    function setBase(nextId) {
       const cat = categoryOf(state.category);
-      const next = unitOf(cat, unitEl.value);
+      const next = unitOf(cat, nextId);
       const value = Number(amountEl.value);
-      // 기준 단위를 바꿔도 같은 물리량이 유지되도록 값을 환산한다.
       if (Number.isFinite(value) && amountEl.value.trim() !== '') {
         const inBase = unitOf(cat, state.base).toBase(value);
-        const shown = Number(next.fromBase(inBase).toPrecision(10));
-        amountEl.value = String(shown);
+        amountEl.value = String(Number(next.fromBase(inBase).toPrecision(10)));
         state.amount = amountEl.value;
       }
       state.base = next.id;
+      renderUnits();
       renderResults();
-    }, { signal });
+    }
+
+    unitEl.addEventListener('change', () => setBase(unitEl.value), { signal });
 
     clearEl.addEventListener('click', () => {
       amountEl.value = '';
@@ -323,27 +323,25 @@ const module = {
     }, { signal });
 
     resultsEl.addEventListener('click', async (event) => {
-      const target = event.target.closest('[data-copy], [data-set], [data-value]');
-      if (!target) return;
-      if (target.matches('[data-set]')) {
-        const cat = categoryOf(state.category);
-        const value = Number(amountEl.value);
-        const currentBase = unitOf(cat, state.base);
-        const next = unitOf(cat, target.getAttribute('data-set'));
-        if (Number.isFinite(value) && amountEl.value.trim() !== '') {
-          const inBase = currentBase.toBase(value);
-          amountEl.value = String(Number(next.fromBase(inBase).toPrecision(10)));
-          state.amount = amountEl.value;
-        }
-        state.base = next.id;
-        renderUnits();
-        renderResults();
+      // 값·복사 버튼은 복사, 그 밖의 행 영역은 기준 전환.
+      const copyTarget = event.target.closest('[data-copy]');
+      if (copyTarget) {
+        const text = copyTarget.getAttribute('data-copy');
+        if (!text) return;
+        const ok = await copyText(text);
+        toast(ok ? `${text} 복사했습니다` : '복사하지 못했습니다');
         return;
       }
-      const text = target.getAttribute('data-copy') || target.getAttribute('data-value');
-      if (!text) return;
-      const ok = await copyText(text);
-      toast(ok ? `${text} 복사했습니다` : '복사하지 못했습니다');
+      const row = event.target.closest('[data-set]');
+      if (row) setBase(row.dataset.set);
+    }, { signal });
+
+    resultsEl.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      const row = event.target.closest('.uc-row');
+      if (!row || event.target !== row) return;
+      event.preventDefault();
+      setBase(row.dataset.set);
     }, { signal });
 
     renderCats();

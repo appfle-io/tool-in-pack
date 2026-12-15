@@ -5,6 +5,7 @@
  */
 
 import qrcode from '../../vendor/qrcode/qrcode.mjs';
+import { icons } from '../../js/ui.js';
 
 /**
  * v1.34.0 — 한글이 깨지던 문제.
@@ -122,25 +123,28 @@ const module = {
 
           <div class="qr-controls">
             <div class="ic-options qr-options">
-              <div class="ic-row">
-                <span class="ic-label">크기</span>
-                <div class="ic-segment" id="qr-sizes" role="radiogroup" aria-label="이미지 크기"></div>
-                <span class="ic-hint">px</span>
+              <div class="qr-row">
+                <span class="qr-k">크기</span>
+                <div class="ic-segment qr-seg" id="qr-sizes" role="radiogroup" aria-label="이미지 크기"></div>
+                <span class="qr-v"><b id="qr-size-value">512</b> px</span>
               </div>
-              <div class="ic-row">
-                <span class="ic-label">여백</span>
-                <input type="range" id="qr-margin" min="0" max="8" step="1" value="4" aria-label="여백(모듈 수)">
-                <span class="pp-value" id="qr-margin-value">4</span>
+              <div class="qr-row">
+                <span class="qr-k">여백</span>
+                <input class="qr-range" type="range" id="qr-margin" min="0" max="8" step="1" value="4" aria-label="여백(칸)">
+                <span class="qr-v"><b id="qr-margin-value">4</b> 칸</span>
               </div>
-              <div class="ic-row">
-                <span class="ic-label">오류</span>
-                <div class="ic-segment" id="qr-levels" role="radiogroup" aria-label="오류 정정 수준"></div>
+              <div class="qr-row">
+                <span class="qr-k">오류</span>
+                <div class="ic-segment qr-seg" id="qr-levels" role="radiogroup" aria-label="오류 정정 수준"></div>
+                <span class="qr-v" id="qr-level-value">M</span>
               </div>
-              <div class="ic-row">
-                <span class="ic-label">색</span>
-                <label class="qr-color"><input type="color" id="qr-fg" value="#000000" aria-label="전경색"><span>전경</span></label>
-                <label class="qr-color"><input type="color" id="qr-bg" value="#FFFFFF" aria-label="배경색"><span>배경</span></label>
-                <button class="tool-btn" type="button" id="qr-swap">${'↔'} 바꾸기</button>
+              <div class="qr-row">
+                <span class="qr-k">색</span>
+                <div class="qr-colors">
+                  <label class="qr-color"><input type="color" id="qr-fg" value="#000000" aria-label="전경색"><span>전경</span></label>
+                  <label class="qr-color"><input type="color" id="qr-bg" value="#FFFFFF" aria-label="배경색"><span>배경</span></label>
+                </div>
+                <button class="icon-btn qr-swap" type="button" id="qr-swap" aria-label="전경색과 배경색 바꾸기" title="전경색·배경색 바꾸기">${icons.swap}</button>
               </div>
             </div>
 
@@ -203,6 +207,7 @@ const module = {
       if (!btn) return;
       size = Number(btn.dataset.size);
       sizesEl.querySelectorAll('.ic-seg').forEach((b) => b.setAttribute('aria-checked', String(b === btn)));
+      $('#qr-size-value').textContent = String(size);
       render();
     }, { signal });
 
@@ -222,6 +227,7 @@ const module = {
       if (!btn) return;
       level = btn.dataset.level;
       levelsEl.querySelectorAll('.ic-seg').forEach((b) => b.setAttribute('aria-checked', String(b === btn)));
+      $('#qr-level-value').textContent = level;
       render();
     }, { signal });
 

@@ -6,7 +6,7 @@
  * 다시 붙인다. 책 안 링크는 이 리더 안에서 이동한다.
  */
 
-import { escapeHtml } from '../../js/ui.js';
+import { escapeHtml, icons } from '../../js/ui.js';
 import { loadZip, xml, els, kids, kid, attr, nameOf, resolvePath, dirOf, blobUrl } from './ooxml.js';
 import { sanitizeChapter } from './sanitize.js';
 import { toolbarHTML } from './findbar.js';
@@ -122,7 +122,7 @@ export async function openEpub(ctx) {
         <span class="dr-toc-title">${escapeHtml(chapter.title || chapter.path)}</span>
       </button>`).join('');
     tocPanel.innerHTML = `<div class="dr-toc-head"><b>${escapeHtml(title || '목차')}</b>
-        <button class="icon-btn" type="button" id="dr-toc-close" aria-label="목차 닫기">✕</button></div>
+        <button class="icon-btn" type="button" id="dr-toc-close" aria-label="목차 닫기">${icons.close}</button></div>
       <div class="dr-toc-list">${items}
       ${toc.length > chapters.length ? `<p class="dr-toc-more">목차 항목 ${toc.length}개 중 ${chapters.length}장을 보여 줍니다.</p>` : ''}
       </div>`;

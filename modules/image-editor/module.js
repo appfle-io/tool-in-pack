@@ -17,7 +17,8 @@
  * 되돌리기는 편집 상태(JSON)를 쌓아 두고 매번 처음부터 다시 그린다(사진 원본은 그대로).
  */
 
-import { el, icons, toast, formatBytes } from '../../js/ui.js';
+import { el, icons, formatBytes, hscrollHint, statusIcon } from '../../js/ui.js';
+import { josa } from '../../js/josa.js';
 import { parseMetadata } from '../photo-privacy/exif.js';
 import { pixelate, clampRect } from '../../js/mosaic.js';
 import { applyColor, blurRegion, num } from './pixels.js';
@@ -326,8 +327,8 @@ const module = {
           <div class="ie-workspace">
             <div class="ie-main">
               <div class="ie-topbar">
-                <button class="ie-btn ie-history" type="button" id="ie-undo" aria-label="실행 취소" title="실행 취소 (⌘Z)" disabled><span aria-hidden="true">↶</span> 되돌리기</button>
-                <button class="ie-btn ie-history" type="button" id="ie-redo" aria-label="다시 실행" title="다시 실행 (⌘⇧Z)" disabled><span aria-hidden="true">↷</span> 다시실행</button>
+                <button class="ie-btn ie-history" type="button" id="ie-undo" aria-label="실행 취소" title="실행 취소 (⌘Z)" disabled><span class="ie-glyph" aria-hidden="true">${icons.undo}</span> 되돌리기</button>
+                <button class="ie-btn ie-history" type="button" id="ie-redo" aria-label="다시 실행" title="다시 실행 (⌘⇧Z)" disabled><span class="ie-glyph" aria-hidden="true">${icons.redo}</span> 다시실행</button>
                 <button class="ie-btn" type="button" id="ie-compare">비교</button>
                 <span class="ie-size" id="ie-size"></span>
               </div>
@@ -370,6 +371,10 @@ const module = {
           </div>
         </div>
       </div>`;
+
+    // 진단 P0-2 — 사진 아래 옵션 줄과 도구 탭은 390px 에서 넘친다. 끝단 페이드로 '더 있다'를 보인다.
+    hscrollHint(root.querySelector('.ie-body'));
+    hscrollHint(root.querySelector('.ie-tabs'), { activeSelector: '.ie-tab.is-on' });
 
     const $ = (sel) => root.querySelector(sel);
     const empty = $('#ie-empty');
@@ -439,7 +444,7 @@ const module = {
 
     function note(title, text, kind = '') {
       const box = el('div', { class: `notice${kind ? ` ${kind}` : ''}` });
-      box.innerHTML = '<span class="n-icon">ℹ</span><div class="n-body"><div class="n-title"></div><div class="n-text"></div></div>';
+      box.innerHTML = `${statusIcon(kind)}<div class="n-body"><div class="n-title"></div><div class="n-text"></div></div>`;
       box.querySelector('.n-title').textContent = title;
       box.querySelector('.n-text').textContent = text;
       return box;
@@ -661,7 +666,7 @@ const module = {
         main.hidden = false;
         renderBody();
         paintSoon(true);
-        if (sources.length === 1 && !keep) say(`${file.name}을(를) 열었습니다`);
+        if (sources.length === 1 && !keep) say(`${file.name}${josa(file.name, 'eul')} 열었습니다`);
       } catch (error) {
         console.error('[TIP image-editor]', error);
         msgEl.innerHTML = '';
@@ -706,8 +711,14 @@ const module = {
 
     let sayTimer = 0;
     /** 짧은 알림은 화면 아래 토스트로 — 사진 위에 상자를 띄우지 않는다. */
+    /* 진단 P2 — 전역 토스트가 하단 저장 줄(.ie-bar: 사진 삭제·다른 사진·저장)을 덮었다.
+       이 모듈의 확인 문구는 사진 위 여백(#ie-msg)에 잠깐 뜨는 칩으로 보낸다. */
     function say(text) {
-      if (text) toast(text, 2400);
+      if (!text) return;
+      const chip = el('div', { class: 'ie-say', role: 'status' });
+      chip.textContent = text;
+      msgEl.append(chip);
+      setTimeout(() => chip.remove(), 2400);
     }
 
     function templateOf(id) {
@@ -2310,6 +2321,15 @@ const module = {
       syncHistoryButtons();
     }
 
+    /* v1.40.0 — 회전·반전 버튼의 글리프 문자(↺ ↻ ⇄ ⇅)를 인라인 SVG 로 바꿔, 아이콘 있는 버튼은
+       모두 같은 규격(16px)으로 보이게 한다. */
+    function iconBtn(text, ariaLabel, svg, onclick) {
+      const button = el('button', { class: 'ie-btn ie-icon-btn', type: 'button', 'aria-label': ariaLabel });
+      button.innerHTML = `<span class="ie-glyph" aria-hidden="true">${svg}</span><span>${text}</span>`;
+      button.addEventListener('click', onclick);
+      return button;
+    }
+
     function seg(label, options, value, onPick, className = '') {
       const group = el('div', { class: `ie-seg ${className}`.trim(), role: 'radiogroup', 'aria-label': label });
       options.forEach(({ id, label: text }) => {
@@ -2397,10 +2417,10 @@ const module = {
         renderBody();
       }));
       nodes.push(el('div', { class: 'ie-opt ie-inline' }, [
-        el('button', { class: 'ie-btn', type: 'button', text: '↺ 90° 왼쪽', onclick: () => rotate(-90) }),
-        el('button', { class: 'ie-btn', type: 'button', text: '↻ 90° 오른쪽', onclick: () => rotate(90) }),
-        el('button', { class: 'ie-btn', type: 'button', text: '⇄ 반전', onclick: () => flip('h') }),
-        el('button', { class: 'ie-btn', type: 'button', text: '⇅ 반전', onclick: () => flip('v') }),
+        iconBtn('90° 왼쪽', '왼쪽으로 90도 회전', icons.rotateLeft, () => rotate(-90)),
+        iconBtn('90° 오른쪽', '오른쪽으로 90도 회전', icons.rotateRight, () => rotate(90)),
+        iconBtn('좌우 반전', '좌우 반전', icons.flipH, () => flip('h')),
+        iconBtn('상하 반전', '상하 반전', icons.flipV, () => flip('v')),
         el('button', { class: 'ie-btn', type: 'button', text: '초기화', onclick: () => { state.crop.rect = { x: 0, y: 0, w: 1, h: 1 }; state.crop.aspect = 'free'; commit(); paintSoon(); renderBody(); } }),
       ]));
       nodes.push(rangeOpt('미세 각도', -45, 45, 1, state.transform.angle || 0, '°', (value) => {
@@ -2872,7 +2892,7 @@ const module = {
         const before = primaryMeta || { count: 0, gps: null };
         msgEl.innerHTML = '';
         const card = el('div', { class: 'ie-saved' });
-        const close = el('button', { class: 'ie-saved-close', type: 'button', 'aria-label': '저장 안내 닫기', text: '✕' });
+        const close = el('button', { class: 'ie-saved-close', type: 'button', 'aria-label': '저장 안내 닫기', html: icons.close });
         close.addEventListener('click', () => { msgEl.innerHTML = ''; });
         card.append(close);
         card.append(el('p', { class: 'ie-saved-title', text: `저장했습니다: ${name}` }));
@@ -2880,7 +2900,7 @@ const module = {
         card.append(el('p', { class: 'ie-note', text: `저장 전 촬영 정보 ${before.count || 0}개${before.gps ? ' (위치 포함)' : ''} → 저장 후 ${after.count || 0}개${after.gps ? ' (위치 남음)' : ''}` }));
         card.append(el('p', { class: `ie-verdict${(after.count || 0) === 0 && !after.gps ? ' good' : ' bad'}`, text: (after.count || 0) === 0 && !after.gps ? '촬영 정보와 위치 정보가 하나도 남지 않았습니다.' : '촬영 정보가 남아 있습니다. 다시 저장해 주세요.' }));
         msgEl.append(card);
-        toast(filesNote(name), 3200);
+        say(filesNote(name));
       } catch (error) {
         console.error('[TIP image-editor]', error);
         msgEl.innerHTML = '';
@@ -2891,7 +2911,7 @@ const module = {
     }
 
     function filesNote(name) {
-      return `${name} 을(를) 저장했습니다`;
+      return `${name}${josa(name, 'eul')} 저장했습니다`;
     }
 
     /* ------------------------------ bar actions --------------------------- */

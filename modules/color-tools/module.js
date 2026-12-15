@@ -3,8 +3,9 @@
  * HEX·RGB·HSL 양방향 변환 + WCAG 명도 대비율 검사. 화면에 보이는 색만 다루고 아무것도 전송하지 않는다.
  */
 
-const ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 0 18c1.4 0 2.2-1 2.2-2.2 0-.7-.3-1.3-.7-1.8-.3-.4-.5-.8-.5-1.2 0-1 .8-1.8 1.8-1.8H17a4 4 0 0 0 4-4c0-3.9-4-7-9-7Z"/><circle cx="7.5" cy="11" r="1.1" fill="currentColor" stroke="none"/><circle cx="10.5" cy="7.5" r="1.1" fill="currentColor" stroke="none"/><circle cx="15" cy="8" r="1.1" fill="currentColor" stroke="none"/></svg>`;
+import { icons } from '../../js/ui.js';
 
+const ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 0 18c1.4 0 2.2-1 2.2-2.2 0-.7-.3-1.3-.7-1.8-.3-.4-.5-.8-.5-1.2 0-1 .8-1.8 1.8-1.8H17a4 4 0 0 0 4-4c0-3.9-4-7-9-7Z"/><circle cx="7.5" cy="11" r="1.1" fill="currentColor" stroke="none"/><circle cx="10.5" cy="7.5" r="1.1" fill="currentColor" stroke="none"/><circle cx="15" cy="8" r="1.1" fill="currentColor" stroke="none"/></svg>`;
 const clamp255 = (value) => Math.max(0, Math.min(255, Math.round(value)));
 
 function rgbToHex({ r, g, b }) {
@@ -186,7 +187,7 @@ const module = {
               <div class="ct-ratio" id="ct-ratio">21.00 : 1</div>
               <div class="ct-ratio-label" id="ct-ratio-label">일반 텍스트 AAA 통과</div>
             </div>
-            <button class="v16-btn" type="button" id="ct-swap">글자 ↔ 배경</button>
+            <button class="v16-btn ct-swap" type="button" id="ct-swap"><span>글자</span>${icons.swap}<span>배경</span></button>
           </div>
           <div class="ct-badges" id="ct-badges"></div>
           <div class="ct-preview" id="ct-preview">

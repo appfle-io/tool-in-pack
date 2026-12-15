@@ -935,10 +935,14 @@ check('app.css 글자색은 --accent-ink 로만', !/(?<!-)\bcolor: var\(--accent
 check('brand-mark 바탕은 accent', /\.brand-mark \{[\s\S]{0,200}background: var\(--accent\);/.test(appCss));
 check('primary-btn 바탕·글자', /\.primary-btn \{[\s\S]{0,260}background: var\(--accent\);\s*\n?\s*color: var\(--accent-text\);/.test(appCss));
 check('v16-btn.primary 바탕·글자', /\.v16-btn\.primary \{[^}]*background: var\(--accent\);[^}]*color: var\(--accent-text\);\s*\}/.test(appCss));
-check('기준 줄 라벨 #5E5E63', /\.uc-row\.is-base \.uc-row-label[\s\S]{0,120}color: #5E5E63;/.test(appCss));
-check('기준 줄 라벨 4.5:1 이상(초록 옅은 배경)', contrast('#5E5E63', varOf(lightVars, 'accent-soft') || '#FFFFFF') >= 4.5,
-  contrast('#5E5E63', varOf(lightVars, 'accent-soft') || '#FFFFFF').toFixed(2));
-check('기준 줄 다크는 보조 글자로', /:root\[data-theme='dark'\] \.uc-row\.is-base \.uc-row-label[\s\S]{0,140}color: var\(--muted\);/.test(appCss));
+// v1.40.0 — 기준 표시를 '행 배경 + 글자색' 이중 강조에서 왼쪽 3px 띠 + 값 색으로 바꿨다.
+//   검사도 새 모양(띠 + 값 색)을 보고, 라벨 글자가 카드 위에서 4.5:1 인지는 그대로 잰다.
+check('기준 줄은 왼쪽 띠로만 표시(배경 이중 강조 없음)', /\.uc-row\.is-base \{[\s\S]{0,120}box-shadow: inset 3px 0 0 var\(--accent\)/.test(appCss)
+  && /\.uc-row\.is-base \.uc-row-value \{ color: var\(--accent-ink\); \}/.test(appCss)
+  && !/\.uc-row\.is-base \{[^}]*background:/.test(appCss));
+check('기준 줄 라벨 4.5:1 이상(카드 위)', contrast(varOf(lightVars, 'muted') || '#000000', lightCard || '#FFFFFF') >= 4.5,
+  contrast(varOf(lightVars, 'muted') || '#000000', lightCard || '#FFFFFF').toFixed(2));
+check('기준 줄 다크는 보조 글자로', /:root\[data-theme='dark'\] \.uc-row\.is-base \.uc-row-value \{ color: var\(--accent-strong\); \}/.test(appCss));
 
 /* ---------- 16.2 화면 문구에 줄표(—) 없음 ---------- */
 function stripHtmlComments(source) {
@@ -993,7 +997,8 @@ check('고정 여부로 아이콘을 고름', /html: state\.pinned \? icons\.pin
 check('핀 이름도 상태를 말함', /'aria-label': `\$\{mod\.name\} \$\{state\.pinned \? '상단 고정 해제' : '상단 고정'\}`/.test(appJs));
 
 /* ---------- 16.6 휴대폰 44px — 검색창·색 선택 ---------- */
-const mobileBlock = (appCss.match(/@media \(max-width: 640px\) \{([\s\S]*?)\n\}/) || [, ''])[1];
+// v1.40.0 — 휴대폰 44px 규칙이 여러 @media 블록에 나뉘어 있다(QR 이 먼저 나온다). 모든 블록을 합쳐서 본다.
+const mobileBlock = [...appCss.matchAll(/@media \(max-width: 640px\) \{([\s\S]*?)\n\}/g)].map((match) => match[1]).join('\n');
 check('휴대폰 클립보드 검색창 44px', /\.clip-search input \{ height: 44px; \}/.test(mobileBlock), mobileBlock.trim().slice(0, 60));
 check('휴대폰 클립보드 검색 틀도 44px', /\.clip-search \{ height: 44px; \}/.test(mobileBlock));
 check('휴대폰 QR 색 선택 44px', /\.qr-color input\[type='color'\] \{ width: 44px; height: 44px; \}/.test(mobileBlock));
@@ -2667,7 +2672,7 @@ check('v1.31.0 — 두 손가락 핀치·이동', /function startPinch\(/.test(v
 check('v1.31.0 — 콜라주 칸 핀치', /pinchStart\.cell = \{/.test(v131Editor) && /state\.collage\.zoom\[cell\.index\]/.test(v131Editor));
 check('v1.31.0 — 사진 추가·삭제 버튼', /id="ie-add"/.test(v131Editor) && /id="ie-remove"/.test(v131Editor)
   && /function removeCurrentPhoto\(/.test(v131Editor) && /inputMode = 'append'/.test(v131Editor));
-check('v1.31.0 — 되돌리기·다시실행 라벨 버튼', /↶<\/span> 되돌리기/.test(v131Editor) && /↷<\/span> 다시실행/.test(v131Editor)
+check('v1.31.0 — 되돌리기·다시실행 라벨 버튼(아이콘 SVG + 글자)', /icons\.undo\}<\/span> 되돌리기/.test(v131Editor) && /icons\.redo\}<\/span> 다시실행/.test(v131Editor)
   && /undoBtn\.disabled = historyIndex <= 0/.test(v131Editor));
 
 // ② 영상 편집 — + 추가 · GIF · 통합
@@ -2727,7 +2732,7 @@ check('v1.31.0 — 점선 드롭존 여섯 모듈', ['doc-reader/module.js', 'im
   && (read('modules/doc-reader/module.js').match(/파일을 끌어다 놓거나 눌러서 고르세요/g) || []).length >= 1);
 check('v1.31.0 — 웹에서는 이 기기 안에만', /const WHERE = IS_MAC \? '이 Mac' : '이 기기';/.test(read('modules/voice-recorder/module.js')));
 check('v1.31.0 — 웹 타이머는 ⌥Space·노치 안내를 감춤', /const IS_MAC = !!\(window\.__TAURI__ && window\.__TAURI__\.core\);/.test(read('modules/timer/module.js'))
-  && /\$\{IS_MAC \? `<div class="tm-hint">/.test(read('modules/timer/module.js')));
+  && /\$\{IS_MAC\s*\? '[^']*⌥Space/.test(read('modules/timer/module.js')));
 check('v1.31.0 — 본문 폭 두 단계·헤더 고정', /\.screen-bar \{[\s\S]{0,120}max-width: 1080px/.test(appCss)
   && /\.module-screen\.is-form \{ max-width: 760px; \}/.test(appCss)
   && /\.module-screen\.is-studio \{ max-width: 1280px; \}/.test(appCss)
@@ -3883,6 +3888,84 @@ check('v1.34.1 — README 버전·기능', read('README.md').includes('| v1.34.1
   check('v1.39.0 — 전용 E2E 준비', exists('tools/v1390-e2e.mjs') && read('tools/v1390-e2e.mjs').includes('v1.39.0'));
   check('v1.39.0 — README 버전·요약',
     read('README.md').includes('| v1.39.0 |') && read('README.md').includes('맥 청소기'));
+}
+
+/* --------- v1.40.0 — Impeccable·anti-slop 1·2순위(조사·줄바꿈·스크롤 단서·글리프→SVG·웹 상태·시각 검수) --------- */
+{
+  const josaJs = exists('js/josa.js') ? read('js/josa.js') : '';
+  const uiV1400 = read('js/ui.js');
+  const appJsV1400 = read('js/app.js');
+  const swV1400 = read('sw.js');
+  const imageEditorV1400 = read('modules/image-editor/module.js');
+  const macCleanerV1400 = read('modules/mac-cleaner/module.js');
+
+  // 1. 조사 — 하나의 도우미로 고르고, 오프라인 부트에도 함께 받는다.
+  check('v1.40.0 — 조사 도우미(js/josa.js) · app.js import · 오프라인 캐시',
+    josaJs.includes('export function josa(') && josaJs.includes('export function withJosa(')
+    && /import \{[^}]*\bjosa\b[^}]*\} from '\.\/josa\.js'/.test(appJsV1400)
+    && swV1400.includes("'./js/josa.js'"));
+
+  // 2. 주석 밖에 `을(를)` 류가 남아 있지 않은가 — 30곳을 걷어 낸 회귀 방지.
+  const stripComments = (text) => text
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/(^|[^:'"\\])\/\/[^\n]*/g, '$1');
+  const josaLeft = [];
+  for (const dir of ['js', 'modules']) {
+    for (const file of filesUnder(dir)) {
+      const body = stripComments(read(file));
+      if (/(을\(를\)|이\(가\)|은\(는\)|를\(을\)|가\(이\)|는\(은\))/.test(body)) josaLeft.push(file);
+    }
+  }
+  check('v1.40.0 — 화면 문구에 기계식 조사(을(를)·이(가)·은(는)) 없음', josaLeft.length === 0, josaLeft.slice(0, 4).join(' / '));
+
+  // 3. 한글은 띄어쓰기에서 끊는다(keep-all), 낱말이 줄보다 길 때만 글자 단위로.
+  check('v1.40.0 — 한글 줄바꿈(keep-all · break-word)',
+    /body \{\s*word-break: keep-all;\s*overflow-wrap: break-word;\s*\}/.test(appCss)
+    && !/body \{[^}]*overflow-wrap: anywhere/.test(appCss));
+
+  // 4. 가로로 넘치는 줄은 끝이 흐려지는 단서를 단다(js/ui.js hscrollHint).
+  check('v1.40.0 — 가로 스크롤 단서(hscrollHint · data-hscroll 마스크)',
+    /export function hscrollHint\(node, \{ activeSelector = '' \} = \{\}\)/.test(uiV1400)
+    && /\[data-hscroll\]\.is-more-end \{/.test(appCss) && /\[data-hscroll\]\.is-more-start \{/.test(appCss)
+    && /hscrollHint\(bar, \{ activeSelector: '\.home-filter\[aria-pressed="true"\]' \}\)/.test(appJsV1400));
+
+  // 5. 글리프 문자 대신 인라인 SVG 한 벌(16px · stroke 1.8)과 상태 아이콘 함수.
+  check('v1.40.0 — 글리프 문자를 SVG 아이콘으로(되돌리기·다시실행·바꾸기·반전)',
+    ['undo:', 'redo:', 'swap:', 'flipH:', 'flipV:'].every((key) => uiV1400.includes(key))
+    && ['modules/image-editor/module.js', 'modules/qr-gen/module.js', 'modules/doc-scanner/module.js', 'modules/color-tools/module.js']
+      .every((file) => !/[↶↷↺↻⇄⇅]/.test(stripComments(read(file)))));
+  check('v1.40.0 — 알림 아이콘은 statusIcon 한 곳',
+    /export function statusIcon\(kind\)/.test(uiV1400)
+    && ['doc-reader', 'img-converter', 'pdf-tools'].every((id) => read(`modules/${id}/module.js`).includes('statusIcon(')));
+
+  // 6. 맥 전용 모듈의 웹 화면은 고장난 컨트롤 대신 안내 카드 한 장.
+  check('v1.40.0 — 맥 청소기 웹 화면은 안내 카드',
+    macCleanerV1400.includes('mc-web-card') && macCleanerV1400.includes('맥 청소기는 Mac 앱에서 쓸 수 있습니다')
+    && macCleanerV1400.includes('웹(PWA)에서는 읽을 수 없어'));
+
+  // 7. 데스크톱에서 상단 바·본문 열이 같은 1080px 축에 선다.
+  check('v1.40.0 — 데스크톱 1080 열 정렬',
+    /\.home-shell \{\s*width: 100%;\s*max-width: 1080px;\s*margin: 0 auto;\s*\}/.test(appCss)
+    && /@media \(min-width: 1112px\) \{\s*\.topbar \{\s*padding-left: calc\(\(100vw - 1080px\) \/ 2\)/.test(appCss));
+
+  // 8. placeholder — 다크 카드 위에서도 4.5:1.
+  check('v1.40.0 — placeholder 색(다크 포함)',
+    /input::placeholder,\s*textarea::placeholder \{\s*color: var\(--muted-2\);\s*opacity: 1;\s*\}/.test(appCss));
+
+  // 9. 대비가 모자랐던 두 곳(고른 맵 설명 · 통과 배지)의 글자색.
+  check('v1.40.0 — 고른 맵 설명·통과 배지 대비',
+    /\.gm-map\.is-on \.gm-map-text span \{ color: var\(--accent-ink\); \}/.test(appCss)
+    && /\.ct-badge\.pass \{[^}]*color-mix\(in srgb, var\(--good\) 78%, var\(--text\)\)/.test(appCss));
+
+  // 10. 시각 검수 스크립트 — 콘솔 오류·가로 오버플로·조사·대비를 모두 센다.
+  const auditV1400 = exists('tools/visual-audit.mjs') ? read('tools/visual-audit.mjs') : '';
+  check('v1.40.0 — Playwright 시각 검수 스크립트',
+    auditV1400.includes('visual-audit') && auditV1400.includes('scrollWidth - docEl.clientWidth')
+    && auditV1400.includes('placeholders') && auditV1400.includes('을\\(를\\)') && auditV1400.includes('pageerror'));
+
+  // 11. README
+  check('v1.40.0 — README 버전·요약',
+    read('README.md').includes('| v1.40.0 |') && read('README.md').includes('시각 검수'));
 }
 
 /* ------------------------------ 결과 ------------------------------ */

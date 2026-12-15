@@ -9,6 +9,7 @@
  */
 
 import { el, escapeHtml, formatBytes } from './ui.js';
+import { josa } from './josa.js';
 // v1.36.2 — 팝오버 입력칸의 ⌘A·⌘C·⌘V·⌘X·⌘Z 를 웹뷰 안에서 직접 처리한다.
 import { installPanelEditKeys } from './panel-edit.js';
 import { listSnippets, snippetPreview } from './snippets.js';
@@ -1383,7 +1384,7 @@ async function mountShelf(host) {
   async function copy(item) {
     try {
       await copyShelf(item.id);
-      setStatus(`${item.name}을(를) 클립보드에 넣었습니다`);
+      setStatus(`${item.name}${josa(item.name, 'eul')} 클립보드에 넣었습니다`);
     } catch (error) {
       setStatus(String((error && error.message) || error || '복사하지 못했습니다'), 3600);
     }

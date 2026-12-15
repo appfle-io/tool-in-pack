@@ -46,7 +46,8 @@ import {
 } from './backup.js';
 // v1.22.0 — 설정 → 권한 탭의 마이크 상태·권한 요청
 import { voiceMicStatus, voiceMicRequest } from './voice.js';
-import { el, toast, icons, confirmDialog, formatBytes } from './ui.js';
+import { el, toast, icons, confirmDialog, formatBytes, hscrollHint } from './ui.js';
+import { josa } from './josa.js';
 
 /* Mac 앱(Tauri) 안에서 실행 중인지 — 메뉴 막대 퀵바와 창을 주고받는 데 쓴다. */
 const TAURI = !!(window.__TAURI__ && window.__TAURI__.core);
@@ -330,6 +331,8 @@ function homeFilterBar() {
     bar.append(button);
   });
 
+  // 진단 P0-2 — 390px 에서 8개 중 3개가 화면 밖이었다. 끝단 페이드로 '더 있다'를 보인다.
+  hscrollHint(bar, { activeSelector: '.home-filter[aria-pressed="true"]' });
   requestAnimationFrame(() => centerActiveFilter(bar));
   return bar;
 }
@@ -768,7 +771,7 @@ function moduleRow(mod, state, { sectionId = null, sortable = false, showControl
   // 카드 자체는 '누르면 실행'. 편집 중에는 실행하지 않는다(오른쪽 > 로 실행).
   const launch = () => {
     if (moduleState(mod).enabled) location.hash = `#/${mod.id}`;
-    else toast(`${mod.name}이(가) 사용 중지되어 있습니다. 편집에서 스위치를 켠 뒤 실행하세요.`);
+    else toast(`${mod.name}${josa(mod.name, 'i')} 사용 중지되어 있습니다. 편집에서 스위치를 켠 뒤 실행하세요.`);
   };
   const open = () => {
     if (homeEditing) return;
@@ -1146,7 +1149,7 @@ function moveByKeyboard(event, row, handle, sectionId) {
   setSectionOrder(sectionId, ids);
 
   const name = row.querySelector('.module-title h2')?.textContent || '카드';
-  toast(`${name}을(를) ${to + 1}번째로 옮겼습니다 (${to + 1}/${ids.length})`);
+  toast(`${name}${josa(name, 'eul')} ${to + 1}번째로 옮겼습니다 (${to + 1}/${ids.length})`);
   handle.focus({ preventScroll: true });
   const rect = row.getBoundingClientRect();
   if (rect.top < 0 || rect.bottom > window.innerHeight) row.scrollIntoView({ block: 'nearest' });
@@ -1217,6 +1220,8 @@ function renderModule(mod, intent = null) {
 
   deliverHandoff(mod, root);
   mountRecentFiles(mod, root);
+  // 진단 P0-2 — 모듈 탭(단위 변환기·배송 조회 등)도 390px 에서 넘친다. 같은 끝단 페이드 단서를 붙인다.
+  hscrollHint(root.querySelector('.tip-tabs'));
 }
 
 /* v1.37.0 — 파일을 받는 모듈의 드롭존 아래에 최근 파일을 콤팩트하게 붙인다.
@@ -1334,7 +1339,7 @@ function deliverFilesTo(root, files) {
     deliverGuard = null;
   }
   if (guard.warned) return;
-  toast(files.length > 1 ? `${files.length}개 파일을 불러왔습니다` : `${files[0].name}을(를) 불러왔습니다`);
+  toast(files.length > 1 ? `${files.length}개 파일을 불러왔습니다` : `${files[0].name}${josa(files[0].name, 'eul')} 불러왔습니다`);
 }
 
 /* -------------------------------- router ------------------------------- */
@@ -1385,7 +1390,7 @@ function route() {
     renderModule(mod, intent);
   } else {
     renderHome();
-    if (mod) toast(`${mod.name}이(가) 사용 중지되어 있습니다. 편집에서 스위치를 켠 뒤 실행하세요.`);
+    if (mod) toast(`${mod.name}${josa(mod.name, 'i')} 사용 중지되어 있습니다. 편집에서 스위치를 켠 뒤 실행하세요.`);
   }
   syncEditButton();
 }
@@ -1644,7 +1649,7 @@ function startQuickbarDrag(event, row, handle, save) {
 /* --------------------------- 앱 업데이트 (v1.10.0) --------------------------- */
 
 /** 현재 버전 — sw.js 의 CACHE_VERSION·mac/Cargo.toml 과 함께 올린다. */
-const APP_VERSION = '1.39.0';
+const APP_VERSION = '1.40.0';
 
 /* v1.32.0 — iOS PWA 헛확대 방지: 페이지 전체에서 두 손가락 확대 제스처를 막는다.
    편집·서명·스캔 캔버스는 각자 touch-action: none 으로 한 손가락 그리기를 살린다. */
@@ -1756,7 +1761,7 @@ function monitorBarRows(rerender) {
     ...MONITOR_ITEMS.map((item) => {
       const toggle = sheetSwitch(state[item.id] === true, `메뉴 막대에 ${item.label} 표시`, (next) => {
         setMonitorBar({ [item.id]: next });
-        toast(next ? `메뉴 막대에 ${item.label}을(를) 표시합니다` : `메뉴 막대에서 ${item.label}을(를) 뺐습니다`);
+        toast(next ? `메뉴 막대에 ${item.label}${josa(item.label, 'eul')} 표시합니다` : `메뉴 막대에서 ${item.label}${josa(item.label, 'eul')} 뺐습니다`);
         if (rerender) rerender();
       });
       return el('div', { class: 'mb-row monitor-row' }, [
@@ -3007,7 +3012,7 @@ function radialLauncherSection(render) {
       ].filter(Boolean));
       item.addEventListener('click', () => {
         setRadialFavorite(slot, id || null);
-        toast(id ? `${slot + 1}번 칸에 ${label}${cat ? ' 분류' : ''}을(를) 두었습니다` : `${slot + 1}번 칸을 비웠습니다`);
+        toast(id ? `${slot + 1}번 칸에 ${label}${cat ? ' 분류' : ''}${josa(cat ? '분류' : label, 'eul')} 두었습니다` : `${slot + 1}번 칸을 비웠습니다`);
         closePicker();
         if (render) render();
       });
@@ -3286,7 +3291,7 @@ function searchScopeSection(render) {
       const box = el('div', { class: `sys-section${systemOn ? '' : ' is-off'}` });
       const toggle = sheetSwitch(systemOn, item.label, (next) => {
         setSearchScope('system', next);
-        toast(next ? `'${item.label}'을(를) 검색에 포함합니다` : `'${item.label}'을(를) 검색에서 뺐습니다`);
+        toast(next ? `'${item.label}'${josa(item.label, 'eul')} 검색에 포함합니다` : `'${item.label}'${josa(item.label, 'eul')} 검색에서 뺐습니다`);
         rerenderKeepScroll(render);
       });
       const card = systemCommandCard(render, systemOn);
@@ -3306,7 +3311,7 @@ function searchScopeSection(render) {
     }
     const toggle = sheetSwitch(scope[item.id], item.label, (next) => {
       setSearchScope(item.id, next);
-      toast(next ? `'${item.label}'을(를) 검색에 포함합니다` : `'${item.label}'을(를) 검색에서 뺐습니다`);
+      toast(next ? `'${item.label}'${josa(item.label, 'eul')} 검색에 포함합니다` : `'${item.label}'${josa(item.label, 'eul')} 검색에서 뺐습니다`);
       // v1.15.1 — 로컬 파일 검색을 처음 켠 사람에게 무엇을 검색하는지 한 번만 알린다.
       if (item.id === 'files' && next && filesNoticePending()) {
         markFilesNoticeShown();
@@ -3696,7 +3701,7 @@ function patchSnapRow(action, render) {
     finish();
     if (!result.ok) {
       if (result.reason === 'duplicate') {
-        toast(`${prettyAccelerator(result.accelerator)} 는 ${snapActionName(result.owner)} 이(가) 쓰고 있습니다`);
+        toast(`${prettyAccelerator(result.accelerator)}${josa(prettyAccelerator(result.accelerator), 'eun')} ${snapActionName(result.owner)}${josa(snapActionName(result.owner), 'i')} 쓰고 있습니다`);
       } else {
         toast('그 키는 단축키로 쓸 수 없습니다');
       }
@@ -3845,7 +3850,7 @@ async function applyShortcutLetter(action, letter, label) {
   const result = setShortcutLetter(action.key, letter);
   if (!result.ok) {
     if (result.reason === 'duplicate') {
-      toast(`${shortcutWords(result.accelerator)} 는 ${ownerName(result.owner)} 이(가) 이미 씁니다. 다른 글자를 누르세요`);
+      toast(`${shortcutWords(result.accelerator)}${josa(shortcutWords(result.accelerator), 'eun')} ${ownerName(result.owner)}${josa(ownerName(result.owner), 'i')} 이미 씁니다. 다른 글자를 누르세요`);
     } else {
       toast('영문 A~Z 또는 숫자 0~9 키를 누르세요');
     }
@@ -4013,7 +4018,7 @@ function shortcutKeymapSection(render) {
     const owner = owners[ch];
     const clash = shortcutConflict(ch, prefix);
     const words = shortcutWords(`${prefix}+${ch}`);
-    const state = owner ? `${ownerName(owner)} 이(가) 씀` : clash ? `macOS '${clash}'와 겹칠 수 있음` : '비어 있음';
+    const state = owner ? `${ownerName(owner)}${josa(ownerName(owner), 'i')} 씀` : clash ? `macOS '${clash}'와 겹칠 수 있음` : '비어 있음';
     const key = el('button', {
       class: `km-key${owner ? ' is-used' : clash ? ' is-warn' : ''}`,
       type: 'button',
@@ -4099,7 +4104,7 @@ function featureValueRow(option, render) {
     });
     select.addEventListener('change', () => {
       setFeatureValue(option.key, select.value);
-      toast(`${option.label}을(를) 바꿨습니다`);
+      toast(`${option.label}${josa(option.label, 'eul')} 바꿨습니다`);
       render();
     });
     return el('div', { class: 'mb-row feature-select-row' }, [label, select]);
@@ -4361,7 +4366,7 @@ function backupSection() {
         }
       } else {
         downloadText(text, name);
-        setStatus(`${name} 을(를) 내려받았습니다`, 'ok');
+        setStatus(`${name}${josa(name, 'eul')} 내려받았습니다`, 'ok');
         toast('백업 파일을 내려받았습니다', 3200);
       }
     } catch (error) {
@@ -4445,7 +4450,7 @@ function backupSection() {
     el('h3', { text: '백업과 복원' }),
     el('p', {
       class: 'mb-note',
-      text: '설정, 홈 카드 순서, 고정한 모듈, 스니펫, 단축키를 JSON 한 파일로 만듭니다. 만든 파일은 이 기기에만 두세요.',
+      text: '설정, 홈 카드 순서, 고정한 모듈, 스니펫, 단축키를 JSON 한 파일로 만듭니다. 만든 파일은 이 기기에만 둡니다.',
     }),
   ];
 
@@ -4456,7 +4461,7 @@ function backupSection() {
     ]));
     parts.push(el('p', {
       class: 'mb-note backup-warn',
-      text: '클립보드 기록에는 비밀번호나 개인 정보가 들어 있을 수 있습니다. 넣으면 파일을 안전한 곳에 두세요.',
+      text: '클립보드 기록에는 비밀번호나 개인 정보가 들어 있을 수 있습니다. 넣었다면 파일을 안전한 곳에 둡니다.',
     }));
   }
 
@@ -4750,7 +4755,7 @@ if (TAURI && window.__TAURI__.event) {
     // v1.23.0 — 모듈을 열 때 설정 시트가 남아 있으면 먼저 닫는다.
     closeSheet();
     if (moduleState(mod).enabled) location.hash = `#/${id}`;
-    else toast(`${mod.name}이(가) 사용 중지되어 있습니다. 스위치로 켠 뒤 실행하세요.`);
+    else toast(`${mod.name}${josa(mod.name, 'i')} 사용 중지되어 있습니다. 스위치로 켠 뒤 실행하세요.`);
   });
   window.__TAURI__.event.listen('tip://open-home', () => { closeSheet(); location.hash = '#/'; });
 

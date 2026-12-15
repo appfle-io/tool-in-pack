@@ -18,6 +18,46 @@ export function infoTip(text) {
   return `<span class="info-tip" tabindex="0" role="img" aria-label="${value}" data-tip="${value}">i</span>`;
 }
 
+/* 가로로 넘치는 줄(분류 필터·탭·옵션 줄)에 스크롤 단서를 붙인다 — 진단 P0-2.
+ *   끝에 닿기 전에는 그쪽 가장자리를 흐리게(mask) 해 '더 있다'를 보이고,
+ *   active 탭은 화면 안으로 당겨 온다. 요소마다 한 번만 감시를 걸고 위치만 다시 잰다. */
+const hscrollWatchers = new WeakSet();
+
+export function hscrollHint(node, { activeSelector = '' } = {}) {
+  if (!node) return;
+  node.setAttribute('data-hscroll', '');
+  const sync = () => {
+    const max = node.scrollWidth - node.clientWidth;
+    const more = max > 2;
+    node.classList.toggle('is-more-start', more && node.scrollLeft > 2);
+    node.classList.toggle('is-more-end', more && node.scrollLeft < max - 2);
+  };
+  sync();
+  if (activeSelector) {
+    const active = node.querySelector(activeSelector);
+    if (active && node.scrollWidth > node.clientWidth + 2) {
+      const box = active.getBoundingClientRect();
+      const frame = node.getBoundingClientRect();
+      if (box.right > frame.right - 8 || box.left < frame.left + 8) {
+        node.scrollLeft += box.left - frame.left - (frame.width - box.width) / 2;
+      }
+    }
+    sync();
+  }
+  if (hscrollWatchers.has(node)) return;
+  hscrollWatchers.add(node);
+  node.addEventListener('scroll', sync, { passive: true });
+  window.addEventListener('resize', sync);
+  if (typeof ResizeObserver === 'function') {
+    const ro = new ResizeObserver(sync);
+    ro.observe(node);
+  }
+  if (typeof MutationObserver === 'function') {
+    new MutationObserver(sync).observe(node, { childList: true });
+  }
+  requestAnimationFrame(sync);
+}
+
 export function toast(message, ms = 2600) {
   const el = document.getElementById('toast');
   if (!el) return;
@@ -118,10 +158,27 @@ export const icons = {
   plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
   minus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 12h14"/></svg>',
   fit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>',
-  swap: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h13l-3-3M20 16H7l3 3"/></svg>',
+  swap: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h14.5"/><path d="M15.5 5.5 19 9l-3.5 3.5"/><path d="M20 15H5.5"/><path d="M8.5 11.5 5 15l3.5 3.5"/></svg>',
   gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
   grip: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.5"/><circle cx="15" cy="6" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="9" cy="18" r="1.5"/><circle cx="15" cy="18" r="1.5"/></svg>',
   // v1.28.0 — 홈 상단 검색과 분류 접기 표시
   search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>',
   chevron: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>',
+  /* v1.40.0 — 글리프 문자(↶ ↷ ↺ ↻ ⇄ ⇅ ⚠ ✕ ℹ)를 걷어 내고 여기 한 벌로 모은다.
+     16px · stroke 1.8 · 둥근 끝 — 앱의 다른 아이콘과 같은 규격이다. */
+  undo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 7H15a4.5 4.5 0 1 1 0 9H8"/><path d="M12 4.5 9 7l3 2.5"/></svg>',
+  redo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 7H9a4.5 4.5 0 1 0 0 9h7"/><path d="M12 4.5 15 7l-3 2.5"/></svg>',
+  rotateLeft: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 5.5v4.6h4.6"/><path d="M4.9 13.8a7.6 7.6 0 1 0 1.6-6.3l-2 2.6"/></svg>',
+  rotateRight: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 5.5v4.6h-4.6"/><path d="M19.1 13.8a7.6 7.6 0 1 1-1.6-6.3l2 2.6"/></svg>',
+  flipH: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5v17"/><path d="M9.5 7 4.5 12l5 5z"/><path d="M14.5 7 19.5 12l-5 5z"/></svg>',
+  flipV: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 12h17"/><path d="M7 9.5 12 4.5l5 5z"/><path d="M7 14.5 12 19.5l5-5z"/></svg>',
+  refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19.6 12a7.6 7.6 0 1 1-2.2-5.3"/><path d="M19.6 4.5v4.6H15"/></svg>',
+  warn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 4.6a2 2 0 0 1 3.4 0l7 12a2 2 0 0 1-1.7 3H5a2 2 0 0 1-1.7-3z"/><path d="M12 9.5V14M12 17v.01"/></svg>',
+  info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.2M12 7.8v.01"/></svg>',
 };
+
+/** 상태 안내 아이콘 — 경고·오류·정보를 글리프 문자 대신 같은 SVG 벌로 그린다(공지 박스 공통). */
+export function statusIcon(kind) {
+  const key = kind === 'warn' ? 'warn' : kind === 'bad' ? 'close' : 'info';
+  return `<span class="n-icon" aria-hidden="true">${icons[key]}</span>`;
+}
