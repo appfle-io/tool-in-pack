@@ -1,6 +1,6 @@
 /* TIP app shell — precache the app shell and bump CACHE_VERSION on each deploy. */
 
-const CACHE_VERSION = 'tip-v1.40.0';
+const CACHE_VERSION = 'tip-v1.41.0';
 const APP_SHELL = [
   './',
   './index.html',
@@ -13,6 +13,8 @@ const APP_SHELL = [
   './sticky.html',
   // v1.30.0 — 마우스 커서 자리 원형 퀵 런처(별도 창)
   './radial.html',
+  // v1.41.0 — 화면 베젤 물방울 독(엣지 독)
+  './edge-dock.html',
   './address-frame.html',
   './postcode.html',
   './postcode-done.html',
@@ -22,6 +24,8 @@ const APP_SHELL = [
   './css/search.css',
   './css/clipboard.css',
   './css/menubar.css',
+  // v1.41.0 — 엣지 독 판
+  './css/edge-dock.css',
   './css/sticky.css',
   './vendor/fonts/PretendardVariable.woff2',
   // v1.32.0 — 이미지 편집 글꼴 7종(오프라인에서도 같은 모양)
@@ -46,6 +50,9 @@ const APP_SHELL = [
   './js/dial.js',
   // v1.30.0 — 원형 퀵 런처 화면
   './js/radial.js',
+  // v1.41.0 — 엣지 독 화면과 물방울 도형 계산(노치 물방울도 같이 쓴다)
+  './js/edge-dock.js',
+  './js/bubble-geom.js',
   './js/notch.js',
   './js/search.js',
   './js/clipboard-panel.js',

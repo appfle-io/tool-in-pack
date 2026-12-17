@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>TIP · 엣지 독</title>
+  <meta name="color-scheme" content="dark light">
+  <meta name="robots" content="noindex">
+
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('tip.theme');
+        var dark = saved ? saved === 'dark'
+          : window.matchMedia('(prefers-color-scheme: dark)').matches;
+        document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+        var accent = localStorage.getItem('tip.accent');
+        document.documentElement.setAttribute('data-accent',
+          ['green', 'blue', 'purple', 'orange', 'rose', 'slate'].indexOf(accent) >= 0 ? accent : 'green');
+      } catch (e) {
+        document.documentElement.setAttribute('data-theme', 'dark');
+      }
+    })();
+  </script>
+
+  <link rel="icon" href="./icons/favicon-32.png">
+  <link rel="stylesheet" href="./css/app.css">
+  <link rel="stylesheet" href="./css/edge-dock.css">
+  <script type="module" src="./js/edge-dock.js"></script>
+</head>
+<body class="dock-body">
+  <!-- v1.41.0 — 화면 베젤에 붙는 물방울 독.
+       기둥(.dock-strip)은 세로 원형 진행률 링을 담고, 링에 마우스를 올리거나 고정(📌)하면
+       오목 필렛으로 이어진 카드(.dock-bubble)가 옆으로 뻗어 나온다.
+       기둥과 카드를 잇는 도형은 js/bubble-geom.js 가 한 붓(SVG path)으로 계산하고,
+       이 판은 그 위에 내용만 얹는다. 창 크기·자리는 Rust(macs)가 잡는다. -->
+  <div class="dock" id="dock" data-side="right" data-state="idle">
+    <svg class="dock-shape" id="dock-shape" viewBox="0 0 72 400" preserveAspectRatio="none" aria-hidden="true">
+      <path id="dock-path" d=""></path>
+    </svg>
+
+    <div class="dock-strip" id="dock-strip" role="group" aria-label="TIP 엣지 독">
+      <button class="ring" id="ring-cpu" type="button" data-ring="cpu">
+        <span class="ring-gauge">
+          <svg viewBox="0 0 44 44" aria-hidden="true">
+            <circle class="ring-track" cx="22" cy="22" r="19"></circle>
+            <circle class="ring-arc" id="ring-cpu-arc" cx="22" cy="22" r="19"></circle>
+          </svg>
+          <b class="ring-label">CPU</b>
+        </span>
+        <span class="ring-value" id="ring-cpu-value">0%</span>
+      </button>
+
+      <button class="ring" id="ring-ram" type="button" data-ring="ram">
+        <span class="ring-gauge">
+          <svg viewBox="0 0 44 44" aria-hidden="true">
+            <circle class="ring-track" cx="22" cy="22" r="19"></circle>
+            <circle class="ring-arc" id="ring-ram-arc" cx="22" cy="22" r="19"></circle>
+          </svg>
+          <b class="ring-label">RAM</b>
+        </span>
+        <span class="ring-value" id="ring-ram-value">0%</span>
+      </button>
+
+      <button class="ring" id="ring-disk" type="button" data-ring="disk">
+        <span class="ring-gauge">
+          <svg viewBox="0 0 44 44" aria-hidden="true">
+            <circle class="ring-track" cx="22" cy="22" r="19"></circle>
+            <circle class="ring-arc" id="ring-disk-arc" cx="22" cy="22" r="19"></circle>
+          </svg>
+          <b class="ring-label">SSD</b>
+        </span>
+        <span class="ring-value" id="ring-disk-value">0%</span>
+      </button>
+
+      <button class="ring" id="ring-battery" type="button" data-ring="battery" hidden>
+        <span class="ring-gauge">
+          <svg viewBox="0 0 44 44" aria-hidden="true">
+            <circle class="ring-track" cx="22" cy="22" r="19"></circle>
+            <circle class="ring-arc" id="ring-battery-arc" cx="22" cy="22" r="19"></circle>
+          </svg>
+          <b class="ring-label">배터리</b>
+        </span>
+        <span class="ring-value" id="ring-battery-value">0%</span>
+      </button>
+
+      <span class="dock-rule" aria-hidden="true"></span>
+
+      <button class="ring ring-tool" id="dock-settings" type="button" aria-label="TIP 환경설정 열기" title="환경설정">
+        <span class="ring-gauge ring-gauge-tool">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+        </span>
+        <span class="ring-value">설정</span>
+      </button>
+    </div>
+
+    <section class="dock-bubble" id="dock-bubble" aria-live="polite" hidden>
+      <header class="bubble-head">
+        <b class="bubble-title" id="bubble-title">CPU</b>
+        <button class="bubble-pin" id="bubble-pin" type="button" aria-pressed="false" title="고정">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4h6l-1 5 3 3H7l3-3z"/><path d="M12 12v8"/></svg>
+          <span id="bubble-pin-label">고정</span>
+        </button>
+      </header>
+      <div class="bubble-figures" id="bubble-figures"></div>
+      <p class="bubble-note" id="bubble-note"></p>
+      <div class="bubble-tools" id="bubble-tools"></div>
+    </section>
+  </div>
+</body>
+</html>

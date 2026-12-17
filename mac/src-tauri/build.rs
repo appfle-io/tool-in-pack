@@ -104,6 +104,10 @@ const APP_COMMANDS: &[&str] = &[
     "sysmon_details",
     "open_system_pane",
     "set_notch_enabled",
+    // v1.41.0 — 엣지 독(베젤 물방울): 설정 반영 · 창 크기 · 자동 숨김
+    "edge_dock_apply",
+    "edge_dock_resize",
+    "edge_dock_peek",
     // 전역 검색·단축키
     "open_search",
     "hide_search",

@@ -131,6 +131,11 @@
     <section class="panel" id="panel" aria-label="노치 아일랜드 위젯">
       <header class="panel-head">
         <span class="panel-logo">TIP</span>
+        <!-- v1.41.0 — B안: 노치 알약 줄. 켜 둔 위젯(타이머·음악·달력·보관함)의 아이콘을 한 줄로 두고,
+             아이콘에 마우스를 올리거나 누르면 그 아래로 오목 필렛(물방울)이 이어지며 미니 위젯이 펼쳐진다.
+             카드(#island-bubble)는 판 밖(판 아래)에 따로 있어 물방울 곡선 밖이 투명하게 보인다.
+             머리 한 줄에 넣어 판 높이를 늘리지 않는다(아이콘 줄이 아래에 줄을 더하면 판이 600px 를 넘겨 잘렸다). -->
+        <div class="island-rail" id="island-rail" role="group" aria-label="빠른 위젯"></div>
         <div class="panel-actions">
           <button class="panel-btn" id="open-home" type="button" aria-label="TIP 앱 열기" title="TIP 앱 열기">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10.5 12 4l8 6.5"/><path d="M6 9.5V20h12V9.5"/></svg>
@@ -144,6 +149,7 @@
         </div>
       </header>
 
+      <!-- v1.41.0 — B안: 아이콘 줄은 머리(.panel-head) 안에 있다. -->
       <div class="widgets" id="widgets"></div>
 
       <!-- v1.13.0 — 캘린더 달력 보기(일별·주별·월별). 캘린더 카드의 달력 버튼으로 열고 닫는다. -->
@@ -240,6 +246,15 @@
       </button>
     </section>
     </div>
+
+    <!-- v1.41.0 — B안 물방울 카드. 판(.notch-sheet) 바로 아래에 붙어, 아이콘 아래에서
+         오목 필렛으로 이어져 내려온다. 도형은 js/bubble-geom.js 의 islandBubblePath 가 한 붓으로 그린다. -->
+    <section class="island-bubble" id="island-bubble" hidden aria-live="polite">
+      <svg class="ib-shape" id="ib-shape" preserveAspectRatio="none" aria-hidden="true">
+        <path id="ib-path" d=""></path>
+      </svg>
+      <div class="ib-body" id="ib-body"></div>
+    </section>
 
     <!-- v1.38.0 — 노치 안에서 모듈을 바로 실행하는 인라인 화면.
          반원·전체 보기에서 모듈을 고르면 별도 팝업 창(open_tool) 대신 이 판에 index.html?module=<id>&embed=notch

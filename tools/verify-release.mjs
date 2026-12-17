@@ -701,8 +701,9 @@ check('capabilities allow- 권한 수가 커맨드 수와 같다', capabilityPer
   `${capabilityPerms.filter((p) => p.startsWith('allow-')).length}/${manifestCommands.length}`);
 check('capabilities 에 deny- 권한 없음', !capabilityPerms.some((permission) => permission.startsWith('deny-')));
 // v1.17.0 — quickbar 창이 빠져 앱 창은 5종. v1.35.0 — 메뉴 막대 팝오버를 더해 9종.
-check('capabilities 창 목록 그대로(앱 창만)', ['"main"', '"tool"', '"notch"', '"search"', '"clip"', '"sticky-*"', '"recorder"', '"radial"', '"menubar-popover"']
-  .every((window) => capability.includes(window)) && capabilityJson.windows.length === 9, String(capabilityJson.windows.length));
+// v1.41.0 — 엣지 독(edge-dock)을 더해 10종.
+check('capabilities 창 목록 그대로(앱 창만)', ['"main"', '"tool"', '"notch"', '"search"', '"clip"', '"sticky-*"', '"recorder"', '"radial"', '"menubar-popover"', '"edge-dock"']
+  .every((window) => capability.includes(window)) && capabilityJson.windows.length === 10, String(capabilityJson.windows.length));
 check('postcode·parcel 창은 어떤 권한도 없다', !capabilityJson.windows.includes('postcode') && !capabilityJson.windows.includes('parcel'));
 
 // 2. 우편번호 창 저장소 분리 — incognito + localStorage 미사용
@@ -3966,6 +3967,67 @@ check('v1.34.1 — README 버전·기능', read('README.md').includes('| v1.34.1
   // 11. README
   check('v1.40.0 — README 버전·요약',
     read('README.md').includes('| v1.40.0 |') && read('README.md').includes('시각 검수'));
+}
+
+
+/* ------------------------------ v1.41.0 물방울 UI(엣지 독 · 노치 물방울) ------------------------------ */
+
+{
+  // 1. 새 파일 — 엣지 독 판·도형 계산과 도형 단위 검사.
+  check('v1.41.0 — 엣지 독 파일 4종', ['edge-dock.html', 'css/edge-dock.css', 'js/edge-dock.js', 'js/bubble-geom.js']
+    .every((path) => exists(path)));
+  check('v1.41.0 — 물방울 도형 검사 스크립트', exists('tools/v1410-e2e.mjs')
+    && read('tools/v1410-e2e.mjs').includes('좌우 패스가 정확한 거울'));
+
+  // 2. 도형 — 오른쪽 기준 한 번 그리고 왼쪽은 x·sweep 을 뒤집는다.
+  const geom = read('js/bubble-geom.js');
+  check('v1.41.0 — 필렛 도형 두 가지(독·노치)와 미러링', geom.includes('export function dockBubblePath')
+    && geom.includes('export function islandBubblePath') && geom.includes('mirror ? 1 - value : value')
+    && geom.includes('mirror ? width - value : value'));
+
+  // 3. 엣지 독 — 창·자동 숨김·크기 통보.
+  const dockRs = read('mac/src-tauri/src/edge_dock.rs');
+  check('v1.41.0 — 엣지 독 NSPanel·자동 숨김 감시·베젤 배치', dockRs.includes('notch::pin_edge')
+    && dockRs.includes('EDGE_WATCH_TICK') && dockRs.includes('EDGE_AWAY_DELAY') && dockRs.includes('notch::place_edge'));
+  check('v1.41.0 — 베젤 배치가 좌우 대칭', read('mac/src-tauri/src/notch.rs').includes('pub fn place_edge')
+    && read('mac/src-tauri/src/notch.rs').includes('frame_x + frame_w - width'));
+  const dockJs = read('js/edge-dock.js');
+  check('v1.41.0 — 엣지 독이 잰 크기를 창에 알린다', dockJs.includes("invoke('edge_dock_resize'")
+    && dockJs.includes('dockBubblePath(') && dockJs.includes('edge_dock_peek'));
+  check('v1.41.0 — 배터리는 잔량이 적을 때만 경고색', dockJs.includes("id === 'battery' ? toneOf(100 - clamped) : toneOf(clamped)"));
+
+  // 4. 노치 물방울 — 아이콘 줄 · 판 밖 카드 · ESC 순서.
+  const notchHtml = read('notch.html');
+  const notchJs = read('js/notch.js');
+  const notchCss = read('css/notch.css');
+  check('v1.41.0 — 노치 아이콘 줄·물방울 판', notchHtml.includes('id="island-rail"')
+    && notchHtml.includes('id="island-bubble"') && notchHtml.includes('id="ib-path"'));
+  check('v1.41.0 — 카드는 판 밖에 매달린다', notchCss.includes('.island-bubble {') && notchCss.includes('.ib-shape path')
+    && notchJs.includes('islandBubblePath({'));
+  check('v1.41.0 — 판 높이 = 아이콘 줄, 창 높이 = 판+카드', notchJs.includes('function islandSheetHeight')
+    && notchJs.includes('const windowHeight = Math.min(600, height + islandBubbleHeight());'));
+  check('v1.41.0 — ESC 는 카드부터 닫는다', notchJs.includes('if (islandKind) {\n      closeIslandBubble();'));
+  check('v1.41.0 — 인라인 모듈·다른 앱 접힘 회귀 없음', notchJs.includes('notch_inline_hold')
+    && notchHtml.includes('id="notch-module"'));
+
+  // 5. 설정 — 값·스위치·위치.
+  const store = read('js/store.js');
+  check('v1.41.0 — 엣지 독 저장값(사용·위치·자동 숨김·링)', store.includes("const EDGE_DOCK_KEY = 'tip.edgeDock.v1'")
+    && store.includes('export function setEdgeDockSide') && store.includes('export function setEdgeDockAutoHide')
+    && store.includes('export function setEdgeDockRing') && store.includes('edgeDockCache = null;'));
+  const appSource = read('js/app.js');
+  check('v1.41.0 — 환경설정 항목과 Rust 통보', appSource.includes('function edgeDockSection')
+    && appSource.includes('function syncEdgeDock') && appSource.includes("invokeTauri('edge_dock_apply'")
+    && appSource.includes('edgeDockSection(render)'));
+
+  // 6. 오프라인·Mac 번들에 함께 들어간다.
+  check('v1.41.0 — sw.js 미리 받기 목록', read('sw.js').includes("'./edge-dock.html'")
+    && read('sw.js').includes("'./js/bubble-geom.js'") && read('sw.js').includes("'./css/edge-dock.css'"));
+  check('v1.41.0 — Mac 번들 복사 목록', read('mac/scripts/collect-web.sh').includes('edge-dock.html'));
+
+  // 7. README
+  check('v1.41.0 — README 버전표·기능 표', read('README.md').includes('| v1.41.0 |')
+    && read('README.md').includes('**엣지 독** (v1.41.0)'));
 }
 
 /* ------------------------------ 결과 ------------------------------ */

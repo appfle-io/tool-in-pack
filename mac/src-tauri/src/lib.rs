@@ -39,6 +39,8 @@ mod media;
 mod native;
 mod net;
 mod notch;
+// v1.41.0 — 화면 베젤에 붙는 물방울 독(엣지 독) 창
+mod edge_dock;
 // v1.35.1 — 임시 보관함 저장소(노치·메뉴 막대 팝오버·반원이 같은 목록을 본다)
 mod shelf;
 mod sysmon;
@@ -1482,6 +1484,27 @@ fn set_notch_enabled(app: AppHandle, enabled: bool) {
     apply_notch_enabled(&app, enabled);
 }
 
+/* --------------------------- 엣지 독 (v1.41.0) --------------------------- */
+
+/// 환경설정의 엣지 독 값(사용·위치·자동 숨김)을 Rust 창에 그대로 건다.
+/// 값의 주인은 화면(js/store.js 의 tip.edgeDock.v1)이고, 여기서는 창만 만들고 숨기거나 보인다.
+#[tauri::command]
+fn edge_dock_apply(app: AppHandle, enabled: bool, side: String, auto_hide: bool) {
+    edge_dock::apply(&app, enabled, &side, auto_hide);
+}
+
+/// 화면이 잰 창 크기 — 카드가 열리거나 닫힐 때마다 온다.
+#[tauri::command]
+fn edge_dock_resize(app: AppHandle, open: bool, width: f64, height: f64) {
+    edge_dock::resize(&app, open, width, height);
+}
+
+/// 커서가 기둥을 떠났다는 화면 신호 — 자동 숨김이면 창을 숨긴다.
+#[tauri::command]
+fn edge_dock_peek(app: AppHandle, inside: bool) {
+    edge_dock::peek(&app, inside);
+}
+
 /// v1.17.2 — 전역 단축키(공통 조합 + H, 기본 Control+Shift+KeyH)로 노치를 숨기고 다시 보인다.
 /// 창은 여기서 바로 숨기거나 보이고(화면이 늦어도 동작은 즉시), 저장값의 주인인 메인 창(js/app.js)에
 /// 결과를 알려 localStorage 와 설정 스위치가 따라오게 한다.
@@ -2748,6 +2771,10 @@ pub fn run() {
             sysmon::sysmon_details,
             open_system_pane,
             set_notch_enabled,
+            // v1.41.0 — 엣지 독(베젤 물방울) 창
+            edge_dock_apply,
+            edge_dock_resize,
+            edge_dock_peek,
             open_search,
             hide_search,
             open_clipboard,

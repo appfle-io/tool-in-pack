@@ -15,6 +15,8 @@ import {
   getSearchShortcut, setSearchShortcut, SEARCH_SHORTCUT_DEFAULT,
   getRadialFavorites, setRadialFavorite, getRadialShortcut, setRadialShortcut, RADIAL_SHORTCUT_DEFAULT,
   radialCategorySlot, radialCategoryId,
+  getEdgeDockSettings, setEdgeDockEnabled, setEdgeDockSide, setEdgeDockAutoHide, setEdgeDockRing,
+  EDGE_DOCK_SIDES, EDGE_DOCK_RINGS,
 } from './store.js';
 import { quickOrderIds, customQuickOrderIds, saveQuickOrder } from './quickbar.js';
 import {
@@ -1649,7 +1651,7 @@ function startQuickbarDrag(event, row, handle, save) {
 /* --------------------------- 앱 업데이트 (v1.10.0) --------------------------- */
 
 /** 현재 버전 — sw.js 의 CACHE_VERSION·mac/Cargo.toml 과 함께 올린다. */
-const APP_VERSION = '1.40.0';
+const APP_VERSION = '1.41.0';
 
 /* v1.32.0 — iOS PWA 헛확대 방지: 페이지 전체에서 두 손가락 확대 제스처를 막는다.
    편집·서명·스캔 캔버스는 각자 touch-action: none 으로 한 손가락 그리기를 살린다. */
@@ -2034,6 +2036,101 @@ function notchWidgetSection(rerenderSheet) {
     el('h3', { text: '위젯' }),
     el('p', { class: 'mb-note', text: '반원의 다이얼은 위젯과 상관없이 늘 보입니다.' }),
     ...rows,
+  ]);
+}
+
+/* ------------------- 엣지 독 (v1.41.0) ------------------- */
+
+/** 저장값을 Rust 에 밀어 준다 — 창을 만들거나 숨기고, 위치·자동 숨김을 건다. */
+function syncEdgeDock() {
+  const { enabled, side, autoHide } = getEdgeDockSettings();
+  return invokeTauri('edge_dock_apply', { enabled, side, autoHide })
+    .catch((error) => console.warn('[TIP] edge dock:', error));
+}
+
+/** Mac 앱 — 화면 베젤에 붙는 물방울 독(엣지 독).
+ *  사용 스위치 · 위치(오른쪽/왼쪽) · 자동 숨김 · 링별 표시를 다룬다.
+ *  값을 저장한 뒤에는 반드시 syncEdgeDock() 으로 창에 알린다(안 알리면 옛 자리에 그대로 있다). */
+function edgeDockSection(rerenderSheet) {
+  const dock = getEdgeDockSettings();
+
+  const master = sheetSwitch(dock.enabled, '엣지 독 사용', (next) => {
+    setEdgeDockEnabled(next);
+    syncEdgeDock().then(() => {
+      toast(next ? '오른쪽 베젤에 엣지 독을 붙였습니다' : '엣지 독을 숨겼습니다');
+    });
+    if (rerenderSheet) rerenderSheet();
+  });
+
+  const autoHide = sheetSwitch(dock.autoHide, '자동 숨김', (next) => {
+    setEdgeDockAutoHide(next);
+    syncEdgeDock();
+    toast(next ? '베젤에 커서를 대면 엣지 독이 나타납니다' : '엣지 독을 항상 보이게 둡니다');
+  }, { disabled: !dock.enabled });
+
+  const sideRow = el('div', { class: 'mode-list', role: 'radiogroup', 'aria-label': '엣지 독 위치' });
+  [
+    { id: 'right', label: '오른쪽', hint: '화면 오른쪽 베젤에 붙고 카드가 왼쪽으로 뻗습니다' },
+    { id: 'left', label: '왼쪽', hint: '화면 왼쪽 베젤에 붙고 카드가 오른쪽으로 뻗습니다' },
+  ].forEach(({ id, label, hint }) => {
+    const on = dock.side === id;
+    const row = el('button', {
+      class: `mode-row${on ? ' is-on' : ''}`,
+      type: 'button',
+      role: 'radio',
+      'aria-checked': String(on),
+      'data-choice': id,
+      disabled: !dock.enabled,
+    }, [
+      el('span', { class: 'mode-text' }, [
+        el('b', { text: label }),
+        el('span', { class: 'mode-hint', text: hint }),
+      ]),
+      el('span', { class: 'mode-mark', 'aria-hidden': 'true' }),
+    ]);
+    row.addEventListener('click', () => {
+      if (!getEdgeDockSettings().enabled) return;
+      if (getEdgeDockSettings().side === id) return;
+      setEdgeDockSide(id);
+      syncEdgeDock();
+      toast(id === 'right' ? '엣지 독을 오른쪽 베젤로 옮겼습니다' : '엣지 독을 왼쪽 베젤로 옮겼습니다');
+      if (rerenderSheet) rerenderSheet();
+    });
+    sideRow.append(row);
+  });
+
+  const ringRows = EDGE_DOCK_RINGS.map(({ id, label }) => el('div', { class: 'mb-row notch-row' }, [
+    el('span', { class: 'mb-label' }, [
+      el('b', { text: label }),
+      el('i', { class: 'notch-hint', text: id === 'battery' ? '배터리가 있는 맥에서만 보입니다' : '링을 누르면 자세한 값이 옆으로 펼쳐집니다' }),
+    ]),
+    sheetSwitch(dock.rings[id], `${label} 링`, (next) => {
+      setEdgeDockRing(id, next);
+      toast(next ? `${label} 링을 표시합니다` : `${label} 링을 숨깁니다`);
+    }, { disabled: !dock.enabled }),
+  ]));
+
+  return el('div', { class: 'sheet-section mb-section edge-dock-section' }, [
+    el('h3', { text: '엣지 독' }),
+    el('p', {
+      class: 'mb-note',
+      text: '화면 베젤에 세로 링(CPU·메모리·SSD·배터리)을 붙입니다. 링에 마우스를 올리거나 누르면 물방울처럼 카드가 이어져 나옵니다.',
+    }),
+    el('div', { class: 'mb-row' }, [
+      el('span', { class: 'mb-label', text: '엣지 독 사용' }),
+      master,
+    ]),
+    el('div', { class: `mb-row notch-row${dock.enabled ? '' : ' is-off'}` }, [
+      el('span', { class: 'mb-label' }, [
+        el('b', { text: '자동 숨김' }),
+        el('i', { class: 'notch-hint', text: '끄면 화면에 늘 떠 있습니다(폭 72px).' }),
+      ]),
+      autoHide,
+    ]),
+    el('h4', { class: 'mb-subtitle', text: '위치' }),
+    sideRow,
+    el('h4', { class: 'mb-subtitle', text: '보일 링' }),
+    ...ringRows,
   ]);
 }
 
@@ -3158,6 +3255,7 @@ function menuNotchTab(render) {
     parts.push(notchRotationSection(render));
     parts.push(notchPillSection());
     parts.push(notchWidgetSection(render));
+    parts.push(edgeDockSection(render));
     parts.push(calendarFilterSection());
     if (!searching) return parts;
   }
@@ -4821,6 +4919,8 @@ if (TAURI && window.__TAURI__.event) {
     }
     window.__TAURI__.core.invoke('set_notch_hover', { enabled: getNotchSettings().hoverOpen })
       .catch((error) => console.warn('[TIP] notch hover:', error));
+    // v1.41.0 — 엣지 독(베젤 물방울) 값도 저장값 그대로 Rust 에 밀어 준다.
+    syncEdgeDock();
     window.__TAURI__.core.invoke('set_search_shortcut', { accelerator: getSearchShortcut() })
       .catch((error) => console.warn('[TIP] search shortcut:', error));
     // v1.30.0 — 원형 퀵 런처 단축키도 저장값으로 등록한다(기본 ⌃⇧Space).

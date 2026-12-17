@@ -49,6 +49,8 @@ import {
   timerState, remainingSeconds, startTimer, toggleTimer, resetTimer, extendTimer,
   formatClock, describeSeconds, TIMER_PRESETS, tickTimer, alertTimerDone,
 } from './timer-store.js';
+// v1.41.0 — 아이콘 아래로 이어지는 오목 필렛(물방울) 도형.
+import { islandBubblePath } from './bubble-geom.js';
 // v1.22.0 — 녹음 상태(Rust 가 주인)를 알약·반원·펼친 패널에 같이 보여 준다.
 import {
   voiceState, voiceStop, voicePause, voiceResume, subscribeVoice, voiceActive,
@@ -270,6 +272,9 @@ function dialOffset() {
 /** 지금 화면이 바라는 판 높이 — 인라인 모듈은 고정, 반원은 고정, 전체 보기·달력은 내용 높이. */
 function sheetTargetHeight() {
   if (inlineModule) return INLINE_H;
+  // v1.41.0 — 물방울 카드가 열려 있으면 판은 아이콘 줄만 남는다(카드는 판 밖에 매달린다).
+  //  달력·일정 폼은 카드와 같이 열리지 않으므로 이 분기와 엇갈리지 않는다.
+  if (islandKind && !calView.open && !calForm.open) return islandSheetHeight();
   if (view === 'simple' && !calView.open) return dialHeight();
   const floor = calView.open && calView.mode === 'month' ? CAL_MONTH_MIN_H : 0;
   return Math.max(dialHeight(), floor, Math.min(600, panelContentHeight() || 0));
@@ -286,15 +291,17 @@ function fitPanel({ now = false } = {}) {
     if (!expanded) return;
     const height = sheetTargetHeight();
     if (!height) return;
+    // v1.41.0 — 물방울 카드는 판 밖에 있으므로 창 높이에 카드 높이를 더한다(판은 그만큼 줄어 있다).
+    const windowHeight = Math.min(600, height + islandBubbleHeight());
     const before = parseFloat(sheetEl.style.height) || height;
     sheetEl.style.height = `${height}px`;
-    if (!TAURI || Math.abs(height - fitSent) < 8) return;
+    if (!TAURI || Math.abs(windowHeight - fitSent) < 8) return;
     clearTimeout(shrinkTimer);
     const send = () => {
-      fitSent = height;
-      invoke('notch_resize', { height }).catch(() => {});
+      fitSent = windowHeight;
+      invoke('notch_resize', { height: windowHeight }).catch(() => {});
     };
-    if (height < before - 1 && !reducedMotion()) shrinkTimer = setTimeout(send, 280);
+    if (windowHeight < before - 1 && !reducedMotion()) shrinkTimer = setTimeout(send, 280);
     else send();
   };
   if (now) run();
@@ -356,6 +363,8 @@ function setExpanded(next, { animate = true } = {}) {
   } else {
     // v1.17.0 — 다시 열면 달력이 아니라 시작 화면으로 연다.
     if (inlineModule) teardownInline();   // v1.38.0 — 인라인 모듈 화면도 함께 내린다
+    // v1.41.0 — 물방울 카드도 함께 내린다(닫힌 알약에 카드가 남지 않게).
+    if (islandKind) closeIslandBubble();
     if (calView.open) closeCalendarView({ restore: false });
     invoke('notch_collapse').catch(() => {});
     stopWidgets();
@@ -387,6 +396,8 @@ function setView(next, { focus = true } = {}) {
 
 function applyView() {
   const simple = view === 'simple' && !calView.open;
+  // v1.41.0 — 반원으로 돌아가면 물방울 카드도 닫는다(카드는 전체 보기의 아이콘 줄에 붙어 있다).
+  if (simple && islandKind) closeIslandBubble();
   notchEl.classList.toggle('is-simple', simple);
   notchEl.classList.toggle('is-full', !simple);
   // 보이지 않는 화면은 Tab 순서와 스크린 리더에서 뺀다.
@@ -563,6 +574,8 @@ function renderWidgets() {
   // v1.13.0 — 달력 보기가 열려 있으면 위젯 목록은 그 아래에 두고 숨긴다.
   widgetsEl.hidden = calView.open ? true : count === 0;
   renderedSignature = settingsSignature();
+  // v1.41.0 — 판 머리의 아이콘 줄도 같은 설정(켜 둔 위젯)으로 다시 그린다.
+  renderIslandRail();
   // 반원의 위젯 상태(달력·미디어·타이머·보관함·녹음 표시 여부)도 같이 맞춘다.
   paintRecordingCard();
   paintDialSides();
@@ -1276,6 +1289,8 @@ async function openCalendarForm(date = null) {
   }
   const dom = calFormDom();
   if (!dom.form) return;
+  // v1.41.0 — 일정 추가 폼도 물방울 카드와 같이 열리지 않는다.
+  if (islandKind) closeIslandBubble();
 
   const base = date ? midnight(date) : new Date();
   if (!date) {
@@ -1381,6 +1396,8 @@ function openCalendarView() {
   }
   const dom = calDom();
   if (!dom.view) return;
+  // v1.41.0 — 물방울 카드와 달력은 같이 열리지 않는다(판이 줄어 있어 달력이 눌리는 일이 없게).
+  if (islandKind) closeIslandBubble();
   if (!calView.open) calReturnTo = view;
   if (!expanded) {
     openedWithKeys = true;
@@ -3374,6 +3391,11 @@ window.addEventListener('keydown', (event) => {
       closeCalendarView();
       return;
     }
+    // v1.41.0 — 물방울 카드가 열려 있으면 카드부터 닫는다.
+    if (islandKind) {
+      closeIslandBubble();
+      return;
+    }
     setExpanded(false);
   }
 });
@@ -3511,6 +3533,422 @@ if (TAURI && window.__TAURI__.event) {
     shelfItems = items;
     renderShelf();
   });
+}
+
+/* ===================== v1.41.0 — B안: 노치 물방울 =====================
+ *
+ * 전체 보기(.panel) 맨 위에 아이콘 줄(.island-rail)을 두고, 아이콘에 마우스를 올리거나 누르면
+ * 그 아래로 **오목 필렛이 적용된 물방울 카드**가 이어져 내려온다(딱딱한 사각 드롭 대신).
+ *
+ *   · 카드(#island-bubble)는 판(.notch-sheet) **밖**에 있다 — 판 안에 두면 물방울 곡선 밖
+ *     모서리에 판 배경이 비쳐 물방울이 사라진다. 판이 줄어들고 그 아래에 카드가 매달린다.
+ *   · 판 높이 = 칩 줄만, 창 높이 = 판 + 카드. 창 높이는 기존 notch_resize 경로 그대로 알린다.
+ *   · 카드를 열면 위젯·머리·안내를 숨긴다(카드에 집중). ESC·같은 아이콘 다시 누르기·바깥으로 나가기로 닫는다.
+ *   · 기존 기능(인라인 모듈 v1.38.0·다른 앱 클릭 접힘 v1.38.1·달력·타이머 카드)은 손대지 않는다.
+ * ==================================================================== */
+
+const islandRailEl = document.getElementById('island-rail');
+const islandBubbleEl = document.getElementById('island-bubble');
+const ibShapeEl = document.getElementById('ib-shape');
+const ibPathEl = document.getElementById('ib-path');
+const ibBodyEl = document.getElementById('ib-body');
+
+const ISLAND_CHIP_ICONS = {
+  timer: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 10v3.6l2.2 1.4"/><path d="M9.5 3h5"/></svg>',
+  media: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V6.5l10-2V16"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg>',
+  calendar: CAL_ICON,
+  shelf: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7.5A2 2 0 0 1 5.5 5.5h1.8l1.8 2.2H15a2 2 0 0 1 2 2v6.8a2 2 0 0 1-2 2H5.5a2 2 0 0 1-2-2z"/><path d="M19 8.5v7.8a2 2 0 0 1-2 2H8"/></svg>',
+  settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
+};
+
+let islandKind = null;        // 열린 카드의 종류('timer'|'media'|'calendar'|'shelf')
+let islandHoverTimer = null;
+let islandLeaveTimer = null;
+let islandHoverBlockedUntil = 0;   // 방금 닫은 직후 호버로 곧바로 다시 열리는 것을 막는다
+let islandPinned = false;     // 아이콘을 눌러 연 카드 — 마우스가 떠나도 남는다
+let islandCalendar = null;    // 달력 카드의 오늘 일정(불러온 값)
+let islandCalendarBusy = false;
+
+/** 지금 켜 둔 위젯만 아이콘으로 — 설정을 끄면 줄에서도 빠진다. 마지막은 항상 환경설정. */
+function islandChips() {
+  const { widgets } = getNotchSettings();
+  const list = [
+    { id: 'timer', label: '타이머', on: widgets.timer },
+    { id: 'media', label: '음악', on: widgets.media },
+    { id: 'calendar', label: '달력', on: widgets.calendar },
+    { id: 'shelf', label: '보관함', on: widgets.shelf },
+  ].filter((chip) => chip.on);
+  list.push({ id: 'settings', label: '설정', on: true });
+  return list;
+}
+
+function renderIslandRail() {
+  if (!islandRailEl) return;
+  const chips = islandChips();
+  const ids = chips.map((chip) => chip.id).join(',');
+  // 같은 구성이면 DOM 을 갈아 치우지 않는다 — 커서 밑에서 노드가 바뀌면 mouseover 가 다시 와
+  // 방금 닫은 카드가 흔들리지 않게 다시 열렸다(v1.41.0).
+  const same = islandRailEl.dataset.chips === ids && islandRailEl.children.length === chips.length;
+  if (same) {
+    [...islandRailEl.children].forEach((button) => {
+      const on = button.dataset.chip === islandKind;
+      button.classList.toggle('is-on', on);
+      button.setAttribute('aria-pressed', String(on));
+    });
+    return;
+  }
+  islandRailEl.dataset.chips = ids;
+  islandRailEl.replaceChildren(...chips.map(({ id, label }) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = `ib-chip${islandKind === id ? ' is-on' : ''}`;
+    button.dataset.chip = id;
+    button.setAttribute('aria-pressed', String(islandKind === id));
+    button.setAttribute('aria-label', id === 'settings' ? 'TIP 환경설정 열기' : `${label} 열기`);
+    const icon = document.createElement('span');
+    icon.className = 'ib-chip-icon';
+    icon.setAttribute('aria-hidden', 'true');
+    icon.innerHTML = ISLAND_CHIP_ICONS[id] || '';
+    const text = document.createElement('span');
+    text.className = 'ib-chip-text';
+    text.textContent = label;
+    button.append(icon, text);
+    return button;
+  }));
+}
+
+function ibButton(label, onClick, primary = false) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = primary ? 'ib-btn primary' : 'ib-btn';
+  button.textContent = label;
+  button.addEventListener('click', (event) => {
+    event.stopPropagation();
+    onClick();
+  });
+  return button;
+}
+
+function ibHead(title) {
+  const head = document.createElement('div');
+  head.className = 'ib-head';
+  const name = document.createElement('b');
+  name.className = 'ib-title';
+  name.textContent = title;
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'ib-close';
+  close.setAttribute('aria-label', '닫기');
+  close.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+  close.addEventListener('click', (event) => {
+    event.stopPropagation();
+    closeIslandBubble();
+  });
+  head.append(name, close);
+  return head;
+}
+
+/** 아이콘 아래 카드의 내용 — 위젯 카드들과 같은 값을 쓰되, 좁은 카드에 맞게 다시 그린다. */
+function islandBubbleContent(kind) {
+  const parts = [];
+  if (kind === 'timer') {
+    const state = timerState();
+    parts.push(ibHead('타이머'));
+    const clockEl = document.createElement('b');
+    clockEl.className = 'ib-clock';
+    clockEl.textContent = state.status === 'idle' ? '멈춤' : formatClock(remainingSeconds(state));
+    const stateText = document.createElement('span');
+    stateText.className = 'ib-sub';
+    stateText.textContent = state.status === 'running'
+      ? `집중 중 · ${formatClock(state.duration)}`
+      : state.status === 'paused' ? '멈춰 있음' : state.status === 'done' ? '끝났습니다' : '돌고 있지 않습니다';
+    const row = document.createElement('div');
+    row.className = 'ib-row';
+    const running = state.status === 'running' || state.status === 'paused';
+    if (running) {
+      row.append(
+        ibButton(state.status === 'running' ? '일시정지' : '계속', () => {
+          toggleTimer();
+          renderIslandBubble();
+        }, true),
+        ibButton('초기화', () => {
+          resetTimer();
+          renderIslandBubble();
+        }),
+      );
+    } else {
+      TIMER_PRESETS.forEach((minutes) => {
+        row.append(ibButton(`${minutes}분`, () => {
+          startTimer(minutes * 60);
+          renderIslandBubble();
+        }, minutes === 25));
+      });
+    }
+    parts.push(clockEl, stateText, row);
+    return parts;
+  }
+
+  if (kind === 'media') {
+    parts.push(ibHead('지금 재생 중'));
+    const title = document.createElement('b');
+    title.className = 'ib-media-title';
+    title.textContent = (mediaState && mediaState.title) || '재생 중인 곡 없음';
+    const artist = document.createElement('span');
+    artist.className = 'ib-sub';
+    artist.textContent = (mediaState && mediaState.artist) || 'Apple Music, Spotify';
+    const row = document.createElement('div');
+    row.className = 'ib-row';
+    if (!mediaState) row.dataset.state = 'idle';
+    row.append(
+      ibButton('이전', () => mediaCommand('previous')),
+      ibButton(mediaState && mediaState.playing ? '일시정지' : '재생', () => mediaCommand('playpause'), true),
+      ibButton('다음', () => mediaCommand('next')),
+    );
+    parts.push(title, artist, row);
+    return parts;
+  }
+
+  if (kind === 'calendar') {
+    parts.push(ibHead('오늘 일정'));
+    const list = document.createElement('ul');
+    list.className = 'ib-list';
+    if (!islandCalendar) {
+      const empty = document.createElement('li');
+      empty.className = 'ib-empty';
+      empty.textContent = '일정을 불러오는 중…';
+      list.append(empty);
+      loadIslandCalendar();
+    } else if (!islandCalendar.length) {
+      const empty = document.createElement('li');
+      empty.className = 'ib-empty';
+      empty.textContent = '오늘은 일정이 없습니다';
+      list.append(empty);
+    } else {
+      islandCalendar.slice(0, 4).forEach((event) => {
+        const item = document.createElement('li');
+        item.className = 'ib-item';
+        const when = document.createElement('b');
+        when.textContent = event.allDay ? '종일' : clock(startMs(event));
+        const what = document.createElement('span');
+        what.textContent = event.title || '제목 없음';
+        item.append(when, what);
+        list.append(item);
+      });
+    }
+    const row = document.createElement('div');
+    row.className = 'ib-row';
+    row.append(ibButton('달력 열기', () => {
+      closeIslandBubble();
+      openCalendarView();
+    }, true));
+    parts.push(list, row);
+    return parts;
+  }
+
+  parts.push(ibHead('임시 보관함'));
+  const list = document.createElement('ul');
+  list.className = 'ib-list';
+  if (!shelfItems.length) {
+    const empty = document.createElement('li');
+    empty.className = 'ib-empty';
+    empty.textContent = '담아 둔 파일이 없습니다';
+    list.append(empty);
+  } else {
+    shelfItems.slice(0, 4).forEach((item) => {
+      const row = document.createElement('li');
+      row.className = 'ib-item';
+      const name = document.createElement('span');
+      name.className = 'ib-name';
+      name.textContent = item.name;
+      const size = document.createElement('b');
+      size.textContent = shelfSizeText(item.size);
+      row.append(name, size);
+      list.append(row);
+    });
+  }
+  const row = document.createElement('div');
+  row.className = 'ib-row';
+  row.append(ibButton(shelfItems.length ? `${shelfItems.length}개 모두 보기` : '보관함 위젯 열기', () => {
+    closeIslandBubble();
+  }, true));
+  parts.push(list, row);
+  return parts;
+}
+
+async function loadIslandCalendar() {
+  if (!TAURI || islandCalendarBusy) return;
+  islandCalendarBusy = true;
+  try {
+    const start = midnight(new Date());
+    const end = addDays(start, 1);
+    const ids = selectedCalendarIds();
+    const events = await invoke('calendar_events', {
+      startMs: start.getTime(),
+      endMs: end.getTime(),
+      calendarIds: ids === null ? null : ids,
+    });
+    islandCalendar = (Array.isArray(events) ? events : []).map(normalizeEvent).filter(Boolean);
+  } catch (error) {
+    islandCalendar = [];
+    console.warn('[TIP island bubble] calendar:', error);
+  } finally {
+    islandCalendarBusy = false;
+    if (islandKind === 'calendar') renderIslandBubble();
+  }
+}
+
+/** 음악 제어 — 기존 카드와 같은 커맨드를 쓴다. 끝나면 카드를 다시 그린다. */
+function mediaCommand(action) {
+  invoke('media_control', { action })
+    .then(() => setTimeout(() => { refreshMedia(); renderIslandBubble(); }, 350))
+    .catch((error) => {
+      console.warn('[TIP island bubble] media:', error);
+      if (isPermissionError(error)) toast('음악 앱 자동화 권한이 필요합니다');
+    });
+}
+
+/** 카드 내용을 그린다 — 열려 있지 않으면 아무것도 하지 않는다. */
+function renderIslandBubble() {
+  if (!islandKind || !ibBodyEl) return;
+  ibBodyEl.replaceChildren(...islandBubbleContent(islandKind));
+  paintIslandShape();
+  fitPanel({ now: true });
+}
+
+/**
+ * 카드의 물방울 도형을 그린다.
+ *   · 카드 폭은 320px 고정(글자는 keep-all 로 접는다).
+ *   · x 는 아이콘 가운데에 맞추되 창 밖으로 나가지 않게 자른다.
+ *   · 도형의 위쪽 변(y=0)은 판의 아래 모서리와 같은 자리라 이어 붙은 것처럼 보인다.
+ */
+function paintIslandShape() {
+  if (!islandKind || !islandBubbleEl) return;
+  const width = Math.max(320, Math.round(window.innerWidth || 640));
+  const chip = islandRailEl ? islandRailEl.querySelector(`.ib-chip[data-chip="${islandKind}"]`) : null;
+  const chipRect = chip ? chip.getBoundingClientRect() : null;  const bubbleW = Math.min(320, width - 16);
+  let bubbleX = chipRect ? Math.round(chipRect.left + chipRect.width / 2 - bubbleW / 2) : Math.round((width - bubbleW) / 2);
+  bubbleX = Math.max(8, Math.min(width - bubbleW - 8, bubbleX));
+  const bubbleH = Math.max(60, Math.round(ibBodyEl.scrollHeight));
+
+  islandBubbleEl.style.setProperty('--ib-x', `${bubbleX}px`);
+  islandBubbleEl.style.setProperty('--ib-w', `${bubbleW}px`);
+  islandBubbleEl.style.setProperty('--ib-h', `${bubbleH}px`);
+  ibShapeEl.setAttribute('viewBox', `0 0 ${width} ${bubbleH}`);
+  ibPathEl.setAttribute('d', islandBubblePath({
+    width,
+    bubbleX,
+    bubbleW,
+    bubbleH,
+    fillet: 18,
+    radius: 16,
+  }));
+}
+
+function openIslandBubble(kind, { pin = false } = {}) {
+  if (!kind || !islandBubbleEl) return;
+  clearTimeout(islandHoverTimer);
+  clearTimeout(islandLeaveTimer);
+  // 달력·일정 폼이 열려 있으면 먼저 닫는다 — 판이 줄어 그 화면이 눌리지 않게.
+  if (calView.open) closeCalendarView({ restore: false });
+  if (calForm.open) closeCalendarForm();
+  islandKind = kind;
+  islandPinned = pin || islandPinned;
+  if (kind === 'calendar') islandCalendar = null;
+  notchEl.classList.add('is-bubble');
+  islandBubbleEl.hidden = false;
+  renderIslandRail();
+  renderIslandBubble();
+}
+
+function closeIslandBubble() {
+  if (!islandKind) return;
+  clearTimeout(islandHoverTimer);
+  clearTimeout(islandLeaveTimer);
+  islandKind = null;
+  islandPinned = false;
+  islandCalendar = null;
+  islandHoverBlockedUntil = Date.now() + 450;
+  notchEl.classList.remove('is-bubble');
+  if (islandBubbleEl) islandBubbleEl.hidden = true;
+  renderIslandRail();
+  fitPanel({ now: true });
+}
+
+/** 카드가 열린 상태에서 판이 차지해야 할 높이 — 머리(아이콘 줄)만 남는다. */
+function islandSheetHeight() {
+  const style = getComputedStyle(panelEl);
+  const padTop = parseFloat(style.paddingTop) || 0;
+  const padBottom = parseFloat(style.paddingBottom) || 0;
+  const head = panelEl.querySelector('.panel-head');
+  const headH = head ? head.getBoundingClientRect().height : 30;
+  return Math.ceil(padTop + padBottom + headH + 2);
+}
+
+function islandBubbleHeight() {
+  if (!islandKind || !islandBubbleEl || islandBubbleEl.hidden) return 0;
+  return Math.ceil(islandBubbleEl.getBoundingClientRect().height);
+}
+
+/* 아이콘 줄 — 마우스를 올리면 220ms 뒤에 열리고, 떠나면 260ms 뒤에 닫힌다(누르면 고정). */
+if (islandRailEl) {
+  islandRailEl.addEventListener('click', (event) => {
+    const chip = event.target.closest('.ib-chip');
+    if (!chip) return;
+    const kind = chip.dataset.chip;
+    if (kind === 'settings') {
+      invoke('open_main', { module: null, settings: true }).catch(() => {});
+      setExpanded(false);
+      return;
+    }
+    if (islandKind === kind && islandPinned) {
+      closeIslandBubble();
+      return;
+    }
+    openIslandBubble(kind, { pin: true });
+  });
+
+  islandRailEl.addEventListener('mouseover', (event) => {
+    const chip = event.target.closest('.ib-chip');
+    if (!chip) return;
+    if (Date.now() < islandHoverBlockedUntil) return;
+    const kind = chip.dataset.chip;
+    if (kind === 'settings' || kind === islandKind) {
+      clearTimeout(islandLeaveTimer);
+      return;
+    }
+    clearTimeout(islandHoverTimer);
+    islandHoverTimer = setTimeout(() => openIslandBubble(kind), 220);
+  });
+
+  islandRailEl.addEventListener('mouseleave', () => {
+    clearTimeout(islandHoverTimer);
+    if (islandPinned) return;
+    clearTimeout(islandLeaveTimer);
+    islandLeaveTimer = setTimeout(() => closeIslandBubble(), 260);
+  });
+}
+
+if (islandBubbleEl) {
+  islandBubbleEl.addEventListener('mouseenter', () => clearTimeout(islandLeaveTimer));
+  islandBubbleEl.addEventListener('mouseleave', () => {
+    if (islandPinned) return;
+    clearTimeout(islandLeaveTimer);
+    islandLeaveTimer = setTimeout(() => closeIslandBubble(), 260);
+  });
+
+  // 글꼴·줄바꿈으로 카드 높이가 바뀌면 도형과 창 높이를 다시 맞춘다(모자라 잘리는 일 방지).
+  if (typeof ResizeObserver === 'function' && ibBodyEl) {
+    let lastHeight = 0;
+    const observer = new ResizeObserver(() => {
+      if (!islandKind) return;
+      const height = Math.round(ibBodyEl.scrollHeight);
+      if (Math.abs(height - lastHeight) < 1) return;
+      lastHeight = height;
+      paintIslandShape();
+      fitPanel({ now: true });
+    });
+    observer.observe(ibBodyEl);
+  }
 }
 
 /* ------------------------------ 설정 다시 읽기 ------------------------------ */

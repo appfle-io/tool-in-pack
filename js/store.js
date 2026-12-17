@@ -314,6 +314,8 @@ export function syncStore() {
   // v1.12.2 — 노치 위젯 설정 캐시도 버린다. 이걸 빼먹어서 환경설정에서 위젯을 꺼도
   // 노치 창은 예전 목록을 그대로 그리고 있었다(모듈 실행이 사라지지 않던 원인).
   notchCache = null;
+  // v1.41.0 — 엣지 독 설정도 같은 이유로 함께 버린다(위치를 바꿔도 옛 자리에 남던 문제).
+  edgeDockCache = null;
 }
 
 /* 메뉴 막대에 표시 — Mac 앱의 트레이 아이콘을 보일지. 기본값 ON. (v1.10.0) */
@@ -481,6 +483,97 @@ export function setNotchPillActivity(on) {
   writeNotch({ ...current, pillActivity: !!on });
 }
 
+/* 엣지 독 — 화면 베젤에 붙는 물방울 독(v1.41.0). macOS 앱 전용.
+   값: { enabled, side: 'right'|'left', autoHide, rings: { cpu, ram, disk, battery } }
+   · enabled  기본 ON — 이 기능을 달라고 해서 만든 판이라, 업데이트하면 바로 오른쪽 베젤에 붙는다.
+   · side     'right'(오른쪽, 기본) | 'left'(왼쪽). 왼쪽이면 카드가 오른쪽으로 뻗는다.
+   · autoHide 기본 ON — 평소에는 베젤에 붙은 얇은 기둥만 두고, 끄면 늘 보인다.
+              (기둥은 폭 72px 이라 늘 떠 있어도 화면을 거의 가리지 않는다.)
+   · rings    어떤 링을 보일지. 배터리는 배터리가 있는 맥에서만 값이 오므로 없으면 숨긴다. */
+
+const EDGE_DOCK_KEY = 'tip.edgeDock.v1';
+
+export const EDGE_DOCK_SIDES = ['right', 'left'];
+export const EDGE_DOCK_RINGS = [
+  { id: 'cpu', label: 'CPU' },
+  { id: 'ram', label: '메모리' },
+  { id: 'disk', label: '저장 공간' },
+  { id: 'battery', label: '배터리' },
+];
+
+const EDGE_DOCK_DEFAULTS = {
+  enabled: true,
+  side: 'right',
+  autoHide: true,
+  rings: { cpu: true, ram: true, disk: true, battery: true },
+};
+
+let edgeDockCache = null;
+
+export function getEdgeDockSettings() {
+  if (edgeDockCache) return edgeDockCache;
+  let parsed = null;
+  try {
+    parsed = JSON.parse(localStorage.getItem(EDGE_DOCK_KEY) || 'null');
+  } catch {
+    parsed = null;
+  }
+  const saved = parsed && typeof parsed === 'object' ? parsed : {};
+  const rings = {};
+  EDGE_DOCK_RINGS.forEach(({ id }) => {
+    const value = saved.rings ? saved.rings[id] : undefined;
+    rings[id] = typeof value === 'boolean' ? value : EDGE_DOCK_DEFAULTS.rings[id];
+  });
+  edgeDockCache = {
+    enabled: typeof saved.enabled === 'boolean' ? saved.enabled : EDGE_DOCK_DEFAULTS.enabled,
+    side: EDGE_DOCK_SIDES.includes(saved.side) ? saved.side : EDGE_DOCK_DEFAULTS.side,
+    autoHide: typeof saved.autoHide === 'boolean' ? saved.autoHide : EDGE_DOCK_DEFAULTS.autoHide,
+    rings,
+  };
+  return edgeDockCache;
+}
+
+/** 엣지 독 창에 '설정이 바뀌었다'고 알린다 — 그 창은 다시 읽어 기둥·카드를 새로 그린다. */
+function notifyEdgeDock() {
+  try {
+    const tauri = window.__TAURI__;
+    if (!tauri || !tauri.event || typeof tauri.event.emitTo !== 'function') return;
+    Promise.resolve()
+      .then(() => tauri.event.emitTo('edge-dock', 'tip://edge-dock-refresh', null))
+      .catch(() => { /* 못 알려도 값은 저장됐다 */ });
+  } catch { /* Tauri 가 아니면 알릴 창도 없다 */ }
+}
+
+function writeEdgeDock(next) {
+  edgeDockCache = next;
+  try {
+    localStorage.setItem(EDGE_DOCK_KEY, JSON.stringify(next));
+  } catch { /* 저장하지 못하면 이번 실행에만 적용된다 */ }
+  notifyEdgeDock();
+}
+
+export function setEdgeDockEnabled(on) {
+  const current = getEdgeDockSettings();
+  writeEdgeDock({ ...current, enabled: !!on });
+}
+
+export function setEdgeDockSide(side) {
+  if (!EDGE_DOCK_SIDES.includes(side)) return;
+  const current = getEdgeDockSettings();
+  writeEdgeDock({ ...current, side });
+}
+
+export function setEdgeDockAutoHide(on) {
+  const current = getEdgeDockSettings();
+  writeEdgeDock({ ...current, autoHide: !!on });
+}
+
+export function setEdgeDockRing(id, on) {
+  if (!EDGE_DOCK_RINGS.some((ring) => ring.id === id)) return;
+  const current = getEdgeDockSettings();
+  writeEdgeDock({ ...current, rings: { ...current.rings, [id]: !!on } });
+}
+
 /* 전역 빠른 실행 검색 단축키 — macOS 앱이 이 값을 그대로 등록한다. (v1.12.0)
    표기: 'Alt+Space' · 'CmdOrCtrl+Shift+K' 같은 Tauri accelerator 문자열. */
 
@@ -507,10 +600,11 @@ export function setSearchShortcut(accelerator) {
 /* 다른 탭·창에서 설정을 바꾸면 이 창도 새 값을 읽는다. */
 try {
   window.addEventListener('storage', (event) => {
-    if (!event.key || event.key === KEY || event.key === ORDER_KEY || event.key === CATEGORY_ORDER_KEY || event.key === RADIAL_ORDER_KEY || event.key === MENUBAR_KEY || event.key === RADIAL_MODE_KEY || event.key === QUICKBAR_OPACITY_KEY || event.key === NOTCH_KEY) {
+    if (!event.key || event.key === KEY || event.key === ORDER_KEY || event.key === CATEGORY_ORDER_KEY || event.key === RADIAL_ORDER_KEY || event.key === MENUBAR_KEY || event.key === RADIAL_MODE_KEY || event.key === QUICKBAR_OPACITY_KEY || event.key === NOTCH_KEY || event.key === EDGE_DOCK_KEY) {
       cache = null;
       orderCache = null;
       notchCache = null;
+      edgeDockCache = null;
     }
   });
 } catch { /* window 가 없는 환경 */ }

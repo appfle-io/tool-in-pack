@@ -415,6 +415,37 @@ pub fn place_rect(win: &tauri::WebviewWindow, x: f64, top: f64, width: f64, heig
     true
 }
 
+/* ------------------------------ 엣지 독 (v1.41.0) ------------------------------ */
+
+/// 엣지 독 창을 NSPanel 로 만든다 — 베젤에 붙은 채 다른 앱 위에 뜨고, 클릭해도 포커스를 뺏지 않는다.
+#[cfg(target_os = "macos")]
+pub fn pin_edge(win: &tauri::WebviewWindow) -> bool {
+    if !configure_panel(win) {
+        return false;
+    }
+    order_front_level(win, EDGE_WINDOW_LEVEL)
+}
+
+/// 엣지 독 창을 앞으로 — 메뉴 막대 위, 노치 아래.
+#[cfg(target_os = "macos")]
+pub fn order_front_edge(win: &tauri::WebviewWindow) -> bool {
+    order_front_level(win, EDGE_WINDOW_LEVEL)
+}
+
+/// 엣지 독 창을 화면 베젤에 세로 가운데로 붙인다 — left 면 왼쪽 끝, 아니면 오른쪽 끝.
+/// 주 화면 기준이고, 화면보다 큰 값은 화면 안으로 자른다.
+#[cfg(target_os = "macos")]
+pub fn place_edge(win: &tauri::WebviewWindow, left: bool, width: f64, height: f64) -> bool {
+    let Some((frame_x, _frame_y, frame_w, frame_h)) = main_screen_frame() else {
+        return false;
+    };
+    let width = width.clamp(48.0, frame_w);
+    let height = height.clamp(120.0, frame_h - 8.0);
+    let x = if left { frame_x } else { frame_x + frame_w - width };
+    let top = ((frame_h - height) / 2.0).max(0.0);
+    place_rect(win, x, top, width, height)
+}
+
 /// 창의 지금 프레임(AppKit: 원점·크기) — 커서가 원 밖으로 나갔는지 볼 때.
 #[cfg(target_os = "macos")]
 pub fn window_frame(win: &tauri::WebviewWindow) -> Option<(f64, f64, f64, f64)> {
@@ -632,6 +663,21 @@ pub fn main_screen_frame() -> Option<(f64, f64, f64, f64)> {
 
 #[cfg(not(target_os = "macos"))]
 pub fn place_rect(_win: &tauri::WebviewWindow, _x: f64, _top: f64, _width: f64, _height: f64) -> bool {
+    false
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn pin_edge(_win: &tauri::WebviewWindow) -> bool {
+    false
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn order_front_edge(_win: &tauri::WebviewWindow) -> bool {
+    false
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn place_edge(_win: &tauri::WebviewWindow, _left: bool, _width: f64, _height: f64) -> bool {
     false
 }
 

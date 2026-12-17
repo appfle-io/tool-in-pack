@@ -10,7 +10,8 @@
     "sticky-*",
     "recorder",
     "radial",
-    "menubar-popover"
+    "menubar-popover",
+    "edge-dock"
   ],
   "permissions": [
     "core:default",
@@ -96,6 +97,9 @@
     "allow-shelf-open",
     "allow-shelf-reveal",
     "allow-set-notch-enabled",
+    "allow-edge-dock-apply",
+    "allow-edge-dock-resize",
+    "allow-edge-dock-peek",
     "allow-open-search",
     "allow-hide-search",
     "allow-open-clipboard",

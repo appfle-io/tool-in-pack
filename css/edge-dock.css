@@ -1,0 +1,337 @@
+/* TIP · 엣지 독 — 화면 베젤에 붙는 물방울 독 (v1.41.0)
+ *
+ * 창(Rust)은 투명하고, 이 판이 그 안에 기둥(.dock-strip)과 카드(.dock-bubble)를 그린다.
+ *   · 닫힌 상태 — 창은 기둥 폭(72px)만큼만 넓다. 기둥 배경은 CSS 가 그린다.
+ *   · 카드가 열리면 — 창이 카드 폭만큼 안쪽으로 넓어지고, 기둥+카드를 잇는 도형을
+ *     SVG(js/bubble-geom.js 의 한 붓 패스)가 그린다. 그때는 기둥의 CSS 배경을 끈다(이음매가 보이지 않게).
+ * 색은 노치 판과 같은 계열(짙은 반투명)을 쓰고, 라이트 테마에서는 밝은 판으로 바뀐다.
+ * 글자는 11.5px 아래로 내리지 않는다(v1.40.0 접근성 규칙).
+ */
+
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+}
+
+.dock-body {
+  font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  cursor: default;
+  /* 미리보기(브라우저에서 열었을 때)에만 배경을 깔아 준다 — Mac 창은 투명하다. */
+  --dock-fill: rgba(16, 20, 18, 0.97);
+  --dock-line: rgba(255, 255, 255, 0.10);
+  --dock-ink: #F2F2F5;
+  --dock-muted: rgba(242, 242, 245, 0.66);
+  --dock-track: rgba(255, 255, 255, 0.16);
+  --dock-strip-w: 72px;
+  --dock-strip-r: 26px;
+  --dock-bubble-w: 292px;
+}
+:root[data-theme='light'] .dock-body {
+  --dock-fill: rgba(250, 250, 250, 0.985);
+  --dock-line: rgba(0, 0, 0, 0.08);
+  --dock-ink: #1C1C1E;
+  --dock-muted: rgba(28, 28, 30, 0.62);
+  --dock-track: rgba(0, 0, 0, 0.14);
+}
+/* 브라우저 미리보기 — 창 밖을 어둡게 둬서 물방울 모양이 보이게. */
+.dock-body[data-preview='1'] {
+  background: radial-gradient(900px 700px at 80% 40%, #22332c 0%, #0d100f 72%);
+}
+
+.dock {
+  position: fixed;
+  inset: 0;
+}
+
+/* 기둥과 카드를 잇는 한 붓 도형. 내용 위에 겹치지 않게 뒤에 둔다. */
+.dock-shape {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.dock-shape path {
+  fill: var(--dock-fill);
+}
+/* 카드가 열렸을 때만 판 그림자를 도형에 건다(닫힌 기둥은 CSS 그림자). */
+.dock[data-state='open'] .dock-shape {
+  filter: drop-shadow(0 14px 34px rgba(0, 0, 0, 0.42));
+}
+
+/* ------------------------------ 기둥 ------------------------------ */
+
+.dock-strip {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: var(--dock-strip-w);
+  padding: 14px 0 12px;
+  box-sizing: border-box;
+  background: var(--dock-fill);
+  border: 1px solid var(--dock-line);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.34);
+  color: var(--dock-ink);
+}
+.dock[data-side='right'] .dock-strip {
+  right: 0;
+  border-right: 0;
+  border-radius: var(--dock-strip-r) 0 0 var(--dock-strip-r);
+}
+.dock[data-side='left'] .dock-strip {
+  left: 0;
+  border-left: 0;
+  border-radius: 0 var(--dock-strip-r) var(--dock-strip-r) 0;
+}
+/* 카드가 열리면 기둥 배경은 SVG 도형이 맡는다 — 겹쳐 그리면 이음매에 선이 보인다. */
+.dock[data-state='open'] .dock-strip {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+/* ------------------------------ 링 ------------------------------ */
+
+.ring {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 58px;
+  padding: 2px 0;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  transition: background 0.14s ease;
+}
+.ring:hover,
+.ring:focus-visible {
+  background: rgba(255, 255, 255, 0.07);
+}
+:root[data-theme='light'] .ring:hover,
+:root[data-theme='light'] .ring:focus-visible {
+  background: rgba(0, 0, 0, 0.05);
+}
+.ring:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.ring.is-on {
+  background: rgba(74, 142, 119, 0.18);
+}
+
+.ring-gauge {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+}
+.ring-gauge svg {
+  position: absolute;
+  inset: 0;
+  width: 48px;
+  height: 48px;
+  transform: rotate(-90deg);
+}
+.ring-track {
+  fill: none;
+  stroke: var(--dock-track);
+  stroke-width: 3;
+}
+.ring-arc {
+  fill: none;
+  stroke: var(--accent-night, #6FBF9B);
+  stroke-width: 3;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.5s ease, stroke 0.2s ease;
+}
+/* 채움 정도가 위험할 때만 색을 바꾼다 — 색만으로 알리지 않고 값(%)도 함께 보인다. */
+.ring[data-tone='warn'] .ring-arc { stroke: #E0A33E; }
+.ring[data-tone='high'] .ring-arc { stroke: #E0685F; }
+:root[data-theme='light'] .ring-arc { stroke: #2E7D5F; }
+:root[data-theme='light'] .ring[data-tone='warn'] .ring-arc { stroke: #B4700A; }
+:root[data-theme='light'] .ring[data-tone='high'] .ring-arc { stroke: #C02929; }
+
+.ring-label {
+  position: relative;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: var(--dock-ink);
+}
+.ring-value {
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--dock-muted);
+}
+.ring.is-on .ring-value { color: var(--dock-ink); }
+
+.ring-gauge-tool {
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--dock-muted);
+}
+:root[data-theme='light'] .ring-gauge-tool { background: rgba(0, 0, 0, 0.05); }
+.ring-gauge-tool svg {
+  position: static;
+  width: 18px;
+  height: 18px;
+  transform: none;
+}
+.ring-tool:hover .ring-gauge-tool { color: var(--dock-ink); }
+
+.dock-rule {
+  width: 24px;
+  height: 1px;
+  margin: 2px 0;
+  background: var(--dock-track);
+}
+
+/* ------------------------------ 카드 ------------------------------ */
+
+.dock-bubble {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: var(--dock-bubble-w);
+  max-height: calc(100% - 16px);
+  overflow: hidden;
+  box-sizing: border-box;
+  padding: 14px 16px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  color: var(--dock-ink);
+  /* 배경은 SVG 도형이 그린다 — 여기서 칠하면 물방울 모양 밖으로 색이 새어 나간다. */
+  background: transparent;
+  animation: dock-bubble-in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.dock[data-side='right'] .dock-bubble { right: var(--dock-strip-w); }
+.dock[data-side='left'] .dock-bubble { left: var(--dock-strip-w); }
+.dock-bubble[hidden] { display: none; }
+
+@keyframes dock-bubble-in {
+  from { opacity: 0; transform: translateY(-50%) scale(0.98); }
+  to { opacity: 1; transform: translateY(-50%) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dock-bubble { animation: none; }
+  .ring-arc { transition: none; }
+}
+
+.bubble-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.bubble-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+.bubble-pin {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--dock-line);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--dock-muted);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.bubble-pin svg { width: 12px; height: 12px; }
+.bubble-pin:hover { color: var(--dock-ink); }
+.bubble-pin[aria-pressed='true'] {
+  background: rgba(74, 142, 119, 0.22);
+  border-color: transparent;
+  color: var(--dock-ink);
+}
+
+.bubble-figures {
+  display: flex;
+  gap: 18px;
+  align-items: flex-end;
+}
+.bubble-figure {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.bubble-figure b {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.bubble-figure b small {
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 0.8;
+}
+.bubble-figure span {
+  font-size: 11.5px;
+  color: var(--dock-muted);
+  white-space: nowrap;
+}
+
+.bubble-note {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--dock-muted);
+  word-break: keep-all;
+}
+.bubble-note[hidden] { display: none; }
+
+.bubble-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+.bubble-tool {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--dock-line);
+  border-radius: 14px;
+  background: transparent;
+  color: var(--dock-ink);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.bubble-tool:hover { background: rgba(255, 255, 255, 0.08); }
+:root[data-theme='light'] .bubble-tool:hover { background: rgba(0, 0, 0, 0.05); }
+.bubble-tool.primary {
+  border-color: transparent;
+  background: var(--accent);
+  color: #fff;
+}
+.bubble-tool.primary:hover { background: var(--accent-strong); }
+
+/* 기둥만 보일 때는 카드가 없으므로 창 폭이 기둥 폭과 같다 — 넘치는 내용을 자른다. */
+.dock[data-state='idle'] .dock-bubble { display: none; }
