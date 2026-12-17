@@ -45,6 +45,11 @@ const RADIAL_WINDOW_LEVEL: objc2_app_kit::NSWindowLevel = 20;
 #[cfg(target_os = "macos")]
 const POPOVER_WINDOW_LEVEL: objc2_app_kit::NSWindowLevel = 26;
 
+/// 엣지 독 패널의 레벨 — 메뉴 막대(24) 위, 노치(27)·팝오버(26)와 같은 층. (v1.41.0)
+/// 화면 베젤에 붙은 채 다른 앱 창보다 위에 있어야 하지만, 메뉴 막대를 가리면 안 된다.
+#[cfg(target_os = "macos")]
+const EDGE_WINDOW_LEVEL: objc2_app_kit::NSWindowLevel = 26;
+
 /// 노치 높이를 화면에서 읽지 못했을 때 쓰는 값(노치 디스플레이의 메뉴 막대 높이).
 #[cfg(target_os = "macos")]
 const DEFAULT_NOTCH_H: f64 = 32.0;
