@@ -2846,6 +2846,7 @@ pub fn run() {
             // v1.29.0 — 회의록(화자 분리·받아 적기)·macOS 네이티브 OCR·HEIC
             voice::voice_engine_status,
             voice::voice_engine_download,
+            voice::voice_set_engine,
             voice::voice_transcribe,
             voice::voice_transcript,
             native::ocr_vision,

@@ -1,6 +1,6 @@
 /* TIP app shell — precache the app shell and bump CACHE_VERSION on each deploy. */
 
-const CACHE_VERSION = 'tip-v1.41.0';
+const CACHE_VERSION = 'tip-v1.42.0';
 const APP_SHELL = [
   './',
   './index.html',
@@ -78,6 +78,8 @@ const APP_SHELL = [
   './js/mosaic.js',
   './js/backup.js',
   './js/voice.js',
+  // v1.42.0 — 음성 인식 엔진 고르기(tinyasr 기본 · whisper.cpp 다국어). 녹음·영상 편집이 같이 쓴다.
+  './js/stt.js',
   './js/recorder.js',
   './js/postcode.js',
   './js/postcode-done.js',

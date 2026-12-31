@@ -4030,6 +4030,92 @@ check('v1.34.1 — README 버전·기능', read('README.md').includes('| v1.34.1
     && read('README.md').includes('**엣지 독** (v1.41.0)'));
 }
 
+/* ------------------------------ v1.42.0 음성 인식 엔진 선택 (tinyasr 기본 · whisper.cpp 다국어) ------------------------------ */
+{
+  const v142Video = read('mac/src-tauri/src/video.rs');
+  const v142Voice = read('mac/src-tauri/src/voice.rs');
+  const v142Cargo = read('mac/src-tauri/Cargo.toml');
+  const v142Stt = read('js/stt.js');
+  const v142VoiceModule = read('modules/voice-recorder/module.js');
+  const v142Ve = read('modules/video-editor/module.js');
+
+  // 1. tinyasr — 소스를 저장소에 넣고 path 의존(모델 1.4GB 가 있는 원본 저장소를 통째로 받지 않는다).
+  check('v1.42.0 — tinyasr 소스 벤더링(원본 커밋 표시)', exists('mac/src-tauri/tinyasr/Cargo.toml')
+    && exists('mac/src-tauri/tinyasr/src/lib.rs') && exists('mac/src-tauri/tinyasr/LICENSE')
+    && read('mac/src-tauri/tinyasr/VENDORED.md').includes('c2e03f26442ab2e4b9e14c3919a85eede2f86d84')
+    && read('mac/src-tauri/tinyasr/VENDORED.md').includes('Apache License 2.0'));
+  check('v1.42.0 — Cargo.toml 이 tinyasr(경로)·flate2 를 쓰고 Rust 1.85', v142Cargo.includes('tinyasr = { path = "tinyasr" }')
+    && v142Cargo.includes('flate2 = { version = "1", default-features = false, features = ["rust_backend"] }')
+    && /rust-version = "1\.85"/.test(v142Cargo));
+  check('v1.42.0 — tinyasr 모델 자산 주소·크기·SHA-256 고정', v142Video.includes('https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models/ko.tzf.gz')
+    && v142Video.includes('90628502ceb88b0d06f7d47a0d01f2a2c5be7ff5df940050c8a58837396a24f0')
+    && /TINYASR_MODEL_GZ_BYTES: u64 = 37_771_646/.test(v142Video) && /TINYASR_MODEL_BYTES: u64 = 42_241_406/.test(v142Video)
+    && v142Video.includes('https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models/silero_vad.onnx.gz')
+    && v142Video.includes('4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13')
+    && /TINYASR_VAD_GZ_BYTES: u64 = 1_936_861/.test(v142Video) && /TINYASR_VAD_BYTES: u64 = 2_204_103/.test(v142Video));
+  check('v1.42.0 — tinyasr 크기·해시가 다르면 저장하지 않는다', /tinyasr 모델 크기가 다릅니다/.test(v142Video)
+    && /tinyasr 모델의 해시가 다릅니다/.test(v142Video) && /silero_vad 해시가 다릅니다/.test(v142Video)
+    && /fn unpack_gzip/.test(v142Video) && /GzDecoder::new/.test(v142Video));
+  check('v1.42.0 — tinyasr 를 라이브러리로 직접 부른다(외부 실행 파일 없음)', /tinyasr::Models::load_file\(model, vad\)/.test(v142Video)
+    && /tinyasr::Transcription::new\(&models, language, tinyasr::DEFAULT_BEAM\)/.test(v142Video)
+    && /set_threads\(threads\)/.test(v142Video) && !/tinyasr-cli/.test(v142Video));
+  check('v1.42.0 — 16kHz 모노 WAV 를 읽어 단어 시각으로 구간을 만든다', /fn read_wav_pcm16/.test(v142Video)
+    && /channels != 1 \|\| bits != 16 \|\| rate != 16000/.test(v142Video)
+    && /fn push_tinyasr_piece/.test(v142Video) && /word\.join/.test(v142Video) && /first\.start/.test(v142Video));
+
+  // 2. 두 엔진 — whisper.cpp 경로는 그대로 남고, 고른 엔진만 내려받는다.
+  check('v1.42.0 — 엔진 id 정규화(빈 값은 tinyasr)', /pub\(crate\) fn stt_engine_id/.test(v142Video)
+    && /pub\(crate\) const STT_DEFAULT_ENGINE: &str = "tinyasr"/.test(v142Video)
+    && /"whisper" \| "whisper\.cpp"/.test(v142Video));
+  check('v1.42.0 — 상태가 두 엔진을 따로 알려 준다', /pub struct SttStatus/.test(v142Video)
+    && /pub tinyasr: SttEngineStatus/.test(v142Video) && /pub whisper: SttEngineStatus/.test(v142Video)
+    && /fn tinyasr_status/.test(v142Video) && /fn whisper_status/.test(v142Video));
+  check('v1.42.0 — 받기는 고른 엔진 것만(engine 인자)', /pub async fn video_whisper_download\(app: AppHandle, engine: Option<String>\)/.test(v142Video)
+    && /if id == "whisper" \{\s*download_whisper\(&app\)\.await\?;\s*\} else \{\s*download_tinyasr\(&app\)\.await\?;/.test(v142Video)
+    && /async fn download_whisper/.test(v142Video) && /async fn download_tinyasr/.test(v142Video));
+  check('v1.42.0 — whisper 경로 보존(ggml 모델·whisper-cli 옵션)', /command\s*\.arg\("-m"\)/.test(v142Video)
+    && /\.arg\("-oj"\)/.test(v142Video) && /\.arg\("--print-progress"\)/.test(v142Video)
+    && /fn transcribe_with_whisper/.test(v142Video) && /MODEL_NAME: &str = "ggml-base\.bin"/.test(v142Video));
+  check('v1.42.0 — 자막 요청이 엔진을 싣는다(기본 tinyasr, 한국어만)', /pub engine: String,/.test(v142Video)
+    && /fn transcribe_with_tinyasr/.test(v142Video)
+    && /tinyasr 는 한국어 모델만 받아 적습니다/.test(v142Video)
+    && /\{ "stage": "transcribe", "percent": 4\.0 \+ percent \* 0\.96 \}/.test(v142Video));
+
+  // 3. 회의록(voice.rs) — 고른 엔진으로 받아 적고 화자 분리(sherpa-onnx)는 그대로.
+  check('v1.42.0 — 회의록 엔진 상태에 engine·stt·tinyasr·whisper', /pub engine: String,/.test(v142Voice)
+    && /pub stt: bool,/.test(v142Voice) && /pub tinyasr: bool,/.test(v142Voice) && /pub whisper: bool,/.test(v142Voice)
+    && /fn engine_status\(app: &AppHandle, engine: &str\)/.test(v142Voice));
+  check('v1.42.0 — 녹음 뒤 자동 작업도 고른 엔진(voice_set_engine)', /pub fn voice_set_engine\(engine: String\) -> String/.test(v142Voice)
+    && /static STT_ENGINE: Mutex<String>/.test(v142Voice) && /let engine = preferred_engine\(\);/.test(v142Voice));
+  check('v1.42.0 — 받아 적기는 두 엔진 공용 stt_cues', /fn stt_cues\(app: &AppHandle, engine: &str/.test(v142Voice)
+    && /crate::video::tinyasr_cues\(/.test(v142Voice) && /let mic_cues = stt_cues\(app, engine, &mic_wav, "ko", 8\.0, 70\.0\)\?;/.test(v142Voice)
+    && /stt_cues\(app, engine, &partner_wav, "ko", 74\.0, 98\.0\)/.test(v142Voice)
+    && /"whisper\.cpp" \} else \{ "tinyasr"/.test(v142Voice));
+  check('v1.42.0 — 화자 분리(sherpa-onnx)는 그대로', /const SHERPA_ENGINE/.test(v142Voice)
+    && /fn install_sherpa/.test(v142Voice) && /fn diarize/.test(v142Voice)
+    && /crate::video::whisper_paths\(app\)/.test(v142Voice));
+  check('v1.42.0 — voice_set_engine 커맨드 등록(build.rs·lib.rs·capabilities)', appBuildRs.includes('"voice_set_engine"')
+    && lib.includes('voice::voice_set_engine') && capJson.permissions.includes('allow-voice-set-engine'));
+
+  // 4. 화면 — 두 화면이 같은 고른 값(localStorage)을 쓰고, 엔진마다 준비 상태·크기를 보여 준다.
+  check('v1.42.0 — js/stt.js 공용 선택 값', exists('js/stt.js') && v142Stt.includes("STT_ENGINE_KEY = 'tip.sttEngine.v1'")
+    && v142Stt.includes("id: 'tinyasr'") && v142Stt.includes("id: 'whisper'")
+    && v142Stt.includes('export function getSttEngine') && v142Stt.includes('export function setSttEngine')
+    && v142Stt.includes('export function syncSttEngine') && v142Stt.includes("invoke('voice_set_engine'")
+    && v142Stt.includes('export function onSttEngineChange'));
+  check('v1.42.0 — 녹음 화면 [음성 인식] 선택', v142VoiceModule.includes('id="vr-stt-engine"')
+    && v142VoiceModule.includes('setSttEngine(engineSelectEl.value)') && v142VoiceModule.includes('voiceEngineDownload(sttEngine)')
+    && v142VoiceModule.includes('voiceTranscribe(name, speakerCount, sttEngine)') && v142VoiceModule.includes('syncSttEngine(sttEngine)'));
+  check('v1.42.0 — 영상 편집 자동 자막 창 [엔진] 선택', v142Ve.includes("field('엔진', engine)")
+    && v142Ve.includes("invoke('video_whisper_download', { engine: current })")
+    && v142Ve.includes('engine: current,') && v142Ve.includes('language.disabled = koreanOnly')
+    && v142Ve.includes('function loadStt()') && v142Ve.includes("invoke('video_whisper_status')"));
+  check('v1.42.0 — js/stt.js 오프라인 프리캐시', read('sw.js').includes("'./js/stt.js'")
+    && read('sw.js').includes("'tip-v1.42.0'"));
+  check('v1.42.0 — README 버전표·기능 안내', read('README.md').includes('| v1.42.0 |')
+    && read('README.md').includes('tinyasr'));
+}
+
 /* ------------------------------ 결과 ------------------------------ */
 
 const width = String(passes.length + fails.length).length;

@@ -13,14 +13,16 @@
  * v1.24.0 — 작업하던 타임라인을 IndexedDB 에 자동 저장하고 이어서 편집한다. 프로젝트 파일
  *           (.tipproj)로 내보내고 불러온다. 자막은 복사·붙여넣기·복제와 '모든 자막에 적용',
  *           클립은 복제와 '모든 클립에 적용'을 갖는다. 끌 때 자석처럼 붙는 스냅과 ←/→ 1프레임
- *           이동도 넣었다. Mac 은 whisper.cpp 로 음성을 받아 자막을 만들고, 오버레이(PIP)와
- *           클립 줌/팬, 자막 프리셋·등장 애니메이션은 미리보기와 ffmpeg 결과가 같게 맞췄다.
+ *           이동도 넣었다. Mac 은 v1.42.0 부터 고른 음성 인식 엔진(tinyasr 한국어 기본 · whisper.cpp 다국어)으로
+ *           소리를 받아 자막을 만들고, 오버레이(PIP)와 클립 줌/팬, 자막 프리셋·등장 애니메이션은
+ *           미리보기와 ffmpeg 결과가 같게 맞췄다.
  *
  * 화면에서 쓰는 말은 짧게, 버튼은 44px 이상, 글자는 12px 이상(다른 모듈과 같은 기준).
  */
 
 import { el, icons, formatBytes } from '../../js/ui.js';
 import { josa } from '../../js/josa.js';
+import { STT_ENGINES, getSttEngine, setSttEngine, sttEngineInfo, onSttEngineChange } from '../../js/stt.js';
 import { GIFEncoder, quantize, applyPalette } from '../../vendor/gifenc/gifenc.esm.js';
 import {
   ASPECTS, RESOLUTIONS, FPS_OPTIONS, TRANSITIONS, FILTER_PRESETS, FONTS,
@@ -119,7 +121,7 @@ const module = {
       guides: null,                   // { x, y } — 드래그 중 가운데 보조선
       defaultPreset: 'basic',         // 새 자막에 쓸 프리셋
       silenceBusy: false,             // 무음 구간 찾는 중
-      whisper: null,                  // { available, model, modelSize, binary, downloadSize }
+      stt: null,                      // { defaultEngine, engines: { tinyasr, whisper }, binaryDir } (v1.42.0)
       whisperBusy: false,
       lastSavedAt: 0,
       resumeAsked: false,
@@ -2659,7 +2661,7 @@ const module = {
       });
       wrap.append(presetGrid);
 
-      // 자동 자막 — Mac 앱의 whisper.cpp 로 소리를 받아 적는다.
+      // 자동 자막 — Mac 앱의 음성 인식 엔진(tinyasr 한국어 기본 · whisper.cpp 다국어)으로 소리를 받아 적는다.
       const autoRow = el('div', { class: 've-btn-row' });
       const auto = el('button', {
         class: 've-btn',
@@ -2668,7 +2670,7 @@ const module = {
         'aria-label': '음성으로 자동 자막',
       });
       auto.addEventListener('click', () => {
-        if (!IS_MAC) { say('자동 자막은 Mac 앱에서 됩니다(whisper.cpp)'); return; }
+        if (!IS_MAC) { say('자동 자막은 Mac 앱에서 됩니다(tinyasr 한국어 · whisper.cpp 다국어)'); return; }
         whisperDialog();
       });
       autoRow.append(auto);
@@ -4890,7 +4892,7 @@ const module = {
       start.focus();
     }
 
-    /* ------------------------------ 자동 자막(whisper.cpp) ------------------------------ */
+    /* -------------------------- 자동 자막 (v1.42.0 — tinyasr 기본 · whisper.cpp 다국어) -------------------------- */
 
     const WHISPER_LANGUAGES = [
       { id: 'auto', label: '자동 감지' },
@@ -4919,13 +4921,29 @@ const module = {
         .filter(Boolean);
     }
 
+    /** 고른 엔진의 준비 상태 — state.stt.engines[id]. */
+    function sttOf(id) {
+      const engines = state.stt && state.stt.engines ? state.stt.engines : null;
+      return (engines && engines[id]) || { available: false, downloadSize: null, model: null };
+    }
+
     function whisperDialog() {
       const overlay = el('div', { class: 've-modal-overlay' });
       const dialog = el('div', { class: 've-modal ve-whisper', role: 'dialog', 'aria-modal': 'true', 'aria-label': '음성으로 자동 자막' });
-      const close = () => { overlay.remove(); document.removeEventListener('keydown', onKey, true); };
+      let stopEngine = () => {};
+      const close = () => { stopEngine(); overlay.remove(); document.removeEventListener('keydown', onKey, true); };
       const onKey = (event) => {
         if (event.key === 'Escape' && !state.whisperBusy) { event.preventDefault(); close(); }
       };
+
+      // 엔진 고르기 — 기본 tinyasr(한국어 · 가볍고 빠름) / whisper.cpp(다국어 · 한영 혼용).
+      let current = getSttEngine();
+      const engine = el('select', { class: 've-select', 'aria-label': '음성 인식 엔진' });
+      STT_ENGINES.forEach((item) => {
+        const option = el('option', { value: item.id, text: `${item.label} · ${item.note}` });
+        if (item.id === current) option.selected = true;
+        engine.append(option);
+      });
 
       const language = el('select', { class: 've-select', 'aria-label': '언어' });
       WHISPER_LANGUAGES.forEach((item) => {
@@ -4943,14 +4961,7 @@ const module = {
         scope.append(one);
       }
 
-      const ready = !!(state.whisper && state.whisper.available);
-      const sizeMb = Math.round(((state.whisper && state.whisper.downloadSize) || 150 * 1024 * 1024) / (1024 * 1024));
-      const status = el('p', {
-        class: 've-hint',
-        text: ready
-          ? `받아 적기 엔진 준비됨. ${(state.whisper && state.whisper.model) || 'ggml-base'} 모델을 Mac 안에서만 씁니다.`
-          : `처음 한 번 whisper.cpp 엔진과 한국어 모델(약 ${sizeMb}MB)을 내려받습니다. 내려받은 뒤에는 인터넷 없이도 됩니다.`,
-      });
+      const status = el('p', { class: 've-hint', text: '' });
       const bar = el('div', { class: 've-progress' }, [el('span', { style: 'width:0%' })]);
       const progressText = el('p', { class: 've-hint', text: '' });
 
@@ -4964,27 +4975,53 @@ const module = {
         }
         close();
       });
-      const download = el('button', { class: 've-btn', type: 'button', text: `엔진 받기 (약 ${sizeMb}MB)` });
-      download.hidden = ready;
+      const download = el('button', { class: 've-btn', type: 'button', text: '' });
+      const start = el('button', { class: 've-btn ve-btn-primary', type: 'button', text: '자막 만들기' });
+      actions.append(cancel, download, start);
+
+      /** 엔진에 맞춰 언어·안내·버튼을 다시 그린다. tinyasr 는 한국어 모델 하나만 안다. */
+      const paint = () => {
+        const info = sttEngineInfo(current);
+        const st = sttOf(current);
+        const ready = !!st.available;
+        const sizeMb = Math.round((st.downloadSize || info.size) / (1024 * 1024));
+        const koreanOnly = current !== 'whisper';
+        language.disabled = koreanOnly;
+        if (koreanOnly) language.value = 'ko';
+        status.textContent = ready
+          ? `받아 적기 엔진 준비됨 · ${info.label}(${info.note}). ${st.model || (koreanOnly ? 'ko.tzf' : 'ggml-base')} 모델을 Mac 안에서만 씁니다.`
+          : `처음 한 번 ${info.label} 엔진과 ${koreanOnly ? '한국어 모델' : '다국어 모델'}(약 ${sizeMb}MB)을 내려받습니다. 내려받은 뒤에는 인터넷 없이도 됩니다.`;
+        download.hidden = ready;
+        download.textContent = `엔진 받기 (약 ${sizeMb}MB)`;
+        if (!state.whisperBusy) start.disabled = !ready;
+      };
+
       download.addEventListener('click', async () => {
         download.disabled = true;
         progressText.textContent = '내려받는 중…';
         try {
-          state.whisper = await invoke('video_whisper_download');
+          state.stt = sttState(await invoke('video_whisper_download', { engine: current }));
           say('자동 자막 엔진을 준비했습니다');
           progressText.textContent = '준비되었습니다';
-          status.textContent = '받아 적기 엔진 준비됨. ggml-base 모델을 Mac 안에서만 씁니다.';
-          start.disabled = false;
+          paint();
         } catch (error) {
-          console.warn('[TIP video] whisper 다운로드', error);
+          console.warn('[TIP video] 음성 인식 엔진 다운로드', error);
           progressText.textContent = typeof error === 'string' ? error : '엔진을 내려받지 못했습니다';
         } finally {
           download.disabled = false;
         }
       });
-      const start = el('button', { class: 've-btn ve-btn-primary', type: 'button', text: '자막 만들기' });
-      start.disabled = !ready;
-      actions.append(cancel, download, start);
+
+      engine.addEventListener('change', () => {
+        current = setSttEngine(engine.value);
+        paint();
+      });
+      stopEngine = onSttEngineChange((next) => {
+        if (next === current) return;
+        current = next;
+        engine.value = next;
+        paint();
+      });
 
       const run = async () => {
         const clips = transcribeClips(scope.value);
@@ -4996,7 +5033,11 @@ const module = {
         bar.firstChild.style.width = '2%';
         try {
           const result = await invoke('video_transcribe', {
-            spec: { clips, language: language.value },
+            spec: {
+              clips,
+              language: current === 'whisper' ? language.value : 'ko',
+              engine: current,
+            },
           });
           const segments = (result && result.segments) || [];
           if (!segments.length) {
@@ -5044,6 +5085,7 @@ const module = {
           })(),
         ]),
         el('div', { class: 've-modal-body' }, [
+          field('엔진', engine),
           field('언어', language),
           field('범위', scope),
           status,
@@ -5055,16 +5097,27 @@ const module = {
       overlay.append(dialog);
       document.body.append(overlay);
       document.addEventListener('keydown', onKey, true);
+      paint();
       start.focus();
     }
 
-    async function loadWhisper() {
+    /** 상태 응답({ defaultEngine, tinyasr, whisper, binaryDir })을 화면이 쓰기 좋게 정리한다. */
+    function sttState(value) {
+      return {
+        defaultEngine: (value && value.defaultEngine) || 'tinyasr',
+        engines: { tinyasr: (value && value.tinyasr) || null, whisper: (value && value.whisper) || null },
+        binaryDir: (value && value.binaryDir) || '',
+      };
+    }
+
+    /** 두 엔진의 준비 상태를 읽는다(기본 tinyasr · 다국어 whisper.cpp). */
+    async function loadStt() {
       if (!IS_MAC) return;
       try {
-        state.whisper = await invoke('video_whisper_status');
+        state.stt = sttState(await invoke('video_whisper_status'));
       } catch (error) {
-        console.warn('[TIP video] whisper 상태', error);
-        state.whisper = { available: false, downloadSize: 150 * 1024 * 1024 };
+        console.warn('[TIP video] 음성 인식 엔진 상태', error);
+        state.stt = { engines: {} };
       }
     }
 
@@ -6269,7 +6322,7 @@ const module = {
     renderAspects();
     refreshAll();
     loadEngine();
-    loadWhisper();
+    loadStt();
     offerResume();
 
     return () => {

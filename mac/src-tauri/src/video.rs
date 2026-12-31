@@ -10,15 +10,16 @@
 //   2) 영상 내보내기 — 클립·전환(xfade)·오버레이(PIP)·줌/팬(zoompan)·자막(drawtext)·BGM(amix)·
 //      배속·색감·페이드를 한 번의 ffmpeg 실행으로 합쳐 MP4 로 저장한다. h264_videotoolbox 로 먼저
 //      시도하고, 실패하면 libx264 로 다시 한다. 진행률은 tip://video-export-progress 로 알린다.
-//   3) 자동 자막 — whisper.cpp CLI(whisper-cli)와 ggml 모델을 버튼을 누를 때만 받아(같은 방식으로
-//      SHA-256 대조·0755) 타임라인 소리를 16kHz 모노 WAV 로 뽑아 받아 적고, 구간별 자막을 돌려준다.
-//      진행률은 tip://video-whisper-progress.
+//   3) 자동 자막 — 음성 인식 엔진을 화면에서 고른다(기본 tinyasr 한국어 ≈38MB, 다국어 whisper.cpp ≈151MB,
+//      v1.42.0). 버튼을 누를 때만 받아 SHA-256 대조 뒤 저장하고, 타임라인 소리를 16kHz 모노 WAV 로 뽑아
+//      받아 적어 구간별 자막을 돌려준다. tinyasr 는 앱 안 라이브러리(tinyasr), whisper.cpp 는 CLI.
+//      진행률은 tip://video-whisper-progress. 회의록(voice.rs)도 같은 엔진·같은 자리를 쓴다.
 //   4) 파일 고르기 — macOS 의 NSOpenPanel/NSSavePanel 로 경로를 받는다. 고른 경로만 허용 목록에
 //      담아 두고, 내보내기는 그 목록에 있는 파일만 읽는다(화면이 임의 경로를 넘기지 못한다).
 //      프로젝트 파일(.tipproj)로 되살린 경로는 video_project_media 로만 목록에 들어간다.
 //
 // 보안: 앱 커맨드는 이 창(tool/main)에서만 부를 수 있다(capabilities/default.json).
-//       ffmpeg·whisper 에 넘기는 경로는 사용자가 방금 고른 파일과 앱이 만든 임시·결과 파일뿐이다.
+//       ffmpeg·whisper-cli 에 넘기는 경로는 사용자가 방금 고른 파일과 앱이 만든 임시·결과 파일뿐이다.
 
 use std::collections::HashSet;
 use std::fs;
@@ -61,25 +62,6 @@ const FFPROBE_X64: (&str, &str) = (
     "30391ba3d662a6fac1c2f7c21fdd3120422377892a090e654936a0aaedba0c53",
 );
 
-/// 자동 자막 엔진 — whisper.cpp CLI 정적 빌드(zip)와 ggml 모델.
-/// 아래 해시는 2026-11-27 에 실제로 내려받아 `sha256sum` 으로 확인한 값이다.
-///   whisper-cli: https://github.com/sjoerdteunisse/whisper.cpp/releases/tag/v1.0.0
-///   모델: https://huggingface.co/ggerganov/whisper.cpp (ggml-base.bin, 141MB)
-const WHISPER_TAG: &str = "v1.0.0";
-const WHISPER_BASE: &str = "https://github.com/sjoerdteunisse/whisper.cpp/releases/download";
-const WHISPER_ARM64: (&str, &str) = (
-    "whisper-cpp-darwin-arm64.zip",
-    "d033bd3f590cad50f39957bf86354f87b44394cb001e3f78a7b47264358103e3",
-);
-const WHISPER_X64: (&str, &str) = (
-    "whisper-cpp-darwin-x64.zip",
-    "f0f2ab6c2e92b7022ac02f0759a7a38f3ea110764e00b05a6f0d6c1dcadd571c",
-);
-const MODEL_NAME: &str = "ggml-base.bin";
-const MODEL_URL: &str = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin";
-const MODEL_SHA256: &str = "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe";
-const MODEL_BYTES: u64 = 147_951_465;
-
 /// 사용자가 고른 파일 경로 — 내보내기는 이 목록에 있는 경로만 읽는다.
 static PICKED: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
 /// 지금 내보내는 중인지 — 한 번에 하나만.
@@ -88,7 +70,7 @@ static EXPORTING: AtomicBool = AtomicBool::new(false);
 static CANCEL: AtomicBool = AtomicBool::new(false);
 /// 실행 중인 ffmpeg 의 프로세스 id — 취소할 때 죽인다.
 static RUNNING_PID: AtomicU64 = AtomicU64::new(0);
-/// 받아 적기(whisper) 취소 — ffmpeg 과 따로 둔다.
+/// 받아 적기(tinyasr·whisper) 취소 — ffmpeg 과 따로 둔다.
 static TRANSCRIBE_CANCEL: AtomicBool = AtomicBool::new(false);
 static TRANSCRIBE_PID: AtomicU64 = AtomicU64::new(0);
 static TRANSCRIBING: AtomicBool = AtomicBool::new(false);
@@ -723,18 +705,78 @@ fn has_media_extension(path: &str) -> bool {
         || AUDIO.iter().any(|ext| lower.ends_with(ext))
 }
 
-/* ------------------------------ 자동 자막 (whisper.cpp) ------------------------------ */
+/* -------------------- 자동 자막 · 받아 적기 엔진 (tinyasr · whisper.cpp) -------------------- */
 
-#[derive(Serialize)]
+/// v1.42.0 — 음성 인식 엔진 두 가지를 화면에서 고른다(기본 tinyasr). 고른 엔진만 내려받는다.
+///  · tinyasr(기본): 한국어 전용 INT4 모델. 순수 Rust 라이브러리(mac/src-tauri/tinyasr)로 앱 안에서 돈다
+///      — 외부 실행 파일이 없다.
+///      소스: https://github.com/dkaraush/tinyasr (Apache-2.0, 커밋 c2e03f26)
+///      모델: https://huggingface.co/TelegramMessenger/TinyASR
+///        ko.tzf.gz 37,771,646B (풀면 42,241,406B) · silero_vad.onnx.gz 1,936,861B (풀면 2,204,103B)
+///      아래 크기·SHA-256 은 2026-12-31 에 실제로 내려받아 `sha256sum` 으로 확인한 값이다.
+///  · whisper.cpp(다국어): 외부 실행 파일 whisper-cli(zip) + ggml-base.bin(141MB) — v1.24.0 그대로.
+pub(crate) const STT_DEFAULT_ENGINE: &str = "tinyasr";
+const TINYASR_MODEL_NAME: &str = "ko.tzf";
+const TINYASR_VAD_NAME: &str = "silero_vad.onnx";
+const TINYASR_MODEL_URL: &str =
+    "https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models/ko.tzf.gz";
+const TINYASR_MODEL_GZ_BYTES: u64 = 37_771_646;
+const TINYASR_MODEL_GZ_SHA256: &str = "90628502ceb88b0d06f7d47a0d01f2a2c5be7ff5df940050c8a58837396a24f0";
+const TINYASR_MODEL_BYTES: u64 = 42_241_406;
+const TINYASR_VAD_URL: &str =
+    "https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models/silero_vad.onnx.gz";
+const TINYASR_VAD_GZ_BYTES: u64 = 1_936_861;
+const TINYASR_VAD_GZ_SHA256: &str = "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13";
+const TINYASR_VAD_BYTES: u64 = 2_204_103;
+/// tinyasr 한국어 모델과 VAD 를 받을 때의 크기(약 38MB).
+pub(crate) const TINYASR_DOWNLOAD_BYTES: u64 = TINYASR_MODEL_GZ_BYTES + TINYASR_VAD_GZ_BYTES;
+
+/// whisper.cpp CLI 정적 빌드(zip)와 ggml 모델.
+/// 아래 해시는 2026-11-27 에 실제로 내려받아 `sha256sum` 으로 확인한 값이다.
+///   whisper-cli: https://github.com/sjoerdteunisse/whisper.cpp/releases/tag/v1.0.0
+///   모델: https://huggingface.co/ggerganov/whisper.cpp (ggml-base.bin, 141MB)
+const WHISPER_TAG: &str = "v1.0.0";
+const WHISPER_BASE: &str = "https://github.com/sjoerdteunisse/whisper.cpp/releases/download";
+const WHISPER_ARM64: (&str, &str) = (
+    "whisper-cpp-darwin-arm64.zip",
+    "d033bd3f590cad50f39957bf86354f87b44394cb001e3f78a7b47264358103e3",
+);
+const WHISPER_X64: (&str, &str) = (
+    "whisper-cpp-darwin-x64.zip",
+    "f0f2ab6c2e92b7022ac02f0759a7a38f3ea110764e00b05a6f0d6c1dcadd571c",
+);
+const MODEL_NAME: &str = "ggml-base.bin";
+const MODEL_URL: &str = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin";
+const MODEL_SHA256: &str = "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe";
+const MODEL_BYTES: u64 = 147_951_465;
+
+/// 고른 엔진 이름 — "whisper" 면 whisper.cpp, 빈 값·"tinyasr"·그 밖은 기본 tinyasr.
+pub(crate) fn stt_engine_id(value: &str) -> &'static str {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "whisper" | "whisper.cpp" | "whisper-cpp" => "whisper",
+        _ => STT_DEFAULT_ENGINE,
+    }
+}
+
+#[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
-pub struct WhisperStatus {
+pub struct SttEngineStatus {
+    pub id: String,
     pub available: bool,
-    pub binary: Option<String>,
     pub model: Option<String>,
     pub model_size: Option<u64>,
-    pub binary_dir: String,
     pub download_size: Option<u64>,
     pub message: Option<String>,
+}
+
+/// 두 엔진의 준비 상태 — 화면은 고른 엔진의 몫(`tinyasr`·`whisper`)을 본다.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SttStatus {
+    pub default_engine: String,
+    pub tinyasr: SttEngineStatus,
+    pub whisper: SttEngineStatus,
+    pub binary_dir: String,
 }
 
 fn one() -> f64 {
@@ -759,6 +801,9 @@ pub struct TranscribeSpec {
     pub clips: Vec<TranscribeClip>,
     #[serde(default)]
     pub language: String,
+    /// v1.42.0 — "tinyasr"(기본) 또는 "whisper". 비어 있으면 tinyasr.
+    #[serde(default)]
+    pub engine: String,
 }
 
 #[derive(Serialize, Clone)]
@@ -777,58 +822,133 @@ pub struct TranscribeResult {
     pub seconds: f64,
 }
 
+/// tinyasr 모델 자리 — bin/models/ko.tzf, bin/models/silero_vad.onnx.
+pub(crate) fn tinyasr_paths(app: &AppHandle) -> Option<(PathBuf, PathBuf)> {
+    let dir = binary_dir(app)?;
+    let models = dir.join("models");
+    Some((models.join(TINYASR_MODEL_NAME), models.join(TINYASR_VAD_NAME)))
+}
+
+/// tinyasr 한국어 모델과 VAD 가 모두 있는지.
+pub(crate) fn tinyasr_ready(app: &AppHandle) -> bool {
+    tinyasr_paths(app)
+        .map(|(model, vad)| model.is_file() && vad.is_file())
+        .unwrap_or(false)
+}
+
 /// whisper-cli 와 모델의 자리 — bin/whisper-cli, bin/models/ggml-base.bin.
 pub(crate) fn whisper_paths(app: &AppHandle) -> Option<(PathBuf, PathBuf)> {
     let dir = binary_dir(app)?;
     Some((dir.join("whisper-cli"), dir.join("models").join(MODEL_NAME)))
 }
 
-fn whisper_status(app: &AppHandle) -> WhisperStatus {
-    let (binary, model) = match whisper_paths(app) {
-        Some(pair) => pair,
-        None => {
-            return WhisperStatus {
-                available: false,
-                binary: None,
-                model: None,
-                model_size: None,
-                binary_dir: String::new(),
-                download_size: Some(MODEL_BYTES + 3 * 1024 * 1024),
-                message: Some("앱 데이터 폴더를 찾지 못했습니다".to_string()),
-            }
-        }
+/// whisper-cli 와 모델이 모두 있는지.
+pub(crate) fn whisper_ready(app: &AppHandle) -> bool {
+    whisper_paths(app)
+        .map(|(binary, model)| binary.is_file() && model.is_file())
+        .unwrap_or(false)
+}
+
+fn tinyasr_status(app: &AppHandle) -> SttEngineStatus {
+    let Some((model, vad)) = tinyasr_paths(app) else {
+        return SttEngineStatus {
+            id: "tinyasr".to_string(),
+            available: false,
+            model: None,
+            model_size: None,
+            download_size: Some(TINYASR_DOWNLOAD_BYTES),
+            message: Some("앱 데이터 폴더를 찾지 못했습니다".to_string()),
+        };
+    };
+    let ready = model.is_file() && vad.is_file();
+    let size = if ready {
+        fs::metadata(&model).map(|meta| meta.len()).unwrap_or(0)
+            + fs::metadata(&vad).map(|meta| meta.len()).unwrap_or(0)
+    } else {
+        0
+    };
+    SttEngineStatus {
+        id: "tinyasr".to_string(),
+        available: ready,
+        model: if ready { Some(TINYASR_MODEL_NAME.to_string()) } else { None },
+        model_size: if ready { Some(size) } else { None },
+        download_size: if ready { None } else { Some(TINYASR_DOWNLOAD_BYTES) },
+        message: if ready {
+            None
+        } else {
+            Some("한국어 음성 인식 엔진(tinyasr)을 아직 받지 않았습니다".to_string())
+        },
+    }
+}
+
+fn whisper_status(app: &AppHandle) -> SttEngineStatus {
+    let download = MODEL_BYTES + 3 * 1024 * 1024;
+    let Some((binary, model)) = whisper_paths(app) else {
+        return SttEngineStatus {
+            id: "whisper".to_string(),
+            available: false,
+            model: None,
+            model_size: None,
+            download_size: Some(download),
+            message: Some("앱 데이터 폴더를 찾지 못했습니다".to_string()),
+        };
     };
     let has_binary = binary.is_file();
     let has_model = model.is_file();
-    WhisperStatus {
-        available: has_binary && has_model,
-        binary: if has_binary { Some(binary.to_string_lossy().to_string()) } else { None },
+    let ready = has_binary && has_model;
+    SttEngineStatus {
+        id: "whisper".to_string(),
+        available: ready,
         model: if has_model { Some(MODEL_NAME.to_string()) } else { None },
         model_size: if has_model { fs::metadata(&model).ok().map(|meta| meta.len()) } else { None },
-        binary_dir: binary.parent().map(|dir| dir.to_string_lossy().to_string()).unwrap_or_default(),
-        download_size: if has_binary && has_model { None } else { Some(MODEL_BYTES + 3 * 1024 * 1024) },
-        message: if has_binary && has_model { None } else { Some("자동 자막 엔진을 아직 받지 않았습니다".to_string()) },
+        download_size: if ready { None } else { Some(download) },
+        message: if ready { None } else { Some("다국어 음성 인식 엔진(whisper.cpp)을 아직 받지 않았습니다".to_string()) },
+    }
+}
+
+fn stt_status(app: &AppHandle) -> SttStatus {
+    SttStatus {
+        default_engine: STT_DEFAULT_ENGINE.to_string(),
+        tinyasr: tinyasr_status(app),
+        whisper: whisper_status(app),
+        binary_dir: binary_dir(app)
+            .map(|dir| dir.to_string_lossy().to_string())
+            .unwrap_or_default(),
     }
 }
 
 #[tauri::command]
-pub fn video_whisper_status(app: AppHandle) -> WhisperStatus {
-    whisper_status(&app)
+pub fn video_whisper_status(app: AppHandle) -> SttStatus {
+    stt_status(&app)
+}
+
+/// 고른 엔진을 받는다(engine: "tinyasr" 기본 · "whisper"). 고른 엔진의 자산만 SHA-256 이 맞을 때만 저장한다.
+#[tauri::command]
+pub async fn video_whisper_download(app: AppHandle, engine: Option<String>) -> Result<SttStatus, String> {
+    let id = stt_engine_id(engine.as_deref().unwrap_or(""));
+    if id == "whisper" {
+        download_whisper(&app).await?;
+    } else {
+        download_tinyasr(&app).await?;
+    }
+    let _ = app.emit(
+        "tip://video-whisper-progress",
+        serde_json::json!({ "stage": "done", "percent": 100.0, "engine": id }),
+    );
+    Ok(stt_status(&app))
 }
 
 /// whisper-cli(zip)와 ggml 모델을 받는다 — 둘 다 SHA-256 이 맞을 때만 저장한다.
-#[tauri::command]
-pub async fn video_whisper_download(app: AppHandle) -> Result<WhisperStatus, String> {
-    let dir = binary_dir(&app).ok_or_else(|| "앱 데이터 폴더를 찾지 못했습니다".to_string())?;
+async fn download_whisper(app: &AppHandle) -> Result<(), String> {
+    let dir = binary_dir(app).ok_or_else(|| "앱 데이터 폴더를 찾지 못했습니다".to_string())?;
     let models = dir.join("models");
     fs::create_dir_all(&models).map_err(|error| format!("폴더를 만들지 못했습니다: {error}"))?;
-    let messages = whisper_paths(&app).ok_or_else(|| "앱 데이터 폴더를 찾지 못했습니다".to_string())?;
-    let (binary, model) = messages;
+    let (binary, model) = whisper_paths(app).ok_or_else(|| "앱 데이터 폴더를 찾지 못했습니다".to_string())?;
 
     let (asset, hash) = if arch_name() == "arm64" { WHISPER_ARM64 } else { WHISPER_X64 };
     let url = format!("{WHISPER_BASE}/{WHISPER_TAG}/{asset}");
     let zip = dir.join("whisper-cli.zip");
-    fetch_asset(&app, &url, &zip, 0.0, 25.0).await?;
+    fetch_asset(app, &url, &zip, 0.0, 25.0).await?;
     let actual = crate::sha256_file(&zip)?;
     if !actual.eq_ignore_ascii_case(hash) {
         let _ = fs::remove_file(&zip);
@@ -894,7 +1014,7 @@ pub async fn video_whisper_download(app: AppHandle) -> Result<WhisperStatus, Str
 
     // 모델 — 내려받은 뒤 크기와 해시를 함께 본다.
     let temp = models.join(format!("{MODEL_NAME}.part"));
-    fetch_asset(&app, MODEL_URL, &temp, 25.0, 75.0).await?;
+    fetch_asset(app, MODEL_URL, &temp, 25.0, 75.0).await?;
     let size = fs::metadata(&temp).map(|meta| meta.len()).unwrap_or(0);
     if size != MODEL_BYTES {
         let _ = fs::remove_file(&temp);
@@ -909,12 +1029,86 @@ pub async fn video_whisper_download(app: AppHandle) -> Result<WhisperStatus, Str
     }
     let _ = fs::remove_file(&model);
     fs::rename(&temp, &model).map_err(|error| format!("모델을 저장하지 못했습니다: {error}"))?;
+    Ok(())
+}
 
-    let _ = app.emit(
-        "tip://video-whisper-progress",
-        serde_json::json!({ "stage": "done", "percent": 100.0 }),
-    );
-    Ok(whisper_status(&app))
+/// tinyasr 한국어 모델(ko.tzf.gz)과 Silero VAD(silero_vad.onnx.gz)를 받아 풀어 둔다.
+/// 크기와 SHA-256 이 맞을 때만 풀고, 푼 파일의 크기까지 맞을 때만 제 이름으로 옮긴다.
+async fn download_tinyasr(app: &AppHandle) -> Result<(), String> {
+    let dir = binary_dir(app).ok_or_else(|| "앱 데이터 폴더를 찾지 못했습니다".to_string())?;
+    let models = dir.join("models");
+    fs::create_dir_all(&models).map_err(|error| format!("폴더를 만들지 못했습니다: {error}"))?;
+    let (model, vad) = tinyasr_paths(app).ok_or_else(|| "앱 데이터 폴더를 찾지 못했습니다".to_string())?;
+
+    // 1) 한국어 모델
+    let part = models.join(format!("{TINYASR_MODEL_NAME}.gz.part"));
+    fetch_asset(app, TINYASR_MODEL_URL, &part, 2.0, 68.0).await?;
+    let size = fs::metadata(&part).map(|meta| meta.len()).unwrap_or(0);
+    if size != TINYASR_MODEL_GZ_BYTES {
+        let _ = fs::remove_file(&part);
+        return Err(format!(
+            "tinyasr 모델 크기가 다릅니다(기대 {TINYASR_MODEL_GZ_BYTES}, 실제 {size}). 안전을 위해 저장하지 않았습니다."
+        ));
+    }
+    let actual = crate::sha256_file(&part)?;
+    if !actual.eq_ignore_ascii_case(TINYASR_MODEL_GZ_SHA256) {
+        let _ = fs::remove_file(&part);
+        return Err(format!(
+            "tinyasr 모델의 해시가 다릅니다(기대 {TINYASR_MODEL_GZ_SHA256}, 실제 {actual}). 안전을 위해 저장하지 않았습니다."
+        ));
+    }
+    unpack_gzip(&part, &model, TINYASR_MODEL_BYTES, "tinyasr 모델")?;
+    let _ = fs::remove_file(&part);
+
+    // 2) Silero VAD — tinyasr 가 말소리 구간을 가르는 데 쓴다.
+    let part = models.join(format!("{TINYASR_VAD_NAME}.gz.part"));
+    fetch_asset(app, TINYASR_VAD_URL, &part, 72.0, 22.0).await?;
+    let size = fs::metadata(&part).map(|meta| meta.len()).unwrap_or(0);
+    if size != TINYASR_VAD_GZ_BYTES {
+        let _ = fs::remove_file(&part);
+        return Err(format!(
+            "silero_vad 크기가 다릅니다(기대 {TINYASR_VAD_GZ_BYTES}, 실제 {size}). 안전을 위해 저장하지 않았습니다."
+        ));
+    }
+    let actual = crate::sha256_file(&part)?;
+    if !actual.eq_ignore_ascii_case(TINYASR_VAD_GZ_SHA256) {
+        let _ = fs::remove_file(&part);
+        return Err(format!(
+            "silero_vad 해시가 다릅니다(기대 {TINYASR_VAD_GZ_SHA256}, 실제 {actual}). 안전을 위해 저장하지 않았습니다."
+        ));
+    }
+    unpack_gzip(&part, &vad, TINYASR_VAD_BYTES, "silero_vad")?;
+    let _ = fs::remove_file(&part);
+    Ok(())
+}
+
+/// .gz 를 풀어 `target` 에 쓴다 — 다 푼 크기가 맞을 때만 제 이름으로 옮긴다.
+fn unpack_gzip(source: &Path, target: &Path, expected: u64, label: &str) -> Result<(), String> {
+    use flate2::read::GzDecoder;
+    let name = target
+        .file_name()
+        .map(|value| value.to_string_lossy().to_string())
+        .unwrap_or_else(|| "model".to_string());
+    let part = target.with_file_name(format!("{name}.unpack.part"));
+    let input = fs::File::open(source).map_err(|error| format!("{label} 압축을 열지 못했습니다: {error}"))?;
+    let mut decoder = GzDecoder::new(std::io::BufReader::new(input));
+    let mut output = fs::File::create(&part).map_err(|error| format!("{label} 풀기 파일을 만들지 못했습니다: {error}"))?;
+    if let Err(error) = std::io::copy(&mut decoder, &mut output) {
+        drop(output);
+        let _ = fs::remove_file(&part);
+        return Err(format!("{label} 압축을 풀지 못했습니다: {error}"));
+    }
+    drop(output);
+    let size = fs::metadata(&part).map(|meta| meta.len()).unwrap_or(0);
+    if size != expected {
+        let _ = fs::remove_file(&part);
+        return Err(format!("{label} 크기가 다릅니다(기대 {expected}, 실제 {size}). 안전을 위해 저장하지 않았습니다."));
+    }
+    let _ = fs::remove_file(target);
+    fs::rename(&part, target).map_err(|error| {
+        let _ = fs::remove_file(&part);
+        format!("{label}을 저장하지 못했습니다: {error}")
+    })
 }
 
 /// 파일 하나를 받아 `target` 에 쓰면서 `tip://video-whisper-progress` 로 진행률을 알린다.
@@ -957,6 +1151,16 @@ async fn fetch_asset(
     Ok(())
 }
 
+/* ------------------------------ 받아 적기 (tinyasr · whisper.cpp) ------------------------------ */
+
+/// 받아 적은 한 덩어리 — 시간(초)과 글. 영상 자막과 회의록이 같이 쓴다.
+#[derive(Clone)]
+pub(crate) struct SttCue {
+    pub start: f64,
+    pub end: f64,
+    pub text: String,
+}
+
 #[tauri::command]
 pub async fn video_transcribe(app: AppHandle, spec: TranscribeSpec) -> Result<TranscribeResult, String> {
     if spec.clips.is_empty() {
@@ -965,8 +1169,9 @@ pub async fn video_transcribe(app: AppHandle, spec: TranscribeSpec) -> Result<Tr
     for clip in &spec.clips {
         check_allowed(Path::new(&clip.path))?;
     }
-    let (binary, model) = whisper_paths(&app).ok_or_else(|| "앱 데이터 폴더를 찾지 못했습니다".to_string())?;
-    if !binary.is_file() || !model.is_file() {
+    let engine = stt_engine_id(&spec.engine).to_string();
+    let ready = if engine == "whisper" { whisper_ready(&app) } else { tinyasr_ready(&app) };
+    if !ready {
         return Err("자동 자막 엔진이 아직 없습니다. 먼저 내려받아 주세요.".to_string());
     }
     if TRANSCRIBING.swap(true, Ordering::SeqCst) {
@@ -978,7 +1183,7 @@ pub async fn video_transcribe(app: AppHandle, spec: TranscribeSpec) -> Result<Tr
     let clips = spec.clips.clone();
     let language = spec.language.clone();
     let work = tauri::async_runtime::spawn_blocking(move || {
-        run_transcribe(&handle, &binary, &model, &clips, &language)
+        run_transcribe(&handle, &engine, &clips, &language)
     });
     let result = work
         .await
@@ -990,8 +1195,7 @@ pub async fn video_transcribe(app: AppHandle, spec: TranscribeSpec) -> Result<Tr
 
 fn run_transcribe(
     app: &AppHandle,
-    binary: &Path,
-    model: &Path,
+    engine: &str,
     clips: &[TranscribeClip],
     language: &str,
 ) -> Result<TranscribeResult, String> {
@@ -1007,7 +1211,6 @@ fn run_transcribe(
     let dir = std::env::temp_dir().join(format!("tip-whisper-{stamp}"));
     fs::create_dir_all(&dir).map_err(|error| format!("임시 폴더를 만들지 못했습니다: {error}"))?;
     let wav = dir.join("speech.wav");
-    let prefix = dir.join("result");
 
     let _ = app.emit(
         "tip://video-whisper-progress",
@@ -1022,15 +1225,40 @@ fn run_transcribe(
         return Err("자막 만들기를 취소했습니다".to_string());
     }
 
+    let outcome = if engine == "whisper" {
+        transcribe_with_whisper(app, &dir, &wav, language)
+    } else {
+        transcribe_with_tinyasr(app, &wav, language)
+    };
+    let _ = fs::remove_dir_all(&dir);
+    if TRANSCRIBE_CANCEL.load(Ordering::SeqCst) {
+        return Err("자막 만들기를 취소했습니다".to_string());
+    }
+    let (segments, model) = outcome?;
+    Ok(TranscribeResult { segments, model, seconds: started.elapsed().as_secs_f64() })
+}
+
+/// whisper.cpp CLI(whisper-cli)로 WAV 하나를 받아 적는다 — v1.24.0 그대로.
+fn transcribe_with_whisper(
+    app: &AppHandle,
+    dir: &Path,
+    wav: &Path,
+    language: &str,
+) -> Result<(Vec<TranscribeSegment>, String), String> {
+    let (binary, model) = whisper_paths(app).ok_or_else(|| "앱 데이터 폴더를 찾지 못했습니다".to_string())?;
+    if !binary.is_file() || !model.is_file() {
+        return Err("다국어 음성 인식 엔진(whisper.cpp)이 아직 없습니다. 먼저 내려받아 주세요.".to_string());
+    }
+    let prefix = dir.join("result");
     let threads = std::thread::available_parallelism()
         .map(|value| value.get().clamp(2, 8))
         .unwrap_or(4);
-    let mut command = Command::new(binary);
+    let mut command = Command::new(&binary);
     command
         .arg("-m")
-        .arg(model)
+        .arg(&model)
         .arg("-f")
-        .arg(&wav)
+        .arg(wav)
         .arg("-oj")
         .arg("-of")
         .arg(&prefix)
@@ -1070,12 +1298,7 @@ fn run_transcribe(
         }
     }
     let status = child.wait().map_err(|error| format!("받아 적기 상태를 읽지 못했습니다: {error}"))?;
-    if TRANSCRIBE_CANCEL.load(Ordering::SeqCst) {
-        let _ = fs::remove_dir_all(&dir);
-        return Err("자막 만들기를 취소했습니다".to_string());
-    }
     if !status.success() {
-        let _ = fs::remove_dir_all(&dir);
         let summary = error_text.trim();
         return Err(if summary.is_empty() {
             "받아 적기가 끝나지 않았습니다".to_string()
@@ -1120,12 +1343,161 @@ fn run_transcribe(
             });
         }
     }
-    let _ = fs::remove_dir_all(&dir);
-    Ok(TranscribeResult {
-        segments,
-        model: MODEL_NAME.to_string(),
-        seconds: started.elapsed().as_secs_f64(),
-    })
+    Ok((segments, MODEL_NAME.to_string()))
+}
+
+/// tinyasr(한국어 모델)로 WAV 하나를 받아 적는다.
+fn transcribe_with_tinyasr(
+    app: &AppHandle,
+    wav: &Path,
+    language: &str,
+) -> Result<(Vec<TranscribeSegment>, String), String> {
+    // tinyasr 한국어 모델은 "ko" 하나만 안다 — 빈 값·"auto" 는 한국어로 본다.
+    let lang = match language.trim().to_ascii_lowercase().as_str() {
+        "" | "auto" => "ko".to_string(),
+        other => other.to_string(),
+    };
+    if lang != "ko" {
+        return Err(
+            "tinyasr 는 한국어 모델만 받아 적습니다. 다른 언어는 whisper.cpp 엔진을 골라 주세요.".to_string(),
+        );
+    }
+    let (model, vad) = tinyasr_paths(app).ok_or_else(|| "앱 데이터 폴더를 찾지 못했습니다".to_string())?;
+    if !model.is_file() || !vad.is_file() {
+        return Err("한국어 음성 인식 엔진(tinyasr)이 아직 없습니다. 먼저 내려받아 주세요.".to_string());
+    }
+    let handle = app.clone();
+    let cues = tinyasr_cues(
+        &model,
+        &vad,
+        wav,
+        &lang,
+        &mut |percent| {
+            let _ = handle.emit(
+                "tip://video-whisper-progress",
+                serde_json::json!({ "stage": "transcribe", "percent": 4.0 + percent * 0.96 }),
+            );
+        },
+        &|| TRANSCRIBE_CANCEL.load(Ordering::SeqCst),
+    )?;
+    let segments = cues
+        .into_iter()
+        .map(|cue| TranscribeSegment { start: cue.start, end: cue.end, text: cue.text })
+        .collect();
+    Ok((segments, format!("{TINYASR_MODEL_NAME} (tinyasr)")))
+}
+
+/// tinyasr 로 16kHz 모노 PCM16 WAV 하나를 받아 적는다(영상 자막·회의록 공용).
+/// `Models::load_file` 은 .tzf 를 텐서 하나씩 읽어 원본을 통째로 RAM 에 두지 않는다.
+/// `progress` 는 0~100(오디오를 넣은 비율), `cancel()` 이 참이면 이르게 멈춘다.
+pub(crate) fn tinyasr_cues(
+    model: &Path,
+    vad: &Path,
+    wav: &Path,
+    language: &str,
+    progress: &mut dyn FnMut(f64),
+    cancel: &dyn Fn() -> bool,
+) -> Result<Vec<SttCue>, String> {
+    let pcm = read_wav_pcm16(wav)?;
+    if pcm.is_empty() {
+        return Ok(Vec::new());
+    }
+    progress(0.0);
+    let mut models = tinyasr::Models::load_file(model, vad)
+        .map_err(|error| format!("음성 인식 모델을 읽지 못했습니다: {error}"))?;
+    let threads = std::thread::available_parallelism()
+        .map(|value| value.get().clamp(2, 8))
+        .unwrap_or(4);
+    models.set_threads(threads);
+    let mut job = tinyasr::Transcription::new(&models, language, tinyasr::DEFAULT_BEAM)
+        .map_err(|error| format!("받아 적기를 시작하지 못했습니다: {error}"))?;
+
+    let mut cues: Vec<SttCue> = Vec::new();
+    let step = tinyasr::SAMPLE_RATE as usize; // 1초씩 넣고 그때그때 나온 문장을 꺼낸다
+    let mut fed = 0usize;
+    while fed < pcm.len() {
+        if cancel() {
+            return Err("자막 만들기를 취소했습니다".to_string());
+        }
+        let end = (fed + step).min(pcm.len());
+        job.push(&pcm[fed..end]);
+        fed = end;
+        while let Some(piece) = job.next() {
+            push_tinyasr_piece(&mut cues, &piece);
+        }
+        progress(fed as f64 / pcm.len() as f64 * 98.0);
+    }
+    job.finish();
+    while let Some(piece) = job.next() {
+        push_tinyasr_piece(&mut cues, &piece);
+    }
+    progress(100.0);
+    Ok(cues)
+}
+
+/// tinyasr 문장(단어들: 글자·시작·끝·앞말과 붙는지)을 자막 한 줄로 묶는다.
+fn push_tinyasr_piece(cues: &mut Vec<SttCue>, piece: &[tinyasr::Word]) {
+    let mut text = String::new();
+    for word in piece {
+        let part = word.text.trim();
+        if part.is_empty() {
+            continue;
+        }
+        if !text.is_empty() && !word.join {
+            text.push(' ');
+        }
+        text.push_str(part);
+    }
+    let text = text.trim().to_string();
+    if text.is_empty() {
+        return;
+    }
+    let Some(first) = piece.first() else { return };
+    let last = piece.last().unwrap_or(first);
+    let start = (first.start as f64).max(0.0);
+    let end = (last.end as f64).max(start + 0.3);
+    cues.push(SttCue { start, end, text });
+}
+
+/// 16kHz 모노 PCM16 WAV 를 [-1.0, 1.0] 실수로 읽는다 — ffmpeg·afconvert 가 뽑은 파일(RIFF 의 fmt/data 청크).
+pub(crate) fn read_wav_pcm16(path: &Path) -> Result<Vec<f32>, String> {
+    let bytes = fs::read(path).map_err(|error| format!("뽑은 소리를 읽지 못했습니다: {error}"))?;
+    if bytes.len() < 12 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
+        return Err("뽑은 소리가 WAV 가 아닙니다".to_string());
+    }
+    let mut pos = 12usize;
+    let mut channels = 1u16;
+    let mut bits = 16u16;
+    let mut rate = 16000u32;
+    let mut data: Option<&[u8]> = None;
+    while pos + 8 <= bytes.len() {
+        let id = &bytes[pos..pos + 4];
+        let size = u32::from_le_bytes([bytes[pos + 4], bytes[pos + 5], bytes[pos + 6], bytes[pos + 7]]) as usize;
+        let body = &bytes[pos + 8..(pos + 8 + size).min(bytes.len())];
+        match id {
+            b"fmt " => {
+                if body.len() >= 16 {
+                    channels = u16::from_le_bytes([body[2], body[3]]);
+                    rate = u32::from_le_bytes([body[4], body[5], body[6], body[7]]);
+                    bits = u16::from_le_bytes([body[14], body[15]]);
+                }
+            }
+            b"data" => {
+                data = Some(body);
+                break;
+            }
+            _ => {}
+        }
+        pos += 8 + size + (size & 1);
+    }
+    let data = data.ok_or_else(|| "뽑은 소리에 데이터가 없습니다".to_string())?;
+    if channels != 1 || bits != 16 || rate != 16000 {
+        return Err(format!("뽑은 소리 형식이 다릅니다({channels}채널 · {bits}비트 · {rate}Hz)"));
+    }
+    Ok(data
+        .chunks_exact(2)
+        .map(|pair| i16::from_le_bytes([pair[0], pair[1]]) as f32 / 32768.0)
+        .collect())
 }
 
 /// 타임라인 소리를 16kHz 모노 WAV 로 뽑는다 — 내보내기와 같은 자르기·배속·겹침을 쓴다.

@@ -969,11 +969,12 @@ fn now_ms_for_tests() -> i64 {
    v1.29.0 — 회의 모드: 화상 회의 시스템 오디오 · 화자 분리 · 받아 적기
    ======================================================================
 
-   대면 회의   마이크 한 트랙 → ① 화자 분리(sherpa-onnx) ② 받아 적기(whisper.cpp) → 화자별 대화록
+   대면 회의   마이크 한 트랙 → ① 화자 분리(sherpa-onnx) ② 받아 적기 → 화자별 대화록
    화상 회의   마이크 '나' + 시스템 오디오 '상대방' 두 트랙 → 각각 받아 적어 시간순으로 합침
 
    엔진은 모두 이 Mac 안에서만 돈다(인터넷 없이). 처음 한 번만 내려받는다.
-     · whisper.cpp(음성 인식) — 영상 편집의 자동 자막과 **같은 엔진·같은 모델**을 쓴다.
+     · 음성 인식(v1.42.0 — 화면에서 고른다) — 영상 편집의 자동 자막과 **같은 엔진·같은 자리**를 쓴다.
+         기본 tinyasr(한국어, 앱 안 라이브러리) · 다국어 whisper.cpp(whisper-cli)
      · sherpa-onnx(화자 분리) — Apache-2.0. macOS Universal2 공유 빌드 + pyannote 분할 모델
        + 3D-Speaker 임베딩 모델. 내려받은 파일은 크기와 SHA-256 을 함께 대조한다.
    작업은 저장이 끝난 뒤 백그라운드 스레드에서 돌고, 진행률·결과는
@@ -1090,9 +1091,34 @@ pub struct Transcript {
     pub seconds: f64,
 }
 
+/// v1.42.0 — 화면이 고른 음성 인식 엔진(기본 tinyasr). 녹음이 끝나 자동으로 도는 작업도 이 값을 쓴다.
+static STT_ENGINE: Mutex<String> = Mutex::new(String::new());
+
+fn preferred_engine() -> String {
+    STT_ENGINE
+        .lock()
+        .map(|value| crate::video::stt_engine_id(&value).to_string())
+        .unwrap_or_else(|_| crate::video::STT_DEFAULT_ENGINE.to_string())
+}
+
+/// 화면이 고른 음성 인식 엔진을 기억한다 — "tinyasr"(기본) 또는 "whisper". 고른 이름을 돌려준다.
+#[tauri::command]
+pub fn voice_set_engine(engine: String) -> String {
+    let id = crate::video::stt_engine_id(&engine).to_string();
+    if let Ok(mut value) = STT_ENGINE.lock() {
+        *value = id.clone();
+    }
+    id
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VoiceEngineStatus {
+    /// 화면이 고른 음성 인식 엔진 — "tinyasr" 또는 "whisper".
+    pub engine: String,
+    /// 고른 음성 인식 엔진이 준비됐는지.
+    pub stt: bool,
+    pub tinyasr: bool,
     pub whisper: bool,
     pub diarizer: bool,
     pub ready: bool,
@@ -1106,6 +1132,11 @@ fn whisper_ready(app: &AppHandle) -> bool {
     crate::video::whisper_paths(app)
         .map(|(binary, model)| binary.is_file() && model.is_file())
         .unwrap_or(false)
+}
+
+/// 음성 인식(tinyasr 한국어) 준비됨 — 영상 편집과 같은 파일을 쓴다.
+fn tinyasr_ready(app: &AppHandle) -> bool {
+    crate::video::tinyasr_ready(app)
 }
 
 /// 화자 분리 파일 자리 — (실행 파일, 라이브러리 폴더, 분할 모델, 임베딩 모델).
@@ -1127,23 +1158,34 @@ fn diarizer_ready(app: &AppHandle) -> bool {
         .unwrap_or(false)
 }
 
-fn engine_status(app: &AppHandle) -> VoiceEngineStatus {
+fn engine_status(app: &AppHandle, engine: &str) -> VoiceEngineStatus {
+    let id = crate::video::stt_engine_id(engine);
+    let tinyasr = tinyasr_ready(app);
     let whisper = whisper_ready(app);
+    let stt = if id == "whisper" { whisper } else { tinyasr };
     let diarizer = diarizer_ready(app);
     let mut missing = Vec::new();
     let mut size = 0u64;
-    if !whisper {
-        missing.push("음성 인식(whisper.cpp, 약 151MB)".to_string());
-        size += 151_000_000;
+    if !stt {
+        if id == "whisper" {
+            missing.push("음성 인식(whisper.cpp, 약 144MB)".to_string());
+            size += 151_096_329;
+        } else {
+            missing.push("음성 인식(tinyasr 한국어, 약 38MB)".to_string());
+            size += crate::video::TINYASR_DOWNLOAD_BYTES;
+        }
     }
     if !diarizer {
         missing.push("화자 분리(sherpa-onnx, 약 79MB)".to_string());
         size += 79_000_000;
     }
     VoiceEngineStatus {
+        engine: id.to_string(),
+        stt,
+        tinyasr,
         whisper,
         diarizer,
-        ready: whisper && diarizer,
+        ready: stt && diarizer,
         missing: missing.clone(),
         download_size: size,
         message: if missing.is_empty() {
@@ -1155,19 +1197,24 @@ fn engine_status(app: &AppHandle) -> VoiceEngineStatus {
 }
 
 #[tauri::command]
-pub fn voice_engine_status(app: AppHandle) -> VoiceEngineStatus {
-    engine_status(&app)
+pub fn voice_engine_status(app: AppHandle, engine: Option<String>) -> VoiceEngineStatus {
+    let id = engine.unwrap_or_else(preferred_engine);
+    engine_status(&app, &id)
 }
 
-/// 회의록 엔진을 받는다 — whisper.cpp 는 영상 편집과 같은 자리에, sherpa-onnx 는 bin/sherpa 에.
+/// 회의록 엔진을 받는다 — 고른 음성 인식 엔진은 영상 편집과 같은 자리에, sherpa-onnx 는 bin/sherpa 에.
 #[tauri::command]
-pub async fn voice_engine_download(app: AppHandle) -> Result<VoiceEngineStatus, String> {
-    if !whisper_ready(&app) {
+pub async fn voice_engine_download(app: AppHandle, engine: Option<String>) -> Result<VoiceEngineStatus, String> {
+    let id = engine
+        .map(|value| crate::video::stt_engine_id(&value).to_string())
+        .unwrap_or_else(preferred_engine);
+    let stt_ready = if id == "whisper" { whisper_ready(&app) } else { tinyasr_ready(&app) };
+    if !stt_ready {
         let _ = app.emit(
             "tip://voice-engine-progress",
             serde_json::json!({ "stage": "whisper", "percent": 2.0 }),
         );
-        crate::video::video_whisper_download(app.clone()).await?;
+        crate::video::video_whisper_download(app.clone(), Some(id.clone())).await?;
     }
     if !diarizer_ready(&app) {
         install_sherpa(&app).await?;
@@ -1176,7 +1223,7 @@ pub async fn voice_engine_download(app: AppHandle) -> Result<VoiceEngineStatus, 
         "tip://voice-engine-progress",
         serde_json::json!({ "stage": "done", "percent": 100.0 }),
     );
-    Ok(engine_status(&app))
+    Ok(engine_status(&app, &id))
 }
 
 /// sherpa-onnx 공유 빌드(Universal2)와 두 모델을 받아 bin/sherpa 에 둔다.
@@ -1402,8 +1449,9 @@ fn start_job(app: &AppHandle, mic_name: String, mode: Mode) {
     if VOICE_JOB.swap(true, Ordering::SeqCst) {
         return;
     }
-    let engine = engine_status(app);
-    if !engine.ready {
+    let engine = preferred_engine();
+    let status = engine_status(app, &engine);
+    if !status.ready {
         VOICE_JOB.store(false, Ordering::SeqCst);
         emit_transcript(app, &mic_name, mode, "engine-missing", 0.0, None, None);
         return;
@@ -1412,7 +1460,7 @@ fn start_job(app: &AppHandle, mic_name: String, mode: Mode) {
     let handle = app.clone();
     emit_transcript(&handle, &mic_name, mode, "start", 1.0, None, None);
     std::thread::spawn(move || {
-        let result = run_job(&handle, &mic_name, mode, speakers);
+        let result = run_job(&handle, &mic_name, mode, speakers, &engine);
         VOICE_JOB.store(false, Ordering::SeqCst);
         match result {
             Ok(transcript) => {
@@ -1532,6 +1580,38 @@ fn whisper_cues(app: &AppHandle, wav: &Path, language: &str, from: f64, to: f64)
         }
     }
     Ok(cues)
+}
+
+/// 고른 엔진으로 WAV 하나를 받아 적는다 — tinyasr(기본, 한국어) 또는 whisper.cpp(다국어).
+/// 진행률은 whisper 쪽은 whisper-cli 가, tinyasr 쪽은 이 함수가 `tip://voice-transcript` 로 알린다.
+fn stt_cues(app: &AppHandle, engine: &str, wav: &Path, language: &str, from: f64, to: f64) -> Result<Vec<Cue>, String> {
+    if crate::video::stt_engine_id(engine) == "whisper" {
+        return whisper_cues(app, wav, language, from, to);
+    }
+    let (model, vad) = crate::video::tinyasr_paths(app)
+        .ok_or_else(|| "음성 인식 엔진 자리를 찾지 못했습니다".to_string())?;
+    if !model.is_file() || !vad.is_file() {
+        return Err("한국어 음성 인식 엔진(tinyasr)이 아직 없습니다".to_string());
+    }
+    let lang = if language.trim().is_empty() { "ko" } else { language };
+    let handle = app.clone();
+    let cues = crate::video::tinyasr_cues(
+        &model,
+        &vad,
+        wav,
+        lang,
+        &mut |percent| {
+            let _ = handle.emit(
+                "tip://voice-transcript",
+                serde_json::json!({ "stage": "transcribe", "percent": from + percent / 100.0 * (to - from) }),
+            );
+        },
+        &|| false,
+    )?;
+    Ok(cues
+        .into_iter()
+        .map(|cue| Cue { start: cue.start, end: cue.end, text: cue.text })
+        .collect())
 }
 
 #[derive(Clone, Copy)]
@@ -1658,7 +1738,7 @@ fn merge_utterances(list: Vec<Utterance>) -> Vec<Utterance> {
     out
 }
 
-fn run_job(app: &AppHandle, mic_name: &str, mode: Mode, speakers: u32) -> Result<Transcript, String> {
+fn run_job(app: &AppHandle, mic_name: &str, mode: Mode, speakers: u32, engine: &str) -> Result<Transcript, String> {
     let started = Instant::now();
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -1667,7 +1747,7 @@ fn run_job(app: &AppHandle, mic_name: &str, mode: Mode, speakers: u32) -> Result
     let dir = std::env::temp_dir().join(format!("tip-voice-{stamp}"));
     fs::create_dir_all(&dir).map_err(|error| format!("임시 폴더를 만들지 못했습니다: {error}"))?;
 
-    let result = run_job_inner(app, mic_name, mode, speakers, &dir);
+    let result = run_job_inner(app, mic_name, mode, speakers, engine, &dir);
     let _ = fs::remove_dir_all(&dir);
     result.map(|mut transcript| {
         transcript.seconds = transcript
@@ -1680,14 +1760,21 @@ fn run_job(app: &AppHandle, mic_name: &str, mode: Mode, speakers: u32) -> Result
     })
 }
 
-fn run_job_inner(app: &AppHandle, mic_name: &str, mode: Mode, speakers: u32, dir: &Path) -> Result<Transcript, String> {
+fn run_job_inner(
+    app: &AppHandle,
+    mic_name: &str,
+    mode: Mode,
+    speakers: u32,
+    engine: &str,
+    dir: &Path,
+) -> Result<Transcript, String> {
     let mic = checked_path(app, mic_name)?;
     let mic_wav = dir.join("mic.wav");
     emit_transcript(app, mic_name, mode, "convert", 4.0, None, None);
     to_speech_wav(&mic, &mic_wav)?;
 
     emit_transcript(app, mic_name, mode, "transcribe", 8.0, None, None);
-    let mic_cues = whisper_cues(app, &mic_wav, "ko", 8.0, 70.0)?;
+    let mic_cues = stt_cues(app, engine, &mic_wav, "ko", 8.0, 70.0)?;
 
     let mut list: Vec<Utterance> = Vec::new();
     let mut speaker_names: Vec<String> = Vec::new();
@@ -1728,7 +1815,7 @@ fn run_job_inner(app: &AppHandle, mic_name: &str, mode: Mode, speakers: u32, dir
                 emit_transcript(app, mic_name, mode, "transcribe", 74.0, None, None);
                 let partner_wav = dir.join("partner.wav");
                 if to_speech_wav(&partner, &partner_wav).is_ok() {
-                    if let Ok(cues) = whisper_cues(app, &partner_wav, "ko", 74.0, 98.0) {
+                    if let Ok(cues) = stt_cues(app, engine, &partner_wav, "ko", 74.0, 98.0) {
                         let them = "상대방".to_string();
                         speaker_names.push(them.clone());
                         for cue in &cues {
@@ -1748,7 +1835,11 @@ fn run_job_inner(app: &AppHandle, mic_name: &str, mode: Mode, speakers: u32, dir
         mode: mode.as_str().to_string(),
         segments,
         speakers: speaker_names,
-        engine: format!("whisper.cpp + sherpa-onnx ({})", std::env::consts::ARCH),
+        engine: format!(
+            "{} + sherpa-onnx ({})",
+            if crate::video::stt_engine_id(engine) == "whisper" { "whisper.cpp" } else { "tinyasr" },
+            std::env::consts::ARCH
+        ),
         created: now_ms(),
         seconds: 0.0,
     };
@@ -1790,7 +1881,15 @@ pub fn voice_transcript(app: AppHandle, name: String) -> Option<Transcript> {
 
 /// 대화록을 다시 만든다(설정에서 화자 수를 바꿨거나 엔진을 늦게 받았을 때).
 #[tauri::command]
-pub async fn voice_transcribe(app: AppHandle, name: String, speakers: Option<u32>) -> Result<Transcript, String> {
+pub async fn voice_transcribe(
+    app: AppHandle,
+    name: String,
+    speakers: Option<u32>,
+    engine: Option<String>,
+) -> Result<Transcript, String> {
+    let engine = engine
+        .map(|value| crate::video::stt_engine_id(&value).to_string())
+        .unwrap_or_else(preferred_engine);
     let mode = {
         let voice = lock();
         if voice.status_mode_meeting() {
@@ -1804,7 +1903,7 @@ pub async fn voice_transcribe(app: AppHandle, name: String, speakers: Option<u32
             }
         }
     };
-    if !engine_status(&app).ready {
+    if !engine_status(&app, &engine).ready {
         return Err("회의록 엔진을 먼저 내려받아 주세요".to_string());
     }
     if VOICE_JOB.swap(true, Ordering::SeqCst) {
@@ -1813,7 +1912,9 @@ pub async fn voice_transcribe(app: AppHandle, name: String, speakers: Option<u32
     let speakers = speakers.unwrap_or(2).clamp(2, 4);
     let handle = app.clone();
     let name_for_job = name.clone();
-    let work = tauri::async_runtime::spawn_blocking(move || run_job(&handle, &name_for_job, mode, speakers));
+    let work = tauri::async_runtime::spawn_blocking(move || {
+        run_job(&handle, &name_for_job, mode, speakers, &engine)
+    });
     let joined = work.await;
     // 어떤 결과든 '작업 중' 표시는 반드시 내린다 — 다음 녹음의 대화록이 막히지 않게.
     VOICE_JOB.store(false, Ordering::SeqCst);

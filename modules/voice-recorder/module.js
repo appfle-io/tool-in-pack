@@ -7,7 +7,8 @@
  *   화상 회의   내 마이크('나') + macOS 시스템 오디오('상대방')를 함께 담아 각각 받아 적는다.
  *
  * 녹음은 Mac 앱의 숨은 상주 창(js/recorder.js)이 맡으므로 **이 창을 닫아도 끊기지 않는다**.
- * 회의록 엔진(whisper.cpp + sherpa-onnx)은 처음 한 번만 내려받고, 그 뒤에는 인터넷 없이 돈다.
+ * 회의록 엔진(음성 인식 tinyasr 기본 · 다국어 whisper.cpp + 화자 분리 sherpa-onnx)은 처음 한 번만
+ * 내려받고, 그 뒤에는 인터넷 없이 돈다. 음성 인식 엔진은 화면에서 고른다(v1.42.0).
  *
  * 웹(PWA)에서는 이 화면 안에서만 녹음하고(일반 녹음), 화자 분리·받아 적기는 Mac 앱에서 된다.
  */
@@ -21,6 +22,9 @@ import {
   formatVoiceClock, formatVoiceSize, voiceIsMac, VOICE_STATUS,
 } from '../../js/voice.js';
 import { getShortcut, getFeatureValue } from '../../js/feature-settings.js';
+import {
+  STT_ENGINES, getSttEngine, setSttEngine, sttEngineInfo, onSttEngineChange, syncSttEngine,
+} from '../../js/stt.js';
 
 // v1.31.0 — 웹(PWA)에서는 'Mac' 이 아니라 '기기'라고 말한다(아이폰에서도 같은 화면이다).
 const IS_MAC = !!(window.__TAURI__ && window.__TAURI__.core);
@@ -130,7 +134,8 @@ const module = {
     let tickTimer = null;
     let busy = false;
     let mode = 'normal';
-    let engine = { ready: false, whisper: false, diarizer: false, downloadSize: 0, message: '' };
+    let engine = { engine: getSttEngine(), stt: false, tinyasr: false, whisper: false, diarizer: false, ready: false, downloadSize: 0, message: '' };
+    let sttEngine = getSttEngine();
     let engineBusy = false;
     let transcript = null;        // 지금 화면에 띄운 대화록
     let transcriptJob = { name: '', stage: '', percent: 0, error: '' };
@@ -160,6 +165,10 @@ const module = {
 
         <div class="v16-block" id="vr-engine" hidden>
           <div class="v16-block-head"><span>회의록 엔진</span><span class="vr-side" id="vr-engine-state">확인 중…</span></div>
+          <label class="vr-engine-row" for="vr-stt-engine">
+            <span>음성 인식</span>
+            <select class="pt-input vr-engine-select" id="vr-stt-engine" aria-label="음성 인식 엔진"></select>
+          </label>
           <p class="v16-note" id="vr-engine-note"></p>
           <div class="vr-perm-row">
             <button class="v16-btn primary" type="button" id="vr-engine-get">내려받기</button>
@@ -227,6 +236,14 @@ const module = {
     const modeNoteEl = root.querySelector('#vr-mode-note');
     const hintEl = root.querySelector('#vr-hint');
     const engineEl = root.querySelector('#vr-engine');
+    const engineSelectEl = root.querySelector('#vr-stt-engine');
+    STT_ENGINES.forEach((item) => {
+      const option = document.createElement('option');
+      option.value = item.id;
+      option.textContent = `${item.label} · ${item.note}`;
+      engineSelectEl.append(option);
+    });
+    engineSelectEl.value = sttEngine;
     const engineStateEl = root.querySelector('#vr-engine-state');
     const engineNoteEl = root.querySelector('#vr-engine-note');
     const engineBtn = root.querySelector('#vr-engine-get');
@@ -382,16 +399,19 @@ const module = {
       if (!needed) return;
       if (engineBusy) {
         engineBtn.disabled = true;
+        engineSelectEl.disabled = true;
         engineBtn.textContent = '받는 중…';
         return;
       }
+      engineSelectEl.disabled = false;
       engineBtn.disabled = engine.ready;
       engineBtn.textContent = engine.ready ? '준비됨' : '내려받기';
       engineStateEl.textContent = engine.ready ? '준비됨' : '아직 없음';
       const sizeMb = Math.round((engine.downloadSize || 0) / 1048576);
+      const info = sttEngineInfo(sttEngine);
       engineNoteEl.textContent = engine.ready
-        ? `${WHERE} 안에서 화자 분리와 받아 적기를 합니다. 인터넷 없이도 됩니다.`
-        : `처음 한 번 회의록 엔진(약 ${sizeMb}MB)을 내려받습니다. 그 뒤에는 인터넷 없이 돕니다.`;
+        ? `${WHERE} 안에서 화자 분리와 받아 적기를 합니다(${info.label} · ${info.note}). 인터넷 없이도 됩니다.`
+        : `처음 한 번 회의록 엔진(약 ${sizeMb}MB)을 내려받습니다. 그 뒤에는 인터넷 없이 돕니다. 음성 인식 ${info.label}(${info.note}) + 화자 분리.`;
 
       // 화상 회의는 시스템 오디오 담기에 화면 기록 권한이 필요하다.
       if (mode === 'online') {
@@ -407,7 +427,7 @@ const module = {
 
     async function refreshEngine() {
       if (!mac) return;
-      engine = await voiceEngineStatus();
+      engine = await voiceEngineStatus(sttEngine);
       paintEngine();
     }
 
@@ -552,7 +572,7 @@ const module = {
       transcriptJob = { name, stage: 'start', percent: 1, error: '' };
       paintTranscript();
       try {
-        const result = await voiceTranscribe(name, speakerCount);
+        const result = await voiceTranscribe(name, speakerCount, sttEngine);
         transcript = result;
         transcriptJob = { name, stage: 'done', percent: 100, error: '' };
         toast('대화록을 만들었습니다');
@@ -752,6 +772,20 @@ const module = {
 
     listEl.addEventListener('click', onListClick, { signal });
 
+    engineSelectEl.addEventListener('change', () => {
+      sttEngine = setSttEngine(engineSelectEl.value);
+      paintEngine();
+      refreshEngine();
+    }, { signal });
+
+    const stopSttEngine = onSttEngineChange((next) => {
+      if (next === sttEngine) return;
+      sttEngine = next;
+      engineSelectEl.value = sttEngine;
+      paintEngine();
+      refreshEngine();
+    });
+
     engineBtn.addEventListener('click', async () => {
       if (engineBusy) return;
       engineBusy = true;
@@ -760,7 +794,7 @@ const module = {
       engineStatusEl.textContent = '내려받는 중 0%';
       paintEngine();
       try {
-        engine = await voiceEngineDownload();
+        engine = await voiceEngineDownload(sttEngine);
         toast('회의록 엔진을 받았습니다');
       } catch (error) {
         console.error('[TIP voice] 엔진을 받지 못했습니다', error);
@@ -902,6 +936,7 @@ const module = {
 
     paintModes();
     refreshPermission();
+    syncSttEngine(sttEngine);
     refreshEngine();
     refreshList();
     voiceState().then((next) => {
@@ -921,6 +956,7 @@ const module = {
       stopTranscript();
       stopEngineProgress();
       stopWhisperProgress();
+      stopSttEngine();
       stopPlayback();
     };
   },

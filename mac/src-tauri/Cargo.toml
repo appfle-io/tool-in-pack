@@ -1,10 +1,10 @@
 [package]
 name = "tip"
-version = "1.41.0"
+version = "1.42.0"
 description = "TIP (TOOL-IN-PACK) macOS 앱"
 authors = ["유동규 <appfle.io@gmail.com>"]
 edition = "2021"
-rust-version = "1.77"
+rust-version = "1.85"
 
 [lib]
 name = "tip_lib"
@@ -29,6 +29,11 @@ tauri-plugin-global-shortcut = "2"
 # v1.12.4 — 자동 업데이트 파일의 SHA-256 대조(SHA256SUMS.txt).
 sha2 = "0.10"
 zip = { version = "4.2.0", default-features = false, features = ["deflate"] }
+# v1.42.0 — 음성 인식 tinyasr(한국어 INT4, Apache-2.0) 와 .tzf.gz 풀기(순수 Rust).
+# tinyasr 원본 저장소는 모델 파일까지 담고 있어 너무 커서, 소스만 mac/src-tauri/tinyasr 에 넣었다(VENDORED.md).
+# edition 2024 라 Rust 1.85 이상이 필요하다.
+tinyasr = { path = "tinyasr" }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 
 # v1.12.1 — 노치 아일랜드 창을 NSPanel 로 바꿔 메뉴 막대 위(y=0)에 붙인다.
 # v1.12.2 — 같은 패널을 objc2 런타임 서브클래스(TipNotchPanel)로 바꿔 키 입력을 받게 한다.

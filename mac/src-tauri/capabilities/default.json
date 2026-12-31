@@ -124,6 +124,7 @@
     "allow-doc-convert-html",
     "allow-voice-engine-status",
     "allow-voice-engine-download",
+    "allow-voice-set-engine",
     "allow-voice-transcribe",
     "allow-voice-transcript",
     "allow-ocr-vision",

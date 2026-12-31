@@ -193,6 +193,7 @@ const APP_COMMANDS: &[&str] = &[
     // v1.29.0 — 회의록(화자 분리·받아 적기)·Apple Vision 글자 추출·HEIC 변환
     "voice_engine_status",
     "voice_engine_download",
+    "voice_set_engine",
     "voice_transcribe",
     "voice_transcript",
     "ocr_vision",

@@ -550,14 +550,16 @@ export function subscribeVoiceLevel(callback) {
 
 /* ------------------------- v1.29.0 · 회의록(화자 분리·받아 적기) ------------------------- */
 
-/** 회의록 엔진 (whisper.cpp + sherpa-onnx) — 준비 여부와 받을 크기. */
-export async function voiceEngineStatus() {
-  if (!TAURI) {
-    return { whisper: false, diarizer: false, ready: false, missing: [], downloadSize: 0, message: '회의록은 Mac 앱에서 만들어집니다' };
-  }
+/** 회의록 엔진 (v1.42.0 — 고른 음성 인식 엔진(tinyasr 기본 · whisper 다국어) + sherpa-onnx) — 준비 여부와 받을 크기. */
+export async function voiceEngineStatus(engine) {
+  const empty = { engine: engine || 'tinyasr', stt: false, tinyasr: false, whisper: false, diarizer: false, ready: false, missing: [], downloadSize: 0, message: '회의록은 Mac 앱에서 만들어집니다' };
+  if (!TAURI) return empty;
   try {
-    const value = await invoke('voice_engine_status');
+    const value = await invoke('voice_engine_status', engine ? { engine } : {});
     return {
+      engine: String((value && value.engine) || engine || 'tinyasr'),
+      stt: !!(value && value.stt),
+      tinyasr: !!(value && value.tinyasr),
       whisper: !!(value && value.whisper),
       diarizer: !!(value && value.diarizer),
       ready: !!(value && value.ready),
@@ -567,14 +569,14 @@ export async function voiceEngineStatus() {
     };
   } catch (error) {
     console.warn('[TIP voice] 회의록 엔진 상태를 읽지 못했습니다', error);
-    return { whisper: false, diarizer: false, ready: false, missing: [], downloadSize: 0, message: '엔진 상태를 확인하지 못했습니다' };
+    return { ...empty, message: '엔진 상태를 확인하지 못했습니다' };
   }
 }
 
-/** 회의록 엔진 내려받기 — 진행률은 subscribeVoiceEngineProgress 로. */
-export async function voiceEngineDownload() {
+/** 회의록 엔진 내려받기 — 고른 음성 인식 엔진과 화자 분리를 받는다. 진행률은 subscribeVoiceEngineProgress 로. */
+export async function voiceEngineDownload(engine) {
   if (!TAURI) throw new Error('회의록 엔진은 Mac 앱에서 받습니다');
-  return invoke('voice_engine_download');
+  return invoke('voice_engine_download', engine ? { engine } : {});
 }
 
 /** 저장된 대화록 — 없으면 null. */
@@ -588,10 +590,10 @@ export async function voiceTranscript(name) {
   }
 }
 
-/** 대화록을 다시 만든다 — 화자 수(2~4)를 바꿔 볼 수 있다. */
-export async function voiceTranscribe(name, speakers) {
+/** 대화록을 다시 만든다 — 화자 수(2~4)와 음성 인식 엔진을 바꿔 볼 수 있다. */
+export async function voiceTranscribe(name, speakers, engine) {
   if (!TAURI) throw new Error('대화록은 Mac 앱에서 만듭니다');
-  return invoke('voice_transcribe', { name, speakers: Number(speakers) || 2 });
+  return invoke('voice_transcribe', { name, speakers: Number(speakers) || 2, ...(engine ? { engine } : {}) });
 }
 
 /** 대화록 준비 상황 — { name, mode, stage, percent, error, transcript }. */
@@ -632,7 +634,7 @@ export function subscribeVoiceEngineProgress(callback) {
   };
 }
 
-/** 회의록 엔진의 음성 인식 부분은 영상 편집과 같은 whisper 엔진이라 그 진행률을 그대로 듣는다. */
+/** 회의록 엔진의 음성 인식 부분은 영상 편집과 같은 자리라 그 진행률(tip://video-whisper-progress)을 그대로 듣는다. */
 export function subscribeVoiceWhisperProgress(callback) {
   if (typeof callback !== 'function' || !TAURI) return () => {};
   let stop = null;
